@@ -42,4 +42,19 @@ CREATE TABLE IF NOT EXISTS application_status_history (
     new_status TEXT NOT NULL CHECK (new_status IN ('New','In Review','Shortlisted','Interview','Offer','Hired','Not Proceeding')),
     changed_by TEXT NOT NULL REFERENCES users(id), changed_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS resumes (
+    id TEXT PRIMARY KEY, application_id TEXT NOT NULL UNIQUE REFERENCES applications(id),
+    private_file_path TEXT NOT NULL, byte_size INTEGER NOT NULL,
+    content_type TEXT NOT NULL, processing_state TEXT NOT NULL, extracted_text TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS extraction_results (
+    id TEXT PRIMARY KEY, resume_id TEXT NOT NULL REFERENCES resumes(id),
+    data_json TEXT, verification_json TEXT, processing_state TEXT NOT NULL,
+    failure_code TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS field_corrections (
+    application_id TEXT PRIMARY KEY REFERENCES applications(id),
+    corrected_values TEXT NOT NULL DEFAULT '{}', version INTEGER NOT NULL DEFAULT 1,
+    editor_id TEXT REFERENCES users(id), edited_at TEXT
+);
 """

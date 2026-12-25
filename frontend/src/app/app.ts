@@ -35,6 +35,50 @@ interface JobDraft {
   maximum: number | null;
 }
 
+interface Verification {
+  state: 'verified' | 'unverified';
+  source_line: string | null;
+}
+
+interface ProfileValues {
+  name?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  total_experience_years?: number | null;
+  skills?: string[] | null;
+  experience_evidence?: string | null;
+}
+
+interface Application {
+  id: string;
+  job_id: string;
+  job_title: string;
+  status: string;
+  candidate_version: number;
+  correction_version: number;
+  processing_state: string;
+  failure_code: string | null;
+  original: ProfileValues;
+  effective: ProfileValues;
+  corrections: ProfileValues;
+  verification: {
+    name?: Verification;
+    email?: Verification;
+    phone?: Verification;
+    experience?: Verification;
+    skills?: (Verification & { value: string })[];
+  };
+  missing: string[];
+}
+
+interface ProfileDraft {
+  name: string;
+  email: string;
+  phone: string;
+  experience: number | null;
+  skills: string;
+}
+
 @Component({
   selector: 'app-root',
   imports: [FormsModule],
@@ -61,6 +105,12 @@ export class App implements OnInit {
   editingId: string | null = null;
   editingVersion = 0;
   draft: JobDraft = this.emptyDraft();
+  applications: Application[] = [];
+  selectedApplication: Application | null = null;
+  selectedFile: File | null = null;
+  uploadJobId = '';
+  profileDraft: ProfileDraft = this.emptyProfileDraft();
+  staleProfile = false;
 
   ngOnInit(): void {
     this.http.get<User>('/api/auth/me').subscribe({
@@ -103,6 +153,8 @@ export class App implements OnInit {
         this.user = null;
         this.hrUsers = [];
         this.jobs = [];
+        this.applications = [];
+        this.selectedApplication = null;
         this.cancelEdit();
         this.busy = false;
         this.success = 'Signed out.';
@@ -113,7 +165,10 @@ export class App implements OnInit {
 
   loadWorkspace(): void {
     if (this.user?.role === 'admin') this.loadHR();
-    if (this.user?.role === 'hr') this.loadJobs();
+    if (this.user?.role === 'hr') {
+      this.loadJobs();
+      this.loadApplications();
+    }
   }
 
   loadHR(): void {
@@ -241,8 +296,139 @@ export class App implements OnInit {
     });
   }
 
+  selectFile(event: Event): void {
+    const input = event.target;
+    this.selectedFile = input instanceof HTMLInputElement ? input.files?.[0] ?? null : null;
+  }
+
+  uploadResume(): void {
+    if (!this.selectedFile || !this.uploadJobId) {
+      this.error = 'Choose a job and a PDF file.';
+      return;
+    }
+    this.begin();
+    const form = new FormData();
+    form.append('file', this.selectedFile);
+    this.http.post<Application>(`/api/jobs/${this.uploadJobId}/applications`, form).subscribe({
+      next: (application) => {
+        this.changeDetector.markForCheck();
+        this.busy = false;
+        this.success = 'Resume saved. Review the extracted details below.';
+        this.showApplication(application);
+        this.loadApplications();
+      },
+      error: (error: HttpErrorResponse) => this.showError(error),
+    });
+  }
+
+  loadApplications(): void {
+    this.http.get<Application[]>('/api/applications').subscribe({
+      next: (applications) => { this.changeDetector.markForCheck(); this.applications = applications; },
+      error: (error: HttpErrorResponse) => this.showError(error),
+    });
+  }
+
+  showApplication(application: Application): void {
+    this.selectedApplication = application;
+    const values = application.effective;
+    this.profileDraft = {
+      name: values.name ?? '', email: values.email ?? '', phone: values.phone ?? '',
+      experience: values.total_experience_years ?? null, skills: (values.skills ?? []).join(', '),
+    };
+    this.staleProfile = false;
+  }
+
+  reloadProfile(): void {
+    if (!this.selectedApplication) return;
+    this.http.get<Application>(`/api/applications/${this.selectedApplication.id}`).subscribe({
+      next: (application) => {
+        this.changeDetector.markForCheck();
+        this.selectedApplication = application;
+        this.staleProfile = false;
+        this.stale = false;
+        this.error = '';
+        this.success = 'Latest profile loaded. Your unsaved form is preserved; review it before saving.';
+      },
+      error: (error: HttpErrorResponse) => this.showError(error),
+    });
+  }
+
+  saveProfile(): void {
+    const application = this.selectedApplication;
+    if (!application) return;
+    const original = application.effective;
+    const skills = this.profileDraft.skills.split(/[,\n]/).map((skill) => skill.trim()).filter(Boolean);
+    const body: {
+      expected_version: number;
+      candidate_expected_version?: number;
+      name?: string | null;
+      email?: string | null;
+      phone?: string | null;
+      total_experience_years?: number | null;
+      skills?: string[];
+    } = { expected_version: application.correction_version };
+    const name = this.profileDraft.name.trim() || null;
+    const email = this.profileDraft.email.trim() || null;
+    const phone = this.profileDraft.phone.trim() || null;
+    if (name !== (original.name ?? null)) body.name = name;
+    if (email !== (original.email ?? null)) {
+      body.email = email;
+      body.candidate_expected_version = application.candidate_version;
+    }
+    if (phone !== (original.phone ?? null)) body.phone = phone;
+    if (this.profileDraft.experience !== (original.total_experience_years ?? null)) {
+      body.total_experience_years = this.profileDraft.experience;
+    }
+    if (JSON.stringify(skills) !== JSON.stringify(original.skills ?? [])) body.skills = skills;
+    if (Object.keys(body).length === 1) {
+      this.error = 'There are no changes to save.';
+      return;
+    }
+    this.begin();
+    this.http.patch<Application>(`/api/applications/${application.id}/details`, body).subscribe({
+      next: (updated) => {
+        this.changeDetector.markForCheck();
+        this.busy = false;
+        this.success = 'Corrections saved.';
+        this.showApplication(updated);
+        this.loadApplications();
+      },
+      error: (error: HttpErrorResponse) => {
+        this.showError(error);
+        this.staleProfile = this.stale;
+      },
+    });
+  }
+
+  retryExtraction(): void {
+    if (!this.selectedApplication) return;
+    const id = this.selectedApplication.id;
+    this.begin();
+    this.http.post<Application>(`/api/applications/${id}/extraction/retry`, {}).subscribe({
+      next: (application) => {
+        this.changeDetector.markForCheck();
+        this.busy = false;
+        this.success = 'Extraction retry completed. Review the result.';
+        this.showApplication(application);
+        this.loadApplications();
+      },
+      error: (error: HttpErrorResponse) => {
+        this.showError(error);
+        this.staleProfile = this.stale;
+      },
+    });
+  }
+
+  isCorrected(field: keyof ProfileValues): boolean {
+    return !!this.selectedApplication && Object.prototype.hasOwnProperty.call(this.selectedApplication.corrections, field);
+  }
+
   private emptyDraft(): JobDraft {
     return { title: '', skills: '', minimum: null, maximum: null };
+  }
+
+  private emptyProfileDraft(): ProfileDraft {
+    return { name: '', email: '', phone: '', experience: null, skills: '' };
   }
 
   private begin(): void {
@@ -267,6 +453,11 @@ export class App implements OnInit {
         if ('code' in detail) this.stale = detail.code === 'STALE_VERSION';
         if ('message' in detail && typeof detail.message === 'string') {
           this.error = detail.message;
+          if ('existing_candidate' in detail && typeof detail.existing_candidate === 'object'
+              && detail.existing_candidate !== null && 'display_name' in detail.existing_candidate
+              && typeof detail.existing_candidate.display_name === 'string') {
+            this.error += ` Existing candidate: ${detail.existing_candidate.display_name}.`;
+          }
           return;
         }
       }

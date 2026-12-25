@@ -35,6 +35,7 @@ describe('App', () => {
     app.signIn();
     http.expectOne('/api/auth/login').flush({ id: '1', login_name: 'hr', role: 'hr' });
     http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
     await fixture.whenStable();
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('No jobs yet');
@@ -49,6 +50,7 @@ describe('App', () => {
       min_experience_years: 1, max_experience_years: 4, version: 1,
     };
     http.expectOne('/api/jobs').flush([job]);
+    http.expectOne('/api/applications').flush([]);
     const app = fixture.componentInstance;
     app.edit(job);
     app.draft.title = 'Unsaved change';
@@ -64,5 +66,39 @@ describe('App', () => {
     await fixture.whenStable();
     expect(app.draft.title).toBe('Unsaved change');
     expect(app.editingVersion).toBe(2);
+  });
+
+  it('shows extraction evidence and saves only edited profile fields', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    const application = {
+      id: 'application', job_id: 'job', job_title: 'Engineer', status: 'New',
+      candidate_version: 1, correction_version: 1, processing_state: 'COMPLETED', failure_code: null,
+      original: { name: 'Synthetic Candidate', email: 'person@example.test', skills: ['Python'] },
+      effective: { name: 'Synthetic Candidate', email: 'person@example.test', skills: ['Python'] },
+      corrections: {},
+      verification: {
+        name: { state: 'verified' as const, source_line: 'Synthetic Candidate' },
+        skills: [{ value: 'Python', state: 'verified' as const, source_line: 'Skills: Python' }],
+      },
+      missing: [],
+    };
+    const app = fixture.componentInstance;
+    app.showApplication(application);
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Skills: Python');
+    app.profileDraft.name = 'Corrected name';
+    app.saveProfile();
+    const request = http.expectOne('/api/applications/application/details');
+    expect(request.request.body).toEqual({ expected_version: 1, name: 'Corrected name' });
+    request.flush({ ...application, effective: { ...application.effective, name: 'Corrected name' },
+      corrections: { name: 'Corrected name' }, correction_version: 2 });
+    http.expectOne('/api/applications').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('HR corrected');
   });
 });

@@ -7,7 +7,7 @@ header p { color: #48566b; }
 .narrow { max-width: 420px; }
 form { display: grid; gap: .9rem; }
 label { display: grid; gap: .35rem; font-weight: 600; flex: 1; }
-input, textarea { font: inherit; padding: .6rem; border: 1px solid #8a97aa; border-radius: .3rem; width: 100%; box-sizing: border-box; }
+input, textarea, select { font: inherit; padding: .6rem; border: 1px solid #8a97aa; border-radius: .3rem; width: 100%; box-sizing: border-box; }
 button { font: inherit; background: #174e97; color: white; border: 1px solid #174e97; border-radius: .3rem; padding: .55rem .9rem; cursor: pointer; }
 button:disabled { opacity: .6; cursor: not-allowed; }
 .secondary { background: white; color: #174e97; }

@@ -19,7 +19,11 @@
       <div class="notice error" role="alert">
         {{ error }}
         @if (stale) {
-          <button type="button" class="secondary" (click)="loadJobs(true)">Reload</button>
+          @if (staleProfile) {
+            <button type="button" class="secondary" (click)="reloadProfile()">Reload</button>
+          } @else {
+            <button type="button" class="secondary" (click)="loadJobs(true)">Reload</button>
+          }
         }
       </div>
     }
@@ -63,7 +67,7 @@
     } @else {
       <section class="card">
         <h2>Job openings</h2>
-        <p>Create a job opening to prepare for candidate review. Resume upload is not yet implemented.</p>
+        <p>Create a job opening, then upload a synthetic resume for review.</p>
         <form (ngSubmit)="saveJob()">
           <h3>{{ editingId ? 'Edit job' : 'Create job' }}</h3>
           <label>Job title <input name="title" [(ngModel)]="draft.title" required></label>
@@ -106,6 +110,93 @@
           </ul>
         }
       </section>
+      <section class="card">
+        <h2>Upload a resume</h2>
+        <p>PDF only, up to 20 MB. Use synthetic data only.</p>
+        <form (ngSubmit)="uploadResume()">
+          <label>Job
+            <select name="uploadJob" [(ngModel)]="uploadJobId" required>
+              <option value="">Select a job</option>
+              @for (job of jobs; track job.id) { <option [value]="job.id">{{ job.title }}</option> }
+            </select>
+          </label>
+          <label>PDF resume <input type="file" accept="application/pdf,.pdf" (change)="selectFile($event)" required></label>
+          <button type="submit" [disabled]="busy">{{ busy ? 'Processing...' : 'Upload and extract' }}</button>
+        </form>
+      </section>
+      <section class="card">
+        <h2>Applications</h2>
+        @if (applications.length === 0) {
+          <p>No applications yet.</p>
+        } @else {
+          <ul class="list">
+            @for (application of applications; track application.id) {
+              <li>
+                <span>{{ application.effective.name || 'Unnamed candidate' }} — {{ application.job_title }} — {{ application.status }}</span>
+                <button type="button" class="secondary" (click)="showApplication(application)">Review</button>
+              </li>
+            }
+          </ul>
+        }
+      </section>
+      @if (selectedApplication; as application) {
+        <section class="card">
+          <h2>Review candidate</h2>
+          <p>{{ application.job_title }} — {{ application.status }}</p>
+          <p><a [href]="'/api/applications/' + application.id + '/resume'" target="_blank" rel="noopener">Open resume PDF</a></p>
+          @if (application.processing_state === 'NO_READABLE_TEXT') {
+            <p class="notice error">Cannot extract text from this PDF. It may be scanned; enter the details manually.</p>
+          } @else if (application.processing_state === 'EMAIL_CONFLICT') {
+            <p class="notice error">The extracted email belongs to an existing candidate. The conflicting email was not saved or merged.</p>
+          } @else if (application.processing_state !== 'COMPLETED') {
+            <p class="notice error">Extraction failed. The resume is saved; retry or enter details manually.</p>
+            @if (application.failure_code === 'AI_NOT_CONFIGURED' || application.failure_code === 'AI_ACCESS') {
+              <p>Check your Gemini key and model configuration in the backend environment.</p>
+            } @else if (application.failure_code === 'AI_QUOTA') {
+              <p>The AI service quota or rate limit was reached. Try again later.</p>
+            }
+          }
+          <button type="button" class="secondary" [disabled]="busy" (click)="retryExtraction()">Retry extraction</button>
+          <h3>Original extracted details</h3>
+          <p>Name: {{ application.original.name || 'Not stated' }} — {{ application.verification.name?.state || 'not available' }}
+            @if (application.verification.name?.source_line) { <br>Source: {{ application.verification.name?.source_line }} }
+          </p>
+          <p>Email: {{ application.original.email || 'Not stated' }} — {{ application.verification.email?.state || 'not available' }}
+            @if (application.verification.email?.source_line) { <br>Source: {{ application.verification.email?.source_line }} }
+          </p>
+          <p>Phone: {{ application.original.phone || 'Not stated' }} — {{ application.verification.phone?.state || 'not available' }}
+            @if (application.verification.phone?.source_line) { <br>Source: {{ application.verification.phone?.source_line }} }
+          </p>
+          <p>Total experience: {{ application.original.total_experience_years ?? 'Not stated' }}
+            @if (application.verification.experience?.source_line) { <br>Source: {{ application.verification.experience?.source_line }} }
+          </p>
+          <p>Skills:</p>
+          @if (!application.verification.skills?.length) {
+            <p>Not stated</p>
+          } @else {
+            <ul>
+              @for (skill of application.verification.skills; track $index) {
+                <li>{{ skill.value }} — {{ skill.state }} @if (skill.source_line) { <br>Source: {{ skill.source_line }} }</li>
+              }
+            </ul>
+          }
+          @if (application.missing.length) {
+            <p>Incomplete. Missing: {{ application.missing.join(', ') }}.</p>
+          } @else {
+            <p>Profile complete.</p>
+          }
+          <h3>HR corrections</h3>
+          <p>Saved HR corrections are kept separately from the original extraction.</p>
+          <form (ngSubmit)="saveProfile()">
+            <label>Name @if (isCorrected('name')) { (HR corrected) } <input name="profileName" [(ngModel)]="profileDraft.name"></label>
+            <label>Email @if (isCorrected('email')) { (HR corrected) } <input name="profileEmail" type="email" [(ngModel)]="profileDraft.email"></label>
+            <label>Phone @if (isCorrected('phone')) { (HR corrected) } <input name="profilePhone" [(ngModel)]="profileDraft.phone"></label>
+            <label>Total experience (years) @if (isCorrected('total_experience_years')) { (HR corrected) } <input name="profileExperience" type="number" min="0" step="any" [(ngModel)]="profileDraft.experience"></label>
+            <label>Skills @if (isCorrected('skills')) { (HR corrected) } <textarea name="profileSkills" [(ngModel)]="profileDraft.skills" rows="2"></textarea></label>
+            <button type="submit" [disabled]="busy">Save corrections</button>
+          </form>
+        </section>
+      }
     }
   }
 </main>

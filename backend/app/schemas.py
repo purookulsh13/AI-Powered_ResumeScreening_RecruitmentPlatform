@@ -55,3 +55,30 @@ class JobUpdate(JobInput):
 
 class VersionInput(StrictModel):
     expected_version: int = Field(ge=1)
+
+
+class Extraction(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    name: str | None
+    email: str | None
+    phone: str | None
+    total_experience_years: float | None = Field(ge=0, allow_inf_nan=False)
+    skills: list[str]
+    experience_evidence: str | None
+
+
+class DetailsUpdate(StrictModel):
+    expected_version: int = Field(ge=1)
+    candidate_expected_version: int | None = Field(default=None, ge=1)
+    name: str | None = None
+    email: str | None = None
+    phone: str | None = None
+    total_experience_years: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    skills: list[str] | None = None
+
+    @model_validator(mode="after")
+    def email_requires_candidate_version(self):
+        if "email" in self.model_fields_set and self.candidate_expected_version is None:
+            raise ValueError("Candidate version is required when editing email.")
+        return self

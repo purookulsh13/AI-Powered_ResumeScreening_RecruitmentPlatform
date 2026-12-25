@@ -1,7 +1,8 @@
 # Quickstart: Local Run and Validation
 
-This guide describes the local setup and approved main journey. Milestone 1 currently covers
-only sign-in, HR account administration, and jobs; later journey steps remain unimplemented.
+This guide describes the local setup and approved main journey. Milestones 1 and 2 cover
+sign-in, HR accounts, jobs, PDF upload, extraction, and candidate-detail review. Later
+journey steps remain unimplemented.
 Use only synthetic candidate data and resumes.
 
 ## Prerequisites
@@ -17,8 +18,8 @@ From the repository root:
 1. Create and activate a Python virtual environment.
 2. Install backend dependencies from `backend/requirements.txt`.
 3. Copy `.env.example` to `.env`.
-4. Set `ADMIN_LOGIN`, `ADMIN_PASSWORD`, and optionally `DATABASE_PATH` for Milestone 1.
-   The remaining example variables are reserved for later milestones.
+4. Set `ADMIN_LOGIN`, `ADMIN_PASSWORD`, `GEMINI_API_KEY`, and `GEMINI_MODEL`. Optionally set
+   `DATABASE_PATH` and `RESUME_STORAGE_PATH`; `SESSION_SECRET` is currently unused.
 5. Keep `.env` private and untracked. Never place credentials in frontend code.
 
 Gemini receives resume text or retrieved passages when an approved AI operation uses them.
@@ -30,13 +31,13 @@ block AI processing; the app must show failures and preserve the resume for retr
 1. Initialize the SQLite schema and seed the first Admin from `backend/`:
 
    ```powershell
-   ..\.venv\Scripts\python.exe -m app.seed_admin
+   ..\.ven\Scripts\python.exe -m app.seed_admin
    ```
 
 2. Start FastAPI from `backend/`:
 
    ```powershell
-   ..\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+   ..\.ven\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
    ```
 
 3. Install frontend dependencies and start Angular from `frontend/`:
@@ -55,7 +56,7 @@ block AI processing; the app must show failures and preserve the resume for retr
 From `backend/`:
 
 ```powershell
-..\.venv\Scripts\python.exe -m pytest tests
+..\.ven\Scripts\python.exe -m pytest tests
 ```
 
 From `frontend/`:

@@ -1,0 +1,60 @@
+import json
+import sqlite3
+
+from ..api.errors import api_error
+
+
+def candidate_reference(db: sqlite3.Connection, candidate_id: str) -> dict:
+    row = db.execute(
+        """SELECT e.data_json, c.corrected_values FROM applications a
+           LEFT JOIN resumes r ON r.application_id = a.id
+           LEFT JOIN extraction_results e ON e.id = (
+               SELECT id FROM extraction_results WHERE resume_id = r.id ORDER BY rowid DESC LIMIT 1
+           )
+           LEFT JOIN field_corrections c ON c.application_id = a.id
+           WHERE a.candidate_id = ? ORDER BY a.rowid DESC LIMIT 1""",
+        (candidate_id,),
+    ).fetchone()
+    extracted = json.loads(row["data_json"] or "{}") if row else {}
+    corrections = json.loads(row["corrected_values"] or "{}") if row else {}
+    return {"id": candidate_id, "display_name": corrections.get("name") or extracted.get("name") or "Unnamed candidate"}
+
+
+def get_profile(db: sqlite3.Connection, application_id: str) -> dict:
+    row = db.execute(
+        """SELECT a.id, a.candidate_id, a.job_id, a.status, a.version,
+                  j.title AS job_title, c.email_display, c.version AS candidate_version,
+                  r.id AS resume_id, r.processing_state, r.extracted_text,
+                  f.corrected_values, f.version AS correction_version
+           FROM applications a JOIN candidates c ON c.id = a.candidate_id
+           JOIN jobs j ON j.id = a.job_id JOIN resumes r ON r.application_id = a.id
+           JOIN field_corrections f ON f.application_id = a.id WHERE a.id = ?""",
+        (application_id,),
+    ).fetchone()
+    if not row:
+        raise api_error(404, "NOT_FOUND", "Application not found.")
+    attempt = db.execute(
+        "SELECT * FROM extraction_results WHERE resume_id = ? ORDER BY rowid DESC LIMIT 1",
+        (row["resume_id"],),
+    ).fetchone()
+    original = json.loads(attempt["data_json"]) if attempt and attempt["data_json"] else {}
+    verification = json.loads(attempt["verification_json"]) if attempt and attempt["verification_json"] else {}
+    corrections = json.loads(row["corrected_values"])
+    effective = {**original, **corrections}
+    effective["email"] = row["email_display"]
+    missing = []
+    if not (effective.get("name") or "").strip():
+        missing.append("name")
+    if not (effective.get("email") or "").strip() and not (effective.get("phone") or "").strip():
+        missing.append("email or phone")
+    if not any(skill.strip() for skill in effective.get("skills") or []):
+        missing.append("at least one skill")
+    return {
+        "id": row["id"], "candidate_id": row["candidate_id"], "job_id": row["job_id"],
+        "job_title": row["job_title"], "status": row["status"], "version": row["version"],
+        "candidate_version": row["candidate_version"], "correction_version": row["correction_version"],
+        "processing_state": row["processing_state"],
+        "failure_code": attempt["failure_code"] if attempt else None,
+        "original": original, "verification": verification, "corrections": corrections,
+        "effective": effective, "missing": missing, "has_readable_text": bool(row["extracted_text"].strip()),
+    }

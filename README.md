@@ -1,7 +1,7 @@
-# Resume Screening — Milestone 1
+# Resume Screening — Milestone 2
 
-Local, decision-support-only HR application. Only account administration, sign-in, and
-job management are implemented so far. Use synthetic data only.
+Local, decision-support-only HR application. Sign-in, jobs, PDF upload and candidate detail
+review are implemented. Use synthetic data only.
 
 ## Prerequisites
 
@@ -14,16 +14,16 @@ job management are implemented so far. Use synthetic data only.
 From the project root:
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
-Copy-Item .env.example .env
+if (-not (Test-Path .ven\Scripts\python.exe)) { python -m venv .ven }
+.\.ven\Scripts\python.exe -m pip install -r backend\requirements.txt
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 notepad .env
 ```
 
-In `.env`, set `ADMIN_LOGIN` and `ADMIN_PASSWORD` to credentials you choose. Do not commit
-this file. `DATABASE_PATH` defaults to `backend/data/screening.db`; the SQLite schema is
-created automatically. The Gemini and resume-storage variables in `.env.example` are
-reserved for later milestones and are not used in Milestone 1.
+In `.env`, set `ADMIN_LOGIN`, `ADMIN_PASSWORD`, `GEMINI_API_KEY`, and `GEMINI_MODEL`.
+Never commit or share the key or password. `DATABASE_PATH` and `RESUME_STORAGE_PATH` default
+to private local paths under `backend/data/`; the schema is created automatically.
+`SESSION_SECRET` is currently unused. Gemini receives the synthetic resume text for extraction.
 
 Install the frontend dependencies from `frontend`:
 
@@ -41,8 +41,8 @@ In one PowerShell terminal:
 
 ```powershell
 cd E:\HR_ResumeScreening\backend
-..\.venv\Scripts\python.exe -m app.seed_admin
-..\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+..\.ven\Scripts\python.exe -m app.seed_admin
+..\.ven\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 The seed command creates the first Admin only if none exists. It reads the credentials
@@ -58,20 +58,24 @@ cd E:\HR_ResumeScreening\frontend
 Open `http://127.0.0.1:4200`. The Angular development server proxies `/api` requests to
 FastAPI. To stop either server, press `Ctrl+C` in its terminal.
 
-## Check Milestone 1
+## Check Milestone 2
 
-1. Sign in as Admin, add an HR account, and test deactivate/reactivate.
-2. Sign out and sign in as HR. Create a job with a title, comma-separated required skills,
-   and minimum and maximum experience.
-3. Edit it, then delete it and confirm the prompt. Jobs with applications cannot be deleted.
-4. Open two HR sessions, edit the same job in both, save one, and confirm the other reports
-   a stale version and offers Reload without discarding the unsaved form.
+1. Sign in as Admin and add an HR account. Sign in as HR and create a job.
+2. Upload `test-data\synthetic\01-complete.pdf`. Review the original values and source
+   lines, correct a field, and retry extraction; confirm the correction remains.
+3. Upload the same file for the same job; confirm the duplicate is blocked.
+4. Upload `test-data\synthetic\05-scanned-image-only.pdf`; confirm the scan message
+   and manually enter the missing details.
+5. Open two sessions, edit the same profile in both, and confirm the stale save is blocked
+   while its draft remains visible.
+
+All six synthetic PDFs are in [test-data/synthetic](test-data/synthetic).
 
 Run the automated checks:
 
 ```powershell
 cd E:\HR_ResumeScreening\backend
-..\.venv\Scripts\python.exe -m pytest tests\test_auth_admin_jobs.py -q
+..\.ven\Scripts\python.exe -m pytest tests -q
 
 cd E:\HR_ResumeScreening\frontend
 .\node_modules\node\bin\node.exe .\node_modules\@angular\cli\bin\ng.js test --watch=false
@@ -83,11 +87,14 @@ cd E:\HR_ResumeScreening\frontend
 - FastAPI uses SQLite, server-side sessions, Argon2 password hashes, role checks, and
   a session-bound XSRF cookie/header. The Angular app accesses the API through the proxy.
 - Read [backend/app/main.py](backend/app/main.py), [backend/app/api](backend/app/api),
-  [backend/app/db.py](backend/app/db.py), [backend/app/models.py](backend/app/models.py),
+  [backend/app/services](backend/app/services), [backend/app/db.py](backend/app/db.py),
+  [backend/app/models.py](backend/app/models.py),
   [backend/app/core/security.py](backend/app/core/security.py), and
   [frontend/src/app/app.ts](frontend/src/app/app.ts) for the main implementation.
-- Resume upload, candidate profiles, extraction, matching, summaries, search, statuses,
-  B3 and B4 are not implemented or tested yet. Existing protected-file and candidate
-  access cannot be verified until those routes exist.
+- Image-only PDFs cannot be OCRed; HR can enter the details manually. Candidates without
+  email can be duplicated. A conflicting retry leaves the application without the conflicting
+  email. Total experience is not stated unless the resume explicitly states it or HR enters it.
+- Matching, summaries, search, status changes, B3 and B4 are not implemented. Marking old
+  matches and summaries Outdated after extraction retry depends on the later analysis milestone.
 - A GitHub repository and submission deliverables are still pending.
 - AI tool used for development: GitHub Copilot, for specification and implementation work.
