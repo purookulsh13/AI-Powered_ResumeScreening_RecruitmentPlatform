@@ -1,0 +1,172 @@
+import sqlite3
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import create_app
+from app.seed_admin import seed_admin
+
+
+@pytest.fixture
+def client(tmp_path):
+    database = tmp_path / "test.db"
+    seed_admin(database, "admin", "synthetic-admin-password")
+    with TestClient(create_app(database)) as client:
+        yield client, database
+
+
+def login(client, name, password):
+    response = client.post("/api/auth/login", json={"login_name": name, "password": password})
+    assert response.status_code == 200
+    return {"X-XSRF-TOKEN": client.cookies["XSRF-TOKEN"]}
+
+
+def create_hr(client):
+    headers = login(client, "admin", "synthetic-admin-password")
+    response = client.post(
+        "/api/admin/hr-users",
+        headers=headers,
+        json={"login_name": "hr", "password": "synthetic-hr-password"},
+    )
+    assert response.status_code == 201
+    return response.json()["id"], headers
+
+
+def test_admin_hr_roles_and_deactivation(client):
+    browser, _ = client
+    hr_id, admin_headers = create_hr(browser)
+    assert browser.get("/api/jobs").status_code == 403
+    assert browser.post("/api/admin/hr-users", json={"login_name": "x", "password": "x"}).status_code == 403
+
+    with TestClient(browser.app) as hr:
+        hr_headers = login(hr, "hr", "synthetic-hr-password")
+        assert hr.get("/api/admin/hr-users").status_code == 403
+        assert hr.get("/api/jobs").status_code == 200
+        assert browser.patch(
+            f"/api/admin/hr-users/{hr_id}", headers=admin_headers, json={"is_active": False}
+        ).status_code == 200
+        assert hr.get("/api/jobs").status_code == 401
+        assert hr.post("/api/auth/logout", headers=hr_headers).status_code == 401
+        assert browser.patch(
+            f"/api/admin/hr-users/{hr_id}", headers=admin_headers, json={"is_active": True}
+        ).status_code == 200
+        login(hr, "hr", "synthetic-hr-password")
+        assert hr.get("/api/jobs").status_code == 200
+
+
+def test_login_and_csrf_errors(client):
+    browser, _ = client
+    assert browser.get("/api/jobs").status_code == 401
+    assert browser.post(
+        "/api/auth/login", json={"login_name": "admin", "password": "wrong"}
+    ).status_code == 401
+    headers = login(browser, "admin", "synthetic-admin-password")
+    assert browser.post(
+        "/api/admin/hr-users", json={"login_name": "hr", "password": "synthetic-hr-password"}
+    ).status_code == 403
+    assert browser.post("/api/auth/logout", headers=headers).status_code == 200
+    assert browser.get("/api/auth/me").status_code == 401
+
+
+def test_job_validation_versions_and_deletion(client):
+    browser, database = client
+    create_hr(browser)
+    headers = login(browser, "hr", "synthetic-hr-password")
+    payload = {"title": "Engineer", "skills": ["C++", "Python"], "min_experience_years": 1, "max_experience_years": 4}
+    assert browser.post("/api/jobs", headers=headers, json={**payload, "max_experience_years": 0}).status_code == 422
+    assert browser.post("/api/jobs", headers=headers, json={**payload, "skills": ["Python", " python "]}).status_code == 422
+    created = browser.post("/api/jobs", headers=headers, json=payload)
+    assert created.status_code == 201
+    job = created.json()
+    assert job["version"] == 1
+    assert len(browser.get("/api/jobs").json()) == 1
+
+    update = browser.patch(
+        f"/api/jobs/{job['id']}", headers=headers,
+        json={**payload, "title": "Senior engineer", "expected_version": 1},
+    )
+    assert update.status_code == 200
+    assert update.json()["version"] == 2
+    stale = browser.patch(
+        f"/api/jobs/{job['id']}", headers=headers,
+        json={**payload, "title": "Stale edit", "expected_version": 1},
+    )
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "STALE_VERSION"
+    assert browser.get("/api/jobs").json()[0]["title"] == "Senior engineer"
+    assert browser.request(
+        "DELETE", f"/api/jobs/{job['id']}", headers=headers, json={"expected_version": 1}
+    ).json()["error"]["code"] == "STALE_VERSION"
+
+    with sqlite3.connect(database) as db:
+        db.execute("INSERT INTO candidates (id) VALUES ('candidate')")
+        db.execute("INSERT INTO applications (id, candidate_id, job_id) VALUES ('application', 'candidate', ?)", (job["id"],))
+    blocked = browser.request(
+        "DELETE", f"/api/jobs/{job['id']}", headers=headers, json={"expected_version": 2}
+    )
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "JOB_HAS_APPLICATIONS"
+
+    empty = browser.post("/api/jobs", headers=headers, json=payload).json()
+    assert browser.request(
+        "DELETE", f"/api/jobs/{empty['id']}", headers=headers, json={"expected_version": 1}
+    ).status_code == 204
+
+
+def test_foundation_database_constraints(client):
+    browser, database = client
+    create_hr(browser)
+    headers = login(browser, "hr", "synthetic-hr-password")
+    job = browser.post("/api/jobs", headers=headers, json={
+        "title": "Engineer", "skills": ["Python"], "min_experience_years": 0, "max_experience_years": 1,
+    }).json()
+    with sqlite3.connect(database) as db:
+        db.execute("PRAGMA foreign_keys = ON")
+        db.execute("INSERT INTO candidates (id, email_normalized) VALUES ('one', 'sample@example.test')")
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("INSERT INTO candidates (id, email_normalized) VALUES ('two', 'sample@example.test')")
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("UPDATE job_skills SET weight = 0 WHERE job_id = ?", (job["id"],))
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("INSERT INTO applications (id, candidate_id, job_id, status) VALUES ('bad', 'one', ?, 'Unknown')", (job["id"],))
+        db.execute("INSERT INTO applications (id, candidate_id, job_id) VALUES ('first', 'one', ?)", (job["id"],))
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("INSERT INTO applications (id, candidate_id, job_id) VALUES ('duplicate', 'one', ?)", (job["id"],))
+        assert db.execute("SELECT version, status FROM applications WHERE id = 'first'").fetchone() == (1, "New")
+
+
+def test_seed_is_idempotent_and_job_persists_after_restart(client):
+    browser, database = client
+    create_hr(browser)
+    headers = login(browser, "hr", "synthetic-hr-password")
+    job = browser.post("/api/jobs", headers=headers, json={
+        "title": "Persistent job", "skills": ["Python"], "min_experience_years": 0, "max_experience_years": 1,
+    }).json()
+    assert seed_admin(database, "other-admin", "synthetic-other-password") is False
+    with TestClient(create_app(database)) as restarted:
+        login(restarted, "hr", "synthetic-hr-password")
+        assert restarted.get("/api/jobs").json()[0]["id"] == job["id"]
+
+
+def test_shared_jobs_and_stale_edit_across_hr_sessions(client):
+    browser, _ = client
+    _, admin_headers = create_hr(browser)
+    assert browser.post("/api/admin/hr-users", headers=admin_headers, json={
+        "login_name": "second-hr", "password": "synthetic-second-password",
+    }).status_code == 201
+    first_headers = login(browser, "hr", "synthetic-hr-password")
+    payload = {"title": "Shared job", "skills": ["Python"], "min_experience_years": 0, "max_experience_years": 1}
+    created = browser.post("/api/jobs", headers=first_headers, json=payload).json()
+    with TestClient(browser.app) as second:
+        second_headers = login(second, "second-hr", "synthetic-second-password")
+        observed = second.get("/api/jobs").json()[0]
+        assert observed["id"] == created["id"]
+        assert browser.patch(f"/api/jobs/{created['id']}", headers=first_headers, json={
+            **payload, "title": "First saved", "expected_version": observed["version"],
+        }).status_code == 200
+        stale = second.patch(f"/api/jobs/{created['id']}", headers=second_headers, json={
+            **payload, "title": "Second stale", "expected_version": observed["version"],
+        })
+        assert stale.status_code == 409
+        assert stale.json()["error"]["code"] == "STALE_VERSION"
+        assert second.get("/api/jobs").json()[0]["title"] == "First saved"

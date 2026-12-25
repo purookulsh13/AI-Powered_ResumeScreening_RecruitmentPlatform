@@ -1,0 +1,57 @@
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+class StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Login(StrictModel):
+    login_name: str = Field(min_length=1)
+    password: str = Field(min_length=1)
+
+
+class HRCreate(Login):
+    pass
+
+
+class HRUpdate(StrictModel):
+    is_active: bool
+
+
+class JobInput(StrictModel):
+    title: str = Field(min_length=1)
+    skills: list[str] = Field(min_length=1)
+    min_experience_years: float = Field(ge=0, allow_inf_nan=False)
+    max_experience_years: float = Field(ge=0, allow_inf_nan=False)
+
+    @field_validator("title")
+    @classmethod
+    def valid_title(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("A job title is required.")
+        return value
+
+    @field_validator("skills")
+    @classmethod
+    def valid_skills(cls, values: list[str]) -> list[str]:
+        values = [value.strip() for value in values]
+        if any(not value for value in values):
+            raise ValueError("Skills cannot be empty.")
+        if len({value.casefold() for value in values}) != len(values):
+            raise ValueError("Skills cannot be duplicated.")
+        return values
+
+    @model_validator(mode="after")
+    def valid_range(self):
+        if self.min_experience_years > self.max_experience_years:
+            raise ValueError("Minimum experience cannot exceed maximum experience.")
+        return self
+
+
+class JobUpdate(JobInput):
+    expected_version: int = Field(ge=1)
+
+
+class VersionInput(StrictModel):
+    expected_version: int = Field(ge=1)

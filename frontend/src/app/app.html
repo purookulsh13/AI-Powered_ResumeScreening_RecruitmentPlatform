@@ -1,0 +1,111 @@
+<main class="shell">
+  <header>
+    <div>
+      <h1>Resume Screening</h1>
+      <p>Decision support only. This is not a hiring decision.</p>
+    </div>
+    @if (user) {
+      <div class="session">
+        <span>{{ user.login_name }} ({{ user.role }})</span>
+        <button type="button" class="secondary" [disabled]="busy" (click)="signOut()">Sign out</button>
+      </div>
+    }
+  </header>
+
+  @if (loading) {
+    <p role="status">Loading your session...</p>
+  } @else {
+    @if (error) {
+      <div class="notice error" role="alert">
+        {{ error }}
+        @if (stale) {
+          <button type="button" class="secondary" (click)="loadJobs(true)">Reload</button>
+        }
+      </div>
+    }
+    @if (success) { <p class="notice success" role="status">{{ success }}</p> }
+
+    @if (!user) {
+      <section class="card narrow">
+        <h2>Sign in</h2>
+        <form (ngSubmit)="signIn()">
+          <label>Login name <input name="login" [(ngModel)]="loginName" autocomplete="username" required></label>
+          <label>Password <input name="password" [(ngModel)]="loginPassword" type="password" autocomplete="current-password" required></label>
+          <button type="submit" [disabled]="busy">{{ busy ? 'Signing in...' : 'Sign in' }}</button>
+        </form>
+      </section>
+    } @else if (user.role === 'admin') {
+      <section class="card">
+        <h2>HR accounts</h2>
+        <p>Add an HR account, or activate or deactivate an existing account.</p>
+        <form (ngSubmit)="addHR()" class="account-form">
+          <label>Login name <input name="newLogin" [(ngModel)]="newLoginName" required></label>
+          <label>Initial password <input name="newPassword" [(ngModel)]="newPassword" type="password" autocomplete="new-password" required></label>
+          <button type="submit" [disabled]="busy">Add HR account</button>
+        </form>
+        @if (workspaceLoading) {
+          <p role="status">Loading HR accounts...</p>
+        } @else if (hrUsers.length === 0) {
+          <p>No HR accounts yet.</p>
+        } @else {
+          <ul class="list">
+            @for (account of hrUsers; track account.id) {
+              <li>
+                <span>{{ account.login_name }} — {{ account.is_active ? 'Active' : 'Inactive' }}</span>
+                <button type="button" class="secondary" [disabled]="busy" (click)="setActive(account, !account.is_active)">
+                  {{ account.is_active ? 'Deactivate' : 'Activate' }}
+                </button>
+              </li>
+            }
+          </ul>
+        }
+      </section>
+    } @else {
+      <section class="card">
+        <h2>Job openings</h2>
+        <p>Create a job opening to prepare for candidate review. Resume upload is not yet implemented.</p>
+        <form (ngSubmit)="saveJob()">
+          <h3>{{ editingId ? 'Edit job' : 'Create job' }}</h3>
+          <label>Job title <input name="title" [(ngModel)]="draft.title" required></label>
+          <label>Required skills <textarea name="skills" [(ngModel)]="draft.skills" rows="2" placeholder="Separate skills with commas or new lines" required></textarea></label>
+          <div class="row">
+            <label>Minimum experience (years) <input name="minimum" type="number" min="0" step="any" [(ngModel)]="draft.minimum" required></label>
+            <label>Maximum experience (years) <input name="maximum" type="number" min="0" step="any" [(ngModel)]="draft.maximum" required></label>
+          </div>
+          <div class="actions">
+            <button type="submit" [disabled]="busy">{{ editingId ? 'Save changes' : 'Create job' }}</button>
+            @if (editingId) { <button type="button" class="secondary" (click)="cancelEdit()">Cancel</button> }
+          </div>
+        </form>
+      </section>
+      <section class="card">
+        <h2>Saved jobs</h2>
+        @if (workspaceLoading) {
+          <p role="status">Loading jobs...</p>
+        } @else if (jobs.length === 0) {
+          <p>No jobs yet. Create one above.</p>
+        } @else {
+          <ul class="list">
+            @for (job of jobs; track job.id) {
+              <li>
+                <div>
+                  <strong>{{ job.title }}</strong>
+                  <p>{{ job.min_experience_years }}–{{ job.max_experience_years }} years</p>
+                  <p>Skills:
+                    @for (skill of job.skills; track skill.id; let last = $last) {
+                      {{ skill.display_name }}{{ last ? '' : ', ' }}
+                    }
+                  </p>
+                </div>
+                <div class="actions">
+                  <button type="button" class="secondary" (click)="edit(job)">Edit</button>
+                  <button type="button" class="secondary" [disabled]="busy" (click)="deleteJob(job)">Delete</button>
+                </div>
+              </li>
+            }
+          </ul>
+        }
+      </section>
+    }
+  }
+</main>

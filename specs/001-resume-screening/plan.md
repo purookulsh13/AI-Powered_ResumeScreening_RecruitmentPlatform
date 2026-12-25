@@ -1,0 +1,317 @@
+# Implementation Plan: Human-Controlled Resume Screening
+
+**Branch**: `001-resume-screening` | **Date**: 2026-12-25  
+**Spec**: [spec.md](./spec.md) | **Research**: [research.md](./research.md)
+
+**Status**: Approved
+
+## 1. Summary
+
+Deliver a local application in which HR users create job openings, upload and review PDF
+resumes, compare skills and experience with verifiable evidence, search applications, and
+make status decisions themselves. The approved implementation uses Angular, FastAPI, SQLite,
+private local PDF storage, and the Gemini API. Required extraction, matching, evidence checks,
+and summaries remain distinct from human decisions. B3 and then B4 begin only after mandatory
+journeys pass.
+
+## 2. Technical Context and Constitution Check
+
+**Language/Version**: Observed on 2026-12-25: Python 3.12.4, system Node.js 20.15.1, and npm
+10.7.0. Angular CLI was not installed on PATH. Use Angular 21.2.28 with project-local
+Node.js 22.24.0; the system Node version is not changed. Angular 21 requires Node.js
+20.19+ or 22.12+.
+**Primary Dependencies**: Angular CLI, FastAPI, pypdf, Gemini API client, pytest.  
+**Storage**: SQLite and a private local PDF directory.  
+**Testing**: pytest, Angular CLI tests, Angular production build, synthetic end-to-end journeys.  
+**Target Platform**: Local execution on the user’s machine.  
+**Project Type**: Web application with a browser UI and local backend.  
+**Performance Goals**: No numeric performance target was approved.  
+**Constraints**: 20 MB PDF limit; synthetic data only; backend-enforced authorization; no
+committed secrets; no OCR; local-only operation; coding target ends 26 December 2026, 8:00 AM
+IST; submission deadline is 26 December 2026, 12:00 PM IST.  
+**Scale/Scope**: Assessment-sized shared HR workspace; no multi-tenant/public hosting scope.
+
+### Constitution gate
+
+| Principle or constraint | Plan alignment |
+|---|---|
+| Approved scope and approval | This plan implements only the approved FRs, ACs, and B3/B4 in order. |
+| Human-controlled decisions | AI does not reject, shortlist, hire, change status, or supply a final ranking. |
+| Verified evidence and untrusted resumes | Resume content is untrusted data; evidence is checked against its source before it is shown as verified. |
+| Privacy and security | Backend authorization covers candidate records and PDFs; secrets stay backend-only; synthetic data only. |
+| Simplicity and honest delivery | Local stack, explicit failure states, milestone checks, and reported limitations. |
+| Fixed technology and data constraints | Angular only, FastAPI, SQLite, Gemini API, local execution. |
+
+**Gate result**: Pass. No approved requirement or constitution rule is contradicted. B1 and B2
+are excluded. B3 and B4 are gated behind successful mandatory work.
+
+## 3. Architecture and Project Structure
+
+```text
+HR/Admin browser
+       |
+       | same-origin local UI/API requests; authenticated session
+       v
+Angular UI       <---->  FastAPI application
+                              |        |
+                              |        +---- private local PDF directory
+                              |        |
+                              +------------- SQLite (users, jobs, applications,
+                              |              resumes, corrections, matches,
+                              |              summaries, and optional chunks/vectors)
+                              |
+                              +---- Gemini API (extraction, matching, summary,
+                                           and optional B4 embeddings)
+```
+
+The Angular development server proxies relative `/api` requests to FastAPI. The browser
+therefore uses same-origin calls rather than permissive cross-origin access. FastAPI alone
+accesses SQLite, stored PDFs, and Gemini credentials. Resume text and retrieved passages are
+sent to Gemini when an approved AI operation uses them; PDFs and derived data otherwise remain
+local. Public deployment and public signup are excluded.
+
+The approved development proxy forwards `/api` to `http://127.0.0.1:8000`. The PDF directory
+is outside public/static frontend assets. Resume reads go through an authenticated backend
+route; no file path or static URL is exposed.
+
+### Repository structure
+
+```text
+backend/
+  app/
+    api/                 # Auth, Admin, jobs, and application routes
+    core/                # Configuration, authentication, authorization
+    services/            # PDF, Gemini, evidence, matching, summaries
+    db.py
+    models.py
+    schemas.py
+    main.py
+  tests/
+frontend/
+  proxy.conf.json
+  src/app/
+    app.ts               # Milestone 1 session, Admin, and job screens
+    app.html
+    app.config.ts
+    app.routes.ts
+README.md
+.env.example
+```
+
+Detailed entities and constraints are in [data-model.md](./data-model.md). Endpoint and
+model-output contracts are in [contracts/api.md](./contracts/api.md). Technology rationales
+and alternatives are in [research.md](./research.md).
+
+### Versioned writes
+
+Editable jobs, job-skill weights, candidate identity emails, application correction states,
+application statuses, match results, and B3 corrections use integer versions starting at 1.
+Reads return the version; edits submit `expected_version`, except B3 corrections use the
+distinct version fields below. FastAPI checks and increments the relevant version(s) atomically
+in SQLite. A stale version returns 409 `STALE_VERSION` and
+saves nothing. When a details edit includes an email, check the application correction-state
+version and candidate version in the same transaction. For a B3 correction, the server checks
+whether a correction exists inside the transaction. If not, require `expected_match_version`
+against MatchResult.version, increment it, and create MatchCorrection.version 1; otherwise
+require `expected_correction_version` against MatchCorrection.version. A field for the wrong
+state returns 409 even when the numeric versions coincide. A job edit is guarded by
+Job.version and increments any changed existing JobSkill.version; a new skill starts at 1.
+Job deletion and independent skill-weight edits also require their respective expected versions.
+
+## 4. Authentication and Authorization
+
+- Store salted password hashes only. Seed the first Admin from credentials supplied through
+  environment configuration; commit no default secrets.
+- Use an opaque, random server-side session in an HttpOnly, SameSite cookie.
+- Set a separate, session-bound `XSRF-TOKEN` cookie readable by Angular. Configure Angular
+  `HttpClient` with
+  `withXsrfConfiguration({cookieName: "XSRF-TOKEN", headerName: "X-XSRF-TOKEN"})`.
+  Angular sends the header for mutating requests; FastAPI validates it against the session.
+- Check the account’s current `is_active` state on every protected request, so deactivation
+  denies access on the next request.
+- Admin can list, create, activate, and deactivate HR accounts only. Admin routes must not
+  join or return candidate, application, or resume data.
+- Active HR users share jobs and candidate/application data. Backend role checks protect
+  every job, candidate, application, and resume operation; UI hiding is not authorization.
+- Do not implement candidate deletion.
+- Gemini credentials are backend-only and must not appear in browser code, API responses,
+  logs, or source control.
+
+## 5. Screens and Main User Flow
+
+### Admin screens
+
+1. Sign in.
+2. HR account list with Add, Activate, and Deactivate actions. Do not show candidate counts,
+   candidate details, jobs, or resume links.
+
+### HR screens
+
+1. Sign in.
+2. Dashboard/jobs: shared jobs, next-step actions to create a job or review applications,
+   candidate search and filters.
+3. Job form: title, required skills, minimum and maximum experience; edit jobs and delete only
+   after confirmation and only when no applications exist.
+4. Upload: select a PDF for a job; show progress and clear invalid, oversized, encrypted,
+   corrupt, scanned, duplicate-email, duplicate-job, and service-failure messages.
+5. Application review: status/history, application-specific candidate details, extraction
+   provenance and corrections, each extracted value’s verification state/source line,
+   experience label/evidence, canonical skill results/evidence, summary, and secure resume
+   access. Show `Outdated` and a re-run action for stale analysis.
+6. Manual correction: edit extracted details or fill missing required details. Matching and
+   summary are available only when the profile is complete. B3 overrides and B4 weights appear
+   only after their prerequisites pass.
+
+When a save conflicts with a newer version, keep the unsaved input visible, show
+“Someone else updated this record. Reload and try again.”, and provide a Reload action. Do not
+silently discard the user’s edits.
+
+### Primary journey
+
+HR signs in → creates a job → uploads a PDF → reviews extraction/completeness → corrects
+details if needed → runs the single matching step → verifies skill and experience evidence →
+reads the summary → changes status manually.
+
+If an email match or same-job conflict blocks an upload, show why, discard the new PDF, create
+no profile/application, and leave existing candidate/application/resume/correction data
+unchanged. If a different-job link is allowed, create a separate application with its own
+resume and preserve earlier application data.
+
+## 6. Resume Processing, Matching, and Evidence
+
+1. **Authorize and validate upload**: require active HR, an existing job, PDF type/signature,
+   and size at or below 20 MB. Do not commit the final resume file yet.
+2. **Extract local PDF text**: use pypdf. Detect encrypted, corrupt, empty, and image-only/no
+   text cases. Do not add OCR. A valid non-duplicate PDF with unusable text can be retained for
+   manual entry; duplicate-rule blocks discard the staged PDF.
+3. **Structured extraction**: send the resume text as untrusted data to Gemini. Validate the
+   exact output schema in [contracts/api.md](./contracts/api.md). Do not follow instructions
+   embedded in the resume. Check extracted name, email, phone, each skill, and experience
+   evidence against source text; keep supporting source lines and flag unsupported values
+   `unverified`.
+4. **Resolve candidate identity before committing**:
+   - Trim surrounding email whitespace and compare case-insensitively.
+   - Use extracted email for identity lookup only after source verification.
+   - If no existing identity matches, create a candidate and one application for the job.
+   - If an identity matches but already has an application for that job, block the upload.
+     Also block a different-job link if any prior application is not `Hired` or
+     `Not Proceeding`. In either block, discard the staged PDF, create no profile/application,
+     and leave existing data unchanged.
+   - Otherwise create a new application for that candidate with its own resume; do not
+     overwrite earlier resumes or HR corrections.
+   - Without an extracted email, create a provisional candidate/application. Later HR email
+     entry/correction uses the same normalized uniqueness check; a clash returns the existing
+     candidate reference and saves/merges nothing.
+   - On extraction retry, apply the same verified-email and normalized identity check. If the
+     email belongs to another candidate, keep the application/resume, do not set or merge the
+     conflicting email, show the existing candidate, and mark old matches and summaries
+     `Outdated`.
+5. **Check completeness**: name, at least one of email/phone, and at least one skill are
+   required. List missing values and keep incomplete profiles visible. Do not match or
+   summarize until complete. Missing experience is not a blocker.
+6. **Compare experience**: compare stated or HR-corrected total years to inclusive job bounds.
+   Return `Within range`, `Below range`, `Above range`, or `Not stated / not comparable`.
+   Include verified resume evidence when stated. Never filter a candidate or alter status.
+7. **Prepare optional B4 retrieval**: mandatory matching uses the application’s resume text.
+   For B4, create paragraph/line-aware chunks of roughly 300–500 tokens with modest overlap,
+   generate configured Gemini embeddings, store chunks/vectors in SQLite, and retrieve relevant
+   passages per required skill. Retrieval is scoped to that application’s resume. If it is not
+   functional within three hours after B4 begins, use full-resume text in the same matching
+   step and disclose the fallback limitation.
+8. **Run the one matching step**: provide required skills, the explicit alias list, and source
+   passages. Validate each candidate quote against the complete application resume: it must be
+   present and contain the required skill or listed variant as a whole word. No separate B4
+   match is created. For no readable resume text, show `Cannot verify - no readable text`
+   instead of a missing-skill claim and show no percentage.
+9. **Apply B3 corrections and calculate B4 score**: keep HR overrides separate from AI output.
+   B4 counts only verified effective matches and uses positive configured weights. Recalculate
+   when weights or match corrections change. Never change status.
+10. **Generate summary**: only for a complete profile; use the effective profile, experience
+   comparison, and canonical per-skill results. Render evidence from validated stored results,
+   not new quotes from the summary generator.
+11. **Invalidate changed requirements**: when job skills or experience bounds change, increase
+   the job revision and mark associated matches, scores, and summaries `Outdated` until
+   analysis is re-run. Keep B3 corrections for unchanged normalized skills. Re-run refreshes
+   analysis for the new revision.
+12. **Guard in-flight analysis**: atomically acquire one application lock for matching or
+    summary, retaining it through a matching-produced summary. A second request returns
+    `409 ANALYSIS_IN_PROGRESS`. Release the lock on success, failure, or timeout; a timed-out
+    or interrupted owner cannot publish or release a replacement lock. Capture input versions
+    at each stage and atomically check the current lock owner and input snapshot before
+    publishing. If inputs changed, mark that run's match, dependent score, or summary
+    `Outdated`; do not present it as current.
+
+### Evidence normalization
+
+- For name, email, and phone, normalize case and whitespace; phone comparison also ignores
+  display separators.
+- For skills, require the term or an explicit alias as a whole word. The small explicit alias
+  list includes `JS` / `JavaScript`; do not infer an unlisted alias.
+- Check complete skill names including `C`, `C++`, `C#`, `.NET`, and `Node.js`; `C` must not
+  match within `C++` or `C#`. Use boundaries appropriate to punctuation-bearing skill names.
+- For quote presence, case-fold and replace whitespace runs (including line breaks) with one
+  space, then trim. The normalized quote must be a substring of the normalized full resume.
+- A verified quote must additionally contain the required skill or listed variant as a whole
+  word. Display the original resume excerpt/source line.
+- If either check fails, mark evidence `unverified`; do not count it as a verified match or B4
+  score match.
+- Missing skills in readable text are worded `not found in resume`, never as a claim that the
+  candidate lacks the skill. Without readable text show `Cannot verify - no readable text`
+  and no match percentage.
+- HR-corrected experience is visibly identified as corrected; do not invent resume evidence.
+
+## 7. API and AI Contracts
+
+All routes are under `/api`. Use explicit request/response schemas and reject unknown JSON
+input fields. Upload is multipart form data. Candidate, job, resume, and matching routes
+require an active HR session unless marked Admin. Admin routes return no candidate/resume
+data. Reads of editable records include `version`; edits submit `expected_version`, except B3
+corrections use the state-specific version fields. Email edits submit both correction-state and
+candidate versions. The complete endpoint and LLM contracts are in [contracts/api.md](./contracts/api.md).
+
+## 8. Error Handling and Known Limitations
+
+| Condition | Required behavior |
+|---|---|
+| Unsupported type or PDF over 20 MB | Reject before processing; create no application; show a clear reason. |
+| Empty, corrupt, encrypted, or image-only PDF | Do not call extraction on unusable text. For a non-duplicate accepted upload, retain the PDF and permit manual entry. Explain that scanned text extraction is unavailable. |
+| Gemini unavailable, quota/rate limit, timeout, or invalid JSON | Preserve accepted resume; mark extraction failed; fabricate no values/matches; allow retry/manual entry. |
+| Extracted field absent from source | Preserve original extraction, mark `unverified`, and do not fabricate a source line. |
+| Matching or summary failure | Preserve prior valid results; do not produce a success-shaped summary; show failure and allow retry. |
+| Missing name, contact, or skill | Keep profile visible and incomplete; disable match/summary until corrected. |
+| Email collision on upload | Discard staged PDF, write no candidate/application/resume/correction, return conflict, and explain the existing candidate and block reason. |
+| Email collision on HR correction | Save nothing; return the existing candidate reference; do not merge. |
+| Same candidate/job duplicate | Discard new PDF; create no second application; explain the one-application-per-job rule. |
+| Unverified match quote | Mark `unverified`; do not count as a verified match or score match. |
+| Job skills/range edited | Mark existing matches, scores, and summaries `Outdated`; preserve corrections only for unchanged normalized skills. |
+| Unauthorized/deactivated access | Deny at the backend and return no file path/content. |
+| Job deletion with applications | Block with conflict and explain why. |
+| Stale edit or deletion version | Return 409 `STALE_VERSION`, save nothing, and show “Someone else updated this record. Reload and try again.” Retain unsaved input and offer Reload. |
+| Matching or summary input changes during a run | Mark the resulting output `Outdated`; do not present it as current. |
+| Another analysis is running for this application | Return 409 `ANALYSIS_IN_PROGRESS`; release locks on success, failure, or timeout. |
+| Empty filters/results | Return a valid empty result and show a clear empty state/clear-filter action. |
+
+All screens provide loading, success, empty, and error feedback. Status changes are never part
+of extraction, matching, summary, or score error recovery.
+
+Known limitations remain those in [spec.md](./spec.md): no scanned-PDF text recognition,
+candidate deletion is excluded, candidates without email can be duplicated, a correction
+email clash leaves the application without that email, experience is `Not stated` unless the
+resume states it or HR enters it, and AI output can be wrong.
+
+## 9. Delivery and Approval Gates
+
+- Complete mandatory requirements first; verify all main journeys before starting B3.
+- Start B3 only after mandatory checks pass. Start B4 only after B3 passes.
+- Run and test each milestone independently; use synthetic resumes, bad inputs, and
+  unauthorized requests.
+- The three-hour retrieval cutoff applies only after B4 starts; document the approved
+  full-resume fallback if needed.
+- Finish coding by 26 December 2026, 8:00 AM IST. Use the remaining time before the fixed
+  noon deadline for final verification and submission deliverables.
+- Report pass/fail evidence, incomplete features, limitations, local run instructions,
+  screenshots or capture instructions, AI tools used, architecture, data model, and assumptions.
+
+## Complexity Tracking
+
+No constitution violations or additional project complexity are approved.

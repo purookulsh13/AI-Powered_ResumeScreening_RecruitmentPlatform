@@ -1,0 +1,45 @@
+SCHEMA = """
+PRAGMA foreign_keys = ON;
+CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY, login_name TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('admin', 'hr')),
+    is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    created_by TEXT REFERENCES users(id), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id),
+    xsrf_token TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS jobs (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL,
+    min_experience_years REAL NOT NULL CHECK (min_experience_years >= 0),
+    max_experience_years REAL NOT NULL CHECK (max_experience_years >= min_experience_years),
+    requirements_revision INTEGER NOT NULL DEFAULT 1, version INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS job_skills (
+    id TEXT PRIMARY KEY, job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    display_name TEXT NOT NULL, normalized_name TEXT NOT NULL, weight REAL NOT NULL DEFAULT 1 CHECK(weight > 0),
+    version INTEGER NOT NULL DEFAULT 1, UNIQUE(job_id, normalized_name)
+);
+CREATE TABLE IF NOT EXISTS candidates (
+    id TEXT PRIMARY KEY, email_display TEXT, email_normalized TEXT UNIQUE,
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS applications (
+    id TEXT PRIMARY KEY, candidate_id TEXT NOT NULL REFERENCES candidates(id),
+    job_id TEXT NOT NULL REFERENCES jobs(id), status TEXT NOT NULL DEFAULT 'New'
+    CHECK (status IN ('New','In Review','Shortlisted','Interview','Offer','Hired','Not Proceeding')),
+    status_changed_by TEXT REFERENCES users(id), status_changed_at TEXT, version INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(candidate_id, job_id)
+);
+CREATE TABLE IF NOT EXISTS application_status_history (
+    id TEXT PRIMARY KEY, application_id TEXT NOT NULL REFERENCES applications(id),
+    old_status TEXT NOT NULL CHECK (old_status IN ('New','In Review','Shortlisted','Interview','Offer','Hired','Not Proceeding')),
+    new_status TEXT NOT NULL CHECK (new_status IN ('New','In Review','Shortlisted','Interview','Offer','Hired','Not Proceeding')),
+    changed_by TEXT NOT NULL REFERENCES users(id), changed_at TEXT NOT NULL
+);
+"""
