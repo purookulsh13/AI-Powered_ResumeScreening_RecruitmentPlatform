@@ -5,6 +5,17 @@ sign-in, HR accounts, jobs, PDF upload, extraction, and candidate-detail review.
 journey steps remain unimplemented.
 Use only synthetic candidate data and resumes.
 
+## UX expansion status
+
+The catalog-backed job and profile skill picker is implemented. Routed navigation, saved
+jobs, grouped status, profile page, multi-file upload and theme preference remain unimplemented
+and are tracked in [tasks.md](./tasks.md). The seven existing statuses and closed-status rules
+remain unchanged.
+
+Before any database migration, stop the backend and back up the database identified by
+`DATABASE_PATH` using SQLite's backup operation. The user has confirmed an integrity-checked
+backup for the skills milestone. Never share `.env` or commit a backup.
+
 ## Prerequisites
 
 - Python 3.12.4 and npm; project-local Node 22.24.0 runs Angular 21.2.28.
@@ -70,7 +81,9 @@ From `frontend/`:
 
 1. Sign in as the seeded Admin, create an HR account, and verify Admin cannot access candidate
    or resume information.
-2. Sign in as HR; create a job with required skills and inclusive experience bounds.
+2. Sign in as HR; create a job with required skills and inclusive experience bounds. Search
+   for `JS`, select `JavaScript`, and set the skill's requirement type and positive weight.
+   Search for a new skill and explicitly choose Add; confirm duplicate selections are blocked.
 3. Upload a synthetic text-based PDF no larger than 20 MB; review extracted fields, source
    lines, verification flags, completeness, and the initial `New` status.
 4. Use synthetic scanned, empty, corrupt, encrypted, oversized, and non-PDF files to check

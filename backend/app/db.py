@@ -5,6 +5,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from .models import SCHEMA
+from .services.skills import migrate_skills
 
 ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(ROOT / ".env")
@@ -26,3 +27,5 @@ def connect(path: Path) -> sqlite3.Connection:
 def initialize(path: Path) -> None:
     with closing(connect(path)) as connection, connection:
         connection.executescript(SCHEMA)
+        connection.execute("BEGIN IMMEDIATE")
+        migrate_skills(connection)

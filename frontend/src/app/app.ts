@@ -1,6 +1,8 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectorRef, Component, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, ViewChild, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+
+import { SelectedSkill, SkillPicker } from './skill-picker';
 
 interface User {
   id: string;
@@ -16,7 +18,10 @@ interface HRUser {
 
 interface JobSkill {
   id: string;
+  catalog_skill_id: string;
   display_name: string;
+  requirement_type: 'must_have' | 'nice_to_have';
+  weight: number;
 }
 
 interface Job {
@@ -30,7 +35,7 @@ interface Job {
 
 interface JobDraft {
   title: string;
-  skills: string;
+  skills: SelectedSkill[];
   minimum: number | null;
   maximum: number | null;
 }
@@ -76,16 +81,18 @@ interface ProfileDraft {
   email: string;
   phone: string;
   experience: number | null;
-  skills: string;
+  skills: SelectedSkill[];
 }
 
 @Component({
   selector: 'app-root',
-  imports: [FormsModule],
+  imports: [FormsModule, SkillPicker],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
 export class App implements OnInit {
+  @ViewChild('jobSkillsPicker') private jobSkillsPicker?: SkillPicker;
+  @ViewChild('profileSkillsPicker') private profileSkillsPicker?: SkillPicker;
   private readonly http = inject(HttpClient);
   private readonly changeDetector = inject(ChangeDetectorRef);
 
@@ -238,11 +245,15 @@ export class App implements OnInit {
   }
 
   edit(job: Job): void {
+    this.jobSkillsPicker?.resetSearch();
     this.editingId = job.id;
     this.editingVersion = job.version;
     this.draft = {
       title: job.title,
-      skills: job.skills.map((skill) => skill.display_name).join(', '),
+      skills: job.skills.map((skill) => ({
+        catalogSkillId: skill.catalog_skill_id, displayName: skill.display_name,
+        requirementType: skill.requirement_type, weight: skill.weight,
+      })),
       minimum: job.min_experience_years,
       maximum: job.max_experience_years,
     };
@@ -252,6 +263,7 @@ export class App implements OnInit {
   }
 
   cancelEdit(): void {
+    this.jobSkillsPicker?.resetSearch();
     this.editingId = null;
     this.editingVersion = 0;
     this.draft = this.emptyDraft();
@@ -260,9 +272,31 @@ export class App implements OnInit {
 
   saveJob(): void {
     this.begin();
+    if (this.jobSkillsPicker?.hasUnconfirmedInput) {
+      this.busy = false;
+      this.error = 'Select or clear the typed skill before saving.';
+      return;
+    }
+    if (!this.draft.skills.length) {
+      this.busy = false;
+      this.error = 'Select at least one skill.';
+      return;
+    }
+    if (this.draft.skills.some((skill) => !skill.catalogSkillId)) {
+      this.busy = false;
+      this.error = 'Select each required skill from the catalog.';
+      return;
+    }
+    if (this.draft.skills.some((skill) => skill.weight === null || !Number.isFinite(skill.weight) || skill.weight <= 0)) {
+      this.busy = false;
+      this.error = 'Each skill must have a positive weight.';
+      return;
+    }
     const body = {
       title: this.draft.title,
-      skills: this.draft.skills.split(/[,\n]/).map((skill) => skill.trim()),
+      skills: this.draft.skills.map((skill) => ({
+        catalog_skill_id: skill.catalogSkillId, requirement_type: skill.requirementType, weight: skill.weight,
+      })),
       min_experience_years: this.draft.minimum,
       max_experience_years: this.draft.maximum,
     };
@@ -329,11 +363,15 @@ export class App implements OnInit {
   }
 
   showApplication(application: Application): void {
+    this.profileSkillsPicker?.resetSearch();
     this.selectedApplication = application;
     const values = application.effective;
     this.profileDraft = {
       name: values.name ?? '', email: values.email ?? '', phone: values.phone ?? '',
-      experience: values.total_experience_years ?? null, skills: (values.skills ?? []).join(', '),
+      experience: values.total_experience_years ?? null,
+      skills: (values.skills ?? []).map((name) => ({
+        catalogSkillId: null, displayName: name, requirementType: 'must_have', weight: 1,
+      })),
     };
     this.staleProfile = false;
   }
@@ -356,8 +394,13 @@ export class App implements OnInit {
   saveProfile(): void {
     const application = this.selectedApplication;
     if (!application) return;
+    if (this.profileSkillsPicker?.hasUnconfirmedInput) {
+      this.success = '';
+      this.error = 'Select or clear the typed skill before saving.';
+      return;
+    }
     const original = application.effective;
-    const skills = this.profileDraft.skills.split(/[,\n]/).map((skill) => skill.trim()).filter(Boolean);
+    const skills = this.profileDraft.skills.map((skill) => skill.displayName.trim()).filter(Boolean);
     const body: {
       expected_version: number;
       candidate_expected_version?: number;
@@ -424,11 +467,11 @@ export class App implements OnInit {
   }
 
   private emptyDraft(): JobDraft {
-    return { title: '', skills: '', minimum: null, maximum: null };
+    return { title: '', skills: [], minimum: null, maximum: null };
   }
 
   private emptyProfileDraft(): ProfileDraft {
-    return { name: '', email: '', phone: '', experience: null, skills: '' };
+    return { name: '', email: '', phone: '', experience: null, skills: [] };
   }
 
   private begin(): void {

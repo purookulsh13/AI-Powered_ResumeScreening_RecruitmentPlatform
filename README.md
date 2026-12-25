@@ -1,7 +1,7 @@
 # Resume Screening — Milestone 2
 
-Local, decision-support-only HR application. Sign-in, jobs, PDF upload and candidate detail
-review are implemented. Use synthetic data only.
+Local, decision-support-only HR application. Sign-in, jobs, a searchable skill catalog,
+PDF upload and candidate detail review are implemented. Use synthetic data only.
 
 ## Prerequisites
 
@@ -60,7 +60,9 @@ FastAPI. To stop either server, press `Ctrl+C` in its terminal.
 
 ## Check Milestone 2
 
-1. Sign in as Admin and add an HR account. Sign in as HR and create a job.
+1. Sign in as Admin and add an HR account. Sign in as HR and create a job. Type `JS`,
+   select `JavaScript`, and set its requirement type and weight. Add a new skill only by
+   explicitly choosing Add.
 2. Upload `test-data\synthetic\01-complete.pdf`. Review the original values and source
    lines, correct a field, and retry extraction; confirm the correction remains.
 3. Upload the same file for the same job; confirm the duplicate is blocked.
@@ -96,5 +98,16 @@ cd E:\HR_ResumeScreening\frontend
   email. Total experience is not stated unless the resume explicitly states it or HR enters it.
 - Matching, summaries, search, status changes, B3 and B4 are not implemented. Marking old
   matches and summaries Outdated after extraction retry depends on the later analysis milestone.
+- Routed navigation, saved jobs, grouped status, multi-file upload, account profile editing
+  and theme selection are specified but not yet implemented. The skill picker is not yet
+  integrated with future candidate filtering or B3 match overrides.
+  Their planned behavior and dependencies are in [tasks.md](specs/001-resume-screening/tasks.md).
 - A GitHub repository and submission deliverables are still pending.
 - AI tool used for development: GitHub Copilot, for specification and implementation work.
+
+## Screenshots to capture
+
+After each relevant workflow is implemented, use synthetic data and capture sign-in, job
+creation with skill chips, the upload results and candidate review, saved jobs, the status
+view, the profile menu, and light/dark layouts. Do not capture credentials or real personal
+data. Screenshots are still to be taken by the user.

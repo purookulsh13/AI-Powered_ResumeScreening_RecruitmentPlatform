@@ -3,7 +3,7 @@
 **Branch**: `001-resume-screening` | **Date**: 2026-12-25  
 **Spec**: [spec.md](./spec.md) | **Research**: [research.md](./research.md)
 
-**Status**: Approved
+**Status**: Amended from the approved UX proposal; implementation is pending.
 
 ## 1. Summary
 
@@ -118,6 +118,30 @@ state returns 409 even when the numeric versions coincide. A job edit is guarded
 Job.version and increments any changed existing JobSkill.version; a new skill starts at 1.
 Job deletion and independent skill-weight edits also require their respective expected versions.
 
+### Workflow expansion and migration
+
+Implement UX1–UX5 in the existing stack without adding a frontend framework or heavyweight
+dependency. Add a persistent, normalized skill catalog and explicit aliases. A job-skill
+references its catalog entry and stores its informational requirement type and existing
+positive weight. Preserve existing job-skill IDs, labels, weights, versions, job versions,
+applications and correction history. Initialize existing requirement types as must-have.
+Use an idempotent, transactional migration after the user backs up SQLite; do not silently
+merge legacy skills if normalized identities or aliases conflict.
+
+Add per-user saved jobs, optional account name/email, and a per-account theme preference.
+Do not migrate, rename, or add application statuses: `Hired` and `Not Proceeding` remain
+the only closed values. Account password changes require the current password and invalidate
+all sessions. Enforce all new API access and XSRF checks server-side.
+
+The shared Angular picker debounces authenticated catalog prefix searches, including aliases;
+preserves the first-entered casing of explicitly added names; and provides keyboard/ARIA
+interaction, duplicate prevention, type and weight controls. Use the same picker in the
+existing profile skill correction, the candidate skill filter and B3 override where applicable.
+Profile corrections retain pre-existing free-text skills without automatically registering
+them in the catalog. A comma in pasted text is never silently treated as a separator.
+Each file in a multi-file upload uses the existing
+single-file endpoint independently and reports its own outcome.
+
 ## 4. Authentication and Authorization
 
 - Store salted password hashes only. Seed the first Admin from credentials supplied through
@@ -148,19 +172,30 @@ Job deletion and independent skill-weight edits also require their respective ex
 ### HR screens
 
 1. Sign in.
-2. Dashboard/jobs: shared jobs, next-step actions to create a job or review applications,
-   candidate search and filters.
-3. Job form: title, required skills, minimum and maximum experience; edit jobs and delete only
-   after confirmation and only when no applications exist.
-4. Upload: select a PDF for a job; show progress and clear invalid, oversized, encrypted,
-   corrupt, scanned, duplicate-email, duplicate-job, and service-failure messages.
-5. Application review: status/history, application-specific candidate details, extraction
+2. Dashboard and Job Openings: shared jobs and next-step actions; search and filters appear
+   when mandatory search is implemented. The job form uses the shared skill picker and
+   preserves delete confirmation and the no-applications deletion rule.
+3. Saved Jobs: only the current HR user's bookmarked shared jobs, with bookmark controls.
+4. Upload Resume: select a job and multiple PDFs; display each file's progress and outcome,
+   including existing invalid, oversized, encrypted, corrupt, scanned, duplicate, and service
+   failure messages.
+5. Applications and review: status/history, application-specific candidate details, extraction
    provenance and corrections, each extracted value’s verification state/source line,
    experience label/evidence, canonical skill results/evidence, summary, and secure resume
    access. Show `Outdated` and a re-run action for stale analysis.
-6. Manual correction: edit extracted details or fill missing required details. Matching and
-   summary are available only when the profile is complete. B3 overrides and B4 weights appear
-   only after their prerequisites pass.
+6. Status: group applications by the seven existing statuses; status changes are explicit,
+   versioned HR actions with history, never drag-and-drop or score-driven.
+7. Profile: show the HR user's name, email, role and creation date; allow name/email edits,
+   current-password-verified password change and sign-out. Missing optional fields are labeled.
+8. Manual correction: edit extracted details or fill missing required details. Matching and
+   summary are available only when the profile is complete. B3 overrides and B4 scores appear
+   only after their prerequisites pass; skill weights are editable in the job picker.
+
+Use CSS custom properties for light/dark/system themes on all pages. Store an account
+preference and a browser cache; resolve the authenticated preference before showing
+authenticated content so a stale cache does not flash the wrong theme. Handle preference
+load failures explicitly. Apply a pre-render theme choice to signed-out screens and react
+to system preference changes. Keep the decision-support notice visible in both themes.
 
 When a save conflicts with a newer version, keep the unsaved input visible, show
 “Someone else updated this record. Reload and try again.”, and provide a Reload action. Do not
@@ -290,6 +325,8 @@ candidate versions. The complete endpoint and LLM contracts are in [contracts/ap
 | Matching or summary input changes during a run | Mark the resulting output `Outdated`; do not present it as current. |
 | Another analysis is running for this application | Return 409 `ANALYSIS_IN_PROGRESS`; release locks on success, failure, or timeout. |
 | Empty filters/results | Return a valid empty result and show a clear empty state/clear-filter action. |
+| Skill catalog migration has an ambiguous existing identity | Abort without merging or losing existing data; explain the conflict for manual resolution. |
+| Skill catalog search or addition fails | Keep the current selection and show an actionable error; never treat unconfirmed text as a selected skill. |
 
 All screens provide loading, success, empty, and error feedback. Status changes are never part
 of extraction, matching, summary, or score error recovery.

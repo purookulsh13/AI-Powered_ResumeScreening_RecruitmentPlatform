@@ -34,8 +34,10 @@ def workspace(tmp_path, monkeypatch):
 
 
 def job(client, headers, title="Engineer"):
+    skill = next(skill for skill in client.get("/api/skills").json() if skill["display_name"] == "Python")
     response = client.post("/api/jobs", headers=headers, json={
-        "title": title, "skills": ["Python"], "min_experience_years": 0, "max_experience_years": 4,
+        "title": title, "skills": [{"catalog_skill_id": skill["id"], "requirement_type": "must_have", "weight": 1}],
+        "min_experience_years": 0, "max_experience_years": 4,
     })
     assert response.status_code == 201
     return response.json()["id"]

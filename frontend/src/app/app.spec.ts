@@ -46,7 +46,10 @@ describe('App', () => {
     fixture.detectChanges();
     http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
     const job = {
-      id: 'job', title: 'Engineer', skills: [{ id: 'skill', display_name: 'Python' }],
+      id: 'job', title: 'Engineer', skills: [{
+        id: 'skill', catalog_skill_id: 'catalog-skill', display_name: 'Python',
+        requirement_type: 'must_have' as const, weight: 1,
+      }],
       min_experience_years: 1, max_experience_years: 4, version: 1,
     };
     http.expectOne('/api/jobs').flush([job]);

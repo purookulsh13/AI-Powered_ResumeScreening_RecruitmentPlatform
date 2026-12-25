@@ -71,7 +71,7 @@
         <form (ngSubmit)="saveJob()">
           <h3>{{ editingId ? 'Edit job' : 'Create job' }}</h3>
           <label>Job title <input name="title" [(ngModel)]="draft.title" required></label>
-          <label>Required skills <textarea name="skills" [(ngModel)]="draft.skills" rows="2" placeholder="Separate skills with commas or new lines" required></textarea></label>
+          <app-skill-picker #jobSkillsPicker [selected]="draft.skills" (selectedChange)="draft.skills = $event"></app-skill-picker>
           <div class="row">
             <label>Minimum experience (years) <input name="minimum" type="number" min="0" step="any" [(ngModel)]="draft.minimum" required></label>
             <label>Maximum experience (years) <input name="maximum" type="number" min="0" step="any" [(ngModel)]="draft.maximum" required></label>
@@ -83,7 +83,7 @@
         </form>
       </section>
       <section class="card">
-        <h2>Saved jobs</h2>
+        <h2>Existing job openings</h2>
         @if (workspaceLoading) {
           <p role="status">Loading jobs...</p>
         } @else if (jobs.length === 0) {
@@ -192,7 +192,9 @@
             <label>Email @if (isCorrected('email')) { (HR corrected) } <input name="profileEmail" type="email" [(ngModel)]="profileDraft.email"></label>
             <label>Phone @if (isCorrected('phone')) { (HR corrected) } <input name="profilePhone" [(ngModel)]="profileDraft.phone"></label>
             <label>Total experience (years) @if (isCorrected('total_experience_years')) { (HR corrected) } <input name="profileExperience" type="number" min="0" step="any" [(ngModel)]="profileDraft.experience"></label>
-            <label>Skills @if (isCorrected('skills')) { (HR corrected) } <textarea name="profileSkills" [(ngModel)]="profileDraft.skills" rows="2"></textarea></label>
+            <app-skill-picker #profileSkillsPicker [label]="isCorrected('skills') ? 'Skills (HR corrected)' : 'Skills'"
+              [showRequirementControls]="false" [selected]="profileDraft.skills"
+              (selectedChange)="profileDraft.skills = $event"></app-skill-picker>
             <button type="submit" [disabled]="busy">Save corrections</button>
           </form>
         </section>

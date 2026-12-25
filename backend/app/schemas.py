@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
@@ -18,9 +20,27 @@ class HRUpdate(StrictModel):
     is_active: bool
 
 
+class SkillCreate(StrictModel):
+    name: str = Field(min_length=1)
+
+    @field_validator("name")
+    @classmethod
+    def valid_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("A skill name is required.")
+        return value
+
+
+class JobSkillInput(StrictModel):
+    catalog_skill_id: str = Field(min_length=1)
+    requirement_type: Literal["must_have", "nice_to_have"]
+    weight: float = Field(gt=0, allow_inf_nan=False, strict=True)
+
+
 class JobInput(StrictModel):
     title: str = Field(min_length=1)
-    skills: list[str] = Field(min_length=1)
+    skills: list[JobSkillInput] = Field(min_length=1)
     min_experience_years: float = Field(ge=0, allow_inf_nan=False)
     max_experience_years: float = Field(ge=0, allow_inf_nan=False)
 
@@ -34,11 +54,8 @@ class JobInput(StrictModel):
 
     @field_validator("skills")
     @classmethod
-    def valid_skills(cls, values: list[str]) -> list[str]:
-        values = [value.strip() for value in values]
-        if any(not value for value in values):
-            raise ValueError("Skills cannot be empty.")
-        if len({value.casefold() for value in values}) != len(values):
+    def valid_skills(cls, values: list[JobSkillInput]) -> list[JobSkillInput]:
+        if len({value.catalog_skill_id for value in values}) != len(values):
             raise ValueError("Skills cannot be duplicated.")
         return values
 

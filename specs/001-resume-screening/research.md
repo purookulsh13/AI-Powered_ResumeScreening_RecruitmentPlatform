@@ -69,7 +69,17 @@ does not claim that alternatives were experimentally tested.
 
 - **Decision**: Use pytest for backend tests and Angular CLI tests/build for frontend checks.
 - **Rationale**: These are the test tools selected for the respective application stacks.
-- **Alternatives considered**: No additional test framework is approved.
+- **Alternatives considered**: No checked-in Playwright suite exists. Use focused existing
+  runner tests and browser checks rather than adding a new test dependency for UX expansion.
+
+### Skills, navigation and themes
+
+- **Decision**: Use a SQLite skill catalog with explicit aliases, Angular's existing router
+  and CSS custom properties with per-account and local theme preferences.
+- **Rationale**: These meet the requested workflows within the fixed stack and avoid a
+  heavyweight component or theme library. The database migration preserves existing records.
+- **Alternatives considered**: Unconfirmed free-text splitting and additional frameworks
+  are not approved.
 
 ## Fixed Constraints
 

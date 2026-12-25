@@ -16,9 +16,22 @@ def get_job(db: sqlite3.Connection, job_id: str):
         raise api_error(404, "NOT_FOUND", "Job not found.")
     job = dict(row)
     job["skills"] = [dict(skill) for skill in db.execute(
-        "SELECT id, display_name, weight, version FROM job_skills WHERE job_id = ? ORDER BY rowid", (job_id,)
+        """SELECT id, catalog_skill_id, display_name, requirement_type, weight, version
+           FROM job_skills WHERE job_id = ? ORDER BY rowid""", (job_id,)
     )]
     return job
+
+
+def resolve_skills(db: sqlite3.Connection, skills):
+    resolved = []
+    for skill in skills:
+        row = db.execute(
+            "SELECT id, display_name FROM skill_catalog WHERE id = ?", (skill.catalog_skill_id,)
+        ).fetchone()
+        if not row:
+            raise api_error(422, "VALIDATION_ERROR", "Select an existing catalog skill.")
+        resolved.append((row, skill))
+    return resolved
 
 
 @router.get("")
@@ -31,13 +44,18 @@ def list_jobs(user=Depends(require_hr), db: sqlite3.Connection = Depends(get_db)
 def create_job(payload: JobInput, user=Depends(require_hr), db: sqlite3.Connection = Depends(get_db)):
     job_id = str(uuid.uuid4())
     with db:
+        db.execute("BEGIN IMMEDIATE")
+        skills = resolve_skills(db, payload.skills)
         db.execute(
             "INSERT INTO jobs (id, title, min_experience_years, max_experience_years) VALUES (?, ?, ?, ?)",
             (job_id, payload.title, payload.min_experience_years, payload.max_experience_years),
         )
         db.executemany(
-            "INSERT INTO job_skills (id, job_id, display_name, normalized_name) VALUES (?, ?, ?, ?)",
-            [(str(uuid.uuid4()), job_id, skill, skill.casefold()) for skill in payload.skills],
+            """INSERT INTO job_skills
+               (id, job_id, catalog_skill_id, display_name, normalized_name, requirement_type, weight)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            [(str(uuid.uuid4()), job_id, row["id"], row["display_name"], row["display_name"].casefold(),
+              skill.requirement_type, skill.weight) for row, skill in skills],
         )
     return get_job(db, job_id)
 
@@ -49,10 +67,12 @@ def edit_job(job_id: str, payload: JobUpdate, user=Depends(require_hr), db: sqli
         job = get_job(db, job_id)
         if job["version"] != payload.expected_version:
             raise api_error(409, "STALE_VERSION", "Someone else updated this record. Reload and try again.")
-        old_skills = {s["display_name"].casefold(): s for s in job["skills"]}
-        new_skills = {s.casefold(): s for s in payload.skills}
+        skills = resolve_skills(db, payload.skills)
+        old_skills = {s["catalog_skill_id"]: s for s in job["skills"]}
+        new_skills = {row["id"]: (row, skill) for row, skill in skills}
         changed = (
-            [s["display_name"] for s in job["skills"]] != payload.skills
+            [(s["catalog_skill_id"], s["requirement_type"], s["weight"]) for s in job["skills"]]
+            != [(row["id"], skill.requirement_type, skill.weight) for row, skill in skills]
             or job["min_experience_years"] != payload.min_experience_years
             or job["max_experience_years"] != payload.max_experience_years
         )
@@ -62,15 +82,26 @@ def edit_job(job_id: str, payload: JobUpdate, user=Depends(require_hr), db: sqli
                updated_at = CURRENT_TIMESTAMP WHERE id = ?""",
             (payload.title, payload.min_experience_years, payload.max_experience_years, int(changed), job_id),
         )
-        for key, old in old_skills.items():
-            if key not in new_skills:
+        for catalog_id, old in old_skills.items():
+            if catalog_id not in new_skills:
                 db.execute("DELETE FROM job_skills WHERE id = ?", (old["id"],))
-            elif old["display_name"] != new_skills[key]:
-                db.execute("UPDATE job_skills SET display_name = ?, version = version + 1 WHERE id = ?", (new_skills[key], old["id"]))
-        for key, name in new_skills.items():
-            if key not in old_skills:
-                db.execute("INSERT INTO job_skills (id, job_id, display_name, normalized_name) VALUES (?, ?, ?, ?)",
-                           (str(uuid.uuid4()), job_id, name, key))
+            else:
+                _, skill = new_skills[catalog_id]
+                if old["requirement_type"] != skill.requirement_type or old["weight"] != skill.weight:
+                    db.execute(
+                        """UPDATE job_skills SET requirement_type = ?, weight = ?, version = version + 1
+                           WHERE id = ?""",
+                        (skill.requirement_type, skill.weight, old["id"]),
+                    )
+        for catalog_id, (row, skill) in new_skills.items():
+            if catalog_id not in old_skills:
+                db.execute(
+                    """INSERT INTO job_skills
+                       (id, job_id, catalog_skill_id, display_name, normalized_name, requirement_type, weight)
+                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    (str(uuid.uuid4()), job_id, catalog_id, row["display_name"],
+                     row["display_name"].casefold(), skill.requirement_type, skill.weight),
+                )
     return get_job(db, job_id)
 
 

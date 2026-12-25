@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-25
 
-**Status**: Approved
+**Status**: Amended from the approved UX proposal; implementation is pending.
 
 **Input**: Build a local-first recruitment application for HR users to manage job openings, upload PDF resumes, review extracted candidate details, compare skills with evidence, and make all hiring decisions themselves.
 
@@ -98,6 +98,127 @@ After mandatory requirements and B3 pass, an HR user reviews relevant resume pas
 2. **Given** the required skills have positive weights, **When** the percentage is calculated, **Then** it equals `sum(weights for matched skills) / sum(weights for all required skills) × 100`, and the inputs are visible.
 3. **Given** HR sorts candidates by percentage, **When** results are shown, **Then** every candidate remains available without a score cutoff or status change and the decision-support disclosure is visible.
 4. **Given** job requirements change or retrieval misses its approved three-hour cutoff, **When** B4 results are reviewed, **Then** stale results are marked “Outdated” until re-run and the approved full-resume fallback is used and disclosed when required.
+
+## Approved workflow and interface changes
+
+These requested changes extend the existing requirements. They do not change the seven
+approved application statuses, the multi-job rule, or the mandatory → B3 → B4 gates.
+
+### UX1 — Skill selection
+
+**User story**: As HR, I want to find and select individual skills so job requirements and
+later skill filters and corrections are explicit.
+
+**Acceptance criteria**:
+
+- **Given** the job form, **When** HR types a skill or an alias, **Then** matching catalog
+  suggestions appear after a short debounce, regardless of case, and selecting a suggestion
+  adds one visible chip.
+- **Given** an absent skill, **When** HR explicitly selects “Add” for the typed value,
+  **Then** the trimmed value is added to the catalog using its first-entered casing and selected.
+  Selection is the approval; there is no separate approval workflow.
+- **Given** selected skills, **When** HR edits a chip, **Then** it can be removed or marked
+  must-have/nice-to-have and given a positive weight. Existing and newly selected requirements
+  default to must-have and weight 1 unless an existing weight is already set.
+- **Given** a label or weight, **When** matching or scoring runs, **Then** neither label
+  excludes a candidate or changes status. Both labels contribute by their configured weights
+  to the existing B4 formula; the score is available only after B4's prerequisites.
+- **Given** the picker, **When** HR uses arrow keys, Enter, Backspace on an empty input, or
+  Escape, **Then** suggestions, selection, last-chip removal, and closing are keyboard
+  operable and announced with accessible combobox/listbox semantics.
+- **Given** a candidate skill filter or B3 override screen is implemented, **When** it needs
+  skill selection, **Then** reuse this picker without changing its matching/evidence rules.
+- **Given** HR corrects extracted profile skills, **When** the picker is shown, **Then**
+  existing extracted or corrected skill text is retained without automatically adding it to
+  the catalog; additional skills require explicit selection.
+- **Given** unconfirmed typed text, **When** HR attempts to save, **Then** the picker asks
+  for an explicit selection instead of adding it silently. The server independently rejects
+  an empty list, duplicate selection, nonexistent catalog entry, or invalid weight.
+
+**Edge cases**: Aliases and casing identify the same catalog skill; concurrent creation of the
+same name; pasted comma-separated text is not silently split or added; existing jobs and
+their skill identities, weights, and versions must not be lost during migration.
+
+**Out of scope**: Automatic qualification, rejection, or a separate catalog-approval system.
+
+### UX2 — Navigation, upload, and status
+
+**User story**: As HR, I want clearly labeled navigation to the existing workflows so I can
+find and review work on desktop and mobile.
+
+**Acceptance criteria**:
+
+- **Given** an authenticated HR user, **When** they navigate, **Then** a responsive,
+  collapsible desktop sidebar or mobile drawer provides Dashboard, Job Openings, Saved
+  Jobs, Upload Resume, Applications, and Status, with the active route identified.
+- **Given** several selected PDFs and a job, **When** HR uploads them, **Then** each file
+  receives its own processing result and existing upload, duplicate, privacy, and error rules
+  apply independently; one failure does not silently discard the others.
+- **Given** applications in any approved status, **When** HR opens Status, **Then** they
+  are grouped by the seven allowed statuses without ranking or score-based ordering.
+  Only an explicit HR action changes status and records its history.
+- **Given** an unauthenticated or unauthorized user, **When** a protected route or API is
+  requested, **Then** access is denied by the server.
+
+**Edge cases**: No jobs, no applications, mixed upload success and failure, small screens,
+and stale status edits.
+
+**Out of scope**: New statuses, status changes by drag-and-drop, and automatic decisions.
+
+### UX3 — Saved jobs
+
+**User story**: As HR, I want to save jobs for myself so I can find them again.
+
+**Acceptance criteria**:
+
+- **Given** an HR account, **When** HR bookmarks or removes a bookmark, **Then** the Saved
+  Jobs page reflects that account's selections.
+- **Given** two HR accounts, **When** either reads saved jobs, **Then** only its own
+  bookmarks are returned; shared job access remains unchanged.
+
+**Edge cases**: An empty saved list, repeated bookmark requests, and a deleted job.
+**Out of scope**: Shared bookmarks or candidate bookmarking.
+
+### UX4 — Account profile
+
+**User story**: As HR, I want to view and maintain my own profile and sign out securely.
+
+**Acceptance criteria**:
+
+- **Given** an HR session, **When** the profile menu opens, **Then** it shows the account
+  name, email and role, with profile and sign-out actions. Missing name or email is clearly
+  identified rather than invented.
+- **Given** the profile page, **When** HR saves a valid name or optional email, **Then**
+  only that account is updated; creation date and role are visible and the password hash
+  is never exposed.
+- **Given** the correct current password and a valid new password, **When** HR changes it,
+  **Then** all sessions for that account are invalidated and the user signs in again.
+  An incorrect current password saves nothing.
+- **Given** sign-out, **When** HR chooses the action, **Then** the server invalidates the
+  current session and the browser returns to sign-in.
+
+**Edge cases**: Accounts without name/email, invalid fields, incorrect current password, and
+expired sessions. **Out of scope**: Viewing another user's private profile.
+
+### UX5 — Light, dark, and system theme
+
+**User story**: As a user, I want a readable theme preference so the application is
+comfortable in different environments.
+
+**Acceptance criteria**:
+
+- **Given** light, dark, or system selection, **When** the user returns, **Then** the
+  preference is restored from local storage and, when signed in, from that account.
+- **Given** a signed-in account whose stored preference differs from the browser cache,
+  **When** the application loads, **Then** the account preference wins and content is not
+  displayed in an incorrect theme first.
+- **Given** any theme or supported screen width, **When** the user reads controls, feedback,
+  chips, tables, dialogs, or status indicators, **Then** text meets WCAG AA contrast,
+  match states have text or icons as well as color, and the decision-support notice remains
+  visible.
+
+**Edge cases**: System preference changes, shared browsers, signed-out use, and unavailable
+account preference. **Out of scope**: Additional themes or animated transitions.
 
 ## Requirements *(mandatory)*
 

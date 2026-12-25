@@ -1,6 +1,7 @@
 # Data Model: Human-Controlled Resume Screening
 
-**Status**: Approved design transcribed  
+**Status**: Amended from the approved UX proposal; implementation is pending.
+
 **Source**: [plan.md](./plan.md), §3
 
 ## Conventions
@@ -29,6 +30,8 @@
 | `password_hash` | Salted password hash; never returned by an API. |
 | `role` | `admin` or `hr`. |
 | `is_active` | Inactive accounts cannot access protected routes. |
+| `display_name`, `email` | Optional account details; the HR user may edit their own values. Existing missing values remain unset. |
+| `theme_preference` | `light`, `dark`, or `system`; defaults to `system`. |
 | `created_by`, `created_at`, `updated_at` | Account administration metadata. |
 
 The first Admin is provisioned by the seed process from credentials supplied through
@@ -74,6 +77,14 @@ Email-based identity matching is not duplicate-resume detection.
 A job can be deleted only after confirmation and only if it has no applications.
 Job edits use `Job.version`; skill/range changes also increment `requirements_revision`.
 
+### SkillCatalog and SkillAlias
+
+`SkillCatalog` stores an ID, canonical display name and unique trimmed, case-folded name.
+An authenticated HR user's explicit Add selection creates an entry; the first-entered casing
+is retained. `SkillAlias` maps explicitly listed normalized variants, including JS to
+JavaScript, to a catalog entry. Search is case-insensitive and matches prefixes of names or
+aliases. Unknown skills are not implicitly created by saving a job.
+
 ### JobSkill
 
 | Field | Meaning and constraint |
@@ -82,6 +93,8 @@ Job edits use `Job.version`; skill/range changes also increment `requirements_re
 | `job_id` | Owning job. |
 | `display_name` | HR-visible required skill. |
 | `normalized_name` | Trimmed and case-normalized comparison form; unique within a job. |
+| `catalog_skill_id` | Catalog identity; a selected catalog entry cannot appear twice in a job. |
+| `requirement_type` | `must_have` or `nice_to_have`; informational only, default `must_have`. |
 | `weight` | B4 weight; default `1` and positive. |
 | `version` | Integer starting at `1`; incremented atomically when the required skill or its B4 weight is edited. |
 
@@ -89,6 +102,16 @@ Reuse a skill identity when the normalized requirement is unchanged. A changed r
 gets a new identity. A required-skill-set edit is guarded by `Job.version` and increments the
 version of each changed existing `JobSkill`; a new skill starts at version 1. An independent
 B4 weight edit is guarded by `JobSkill.version`.
+
+During migration retain existing skill IDs, names, weights and versions. Existing skill names
+are registered in the catalog without silently merging conflicting identities. An ambiguity
+aborts migration without partial changes.
+
+### SavedJob
+
+`user_id`, `job_id`, and `created_at`; `(user_id, job_id)` is unique. Both identifiers are
+foreign keys. Saving and listing always use the authenticated user's ID; deleting a job
+removes its bookmarks. Bookmarks do not alter shared job visibility.
 
 ### Application
 

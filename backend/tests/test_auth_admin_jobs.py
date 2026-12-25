@@ -32,6 +32,15 @@ def create_hr(client):
     return response.json()["id"], headers
 
 
+def job_skills(client, *names):
+    catalog = client.get("/api/skills").json()
+    return [
+        {"catalog_skill_id": next(skill["id"] for skill in catalog if skill["display_name"] == name),
+         "requirement_type": "must_have", "weight": 1}
+        for name in names
+    ]
+
+
 def test_admin_hr_roles_and_deactivation(client):
     browser, _ = client
     hr_id, admin_headers = create_hr(browser)
@@ -72,9 +81,9 @@ def test_job_validation_versions_and_deletion(client):
     browser, database = client
     create_hr(browser)
     headers = login(browser, "hr", "synthetic-hr-password")
-    payload = {"title": "Engineer", "skills": ["C++", "Python"], "min_experience_years": 1, "max_experience_years": 4}
+    payload = {"title": "Engineer", "skills": job_skills(browser, "C++", "Python"), "min_experience_years": 1, "max_experience_years": 4}
     assert browser.post("/api/jobs", headers=headers, json={**payload, "max_experience_years": 0}).status_code == 422
-    assert browser.post("/api/jobs", headers=headers, json={**payload, "skills": ["Python", " python "]}).status_code == 422
+    assert browser.post("/api/jobs", headers=headers, json={**payload, "skills": [payload["skills"][1]] * 2}).status_code == 422
     created = browser.post("/api/jobs", headers=headers, json=payload)
     assert created.status_code == 201
     job = created.json()
@@ -118,7 +127,7 @@ def test_foundation_database_constraints(client):
     create_hr(browser)
     headers = login(browser, "hr", "synthetic-hr-password")
     job = browser.post("/api/jobs", headers=headers, json={
-        "title": "Engineer", "skills": ["Python"], "min_experience_years": 0, "max_experience_years": 1,
+        "title": "Engineer", "skills": job_skills(browser, "Python"), "min_experience_years": 0, "max_experience_years": 1,
     }).json()
     with sqlite3.connect(database) as db:
         db.execute("PRAGMA foreign_keys = ON")
@@ -140,7 +149,7 @@ def test_seed_is_idempotent_and_job_persists_after_restart(client):
     create_hr(browser)
     headers = login(browser, "hr", "synthetic-hr-password")
     job = browser.post("/api/jobs", headers=headers, json={
-        "title": "Persistent job", "skills": ["Python"], "min_experience_years": 0, "max_experience_years": 1,
+        "title": "Persistent job", "skills": job_skills(browser, "Python"), "min_experience_years": 0, "max_experience_years": 1,
     }).json()
     assert seed_admin(database, "other-admin", "synthetic-other-password") is False
     with TestClient(create_app(database)) as restarted:
@@ -155,7 +164,7 @@ def test_shared_jobs_and_stale_edit_across_hr_sessions(client):
         "login_name": "second-hr", "password": "synthetic-second-password",
     }).status_code == 201
     first_headers = login(browser, "hr", "synthetic-hr-password")
-    payload = {"title": "Shared job", "skills": ["Python"], "min_experience_years": 0, "max_experience_years": 1}
+    payload = {"title": "Shared job", "skills": job_skills(browser, "Python"), "min_experience_years": 0, "max_experience_years": 1}
     created = browser.post("/api/jobs", headers=first_headers, json=payload).json()
     with TestClient(browser.app) as second:
         second_headers = login(second, "second-hr", "synthetic-second-password")
