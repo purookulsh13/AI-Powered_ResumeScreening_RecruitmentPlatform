@@ -3,8 +3,8 @@ import sqlite3
 from fastapi import APIRouter, Depends, Request, Response
 
 from ..schemas import Login
-from ..core.security import new_session
-from ..db import authenticate_login
+from ..core.security import SESSION_SECONDS, new_session
+from ..db import authenticate_login, platform_settings, record_audit
 from .dependencies import get_db, require_user
 from .errors import api_error
 
@@ -18,10 +18,14 @@ def login(payload: Login, response: Response, db: sqlite3.Connection = Depends(g
         raise api_error(429, "LOGIN_BACKOFF", "Too many sign-in attempts. Try again later.")
     if user is None:
         raise api_error(401, "INVALID_CREDENTIALS", "Invalid credentials or inactive account.")
-    session, xsrf = new_session(db, user["id"])
-    response.set_cookie("session", session, httponly=True, samesite="strict", max_age=43200)
-    response.set_cookie("XSRF-TOKEN", xsrf, httponly=False, samesite="strict", max_age=43200)
-    return {"id": user["id"], "login_name": user["login_name"], "role": user["role"], "is_active": True}
+    with db:
+        session, xsrf = new_session(db, user["id"])
+        record_audit(db, user["id"], "LOGIN_SUCCESS", user["id"])
+        default_theme = platform_settings(db)["default_theme"]
+    response.set_cookie("session", session, httponly=True, samesite="strict", max_age=SESSION_SECONDS)
+    response.set_cookie("XSRF-TOKEN", xsrf, httponly=False, samesite="strict", max_age=SESSION_SECONDS)
+    return {"id": user["id"], "login_name": user["login_name"], "role": user["role"], "is_active": True,
+            "default_theme": default_theme}
 
 
 @router.post("/logout")
@@ -34,5 +38,6 @@ def logout(request: Request, response: Response, user=Depends(require_user), db:
 
 
 @router.get("/me")
-def me(user=Depends(require_user)):
-    return {"id": user["id"], "login_name": user["login_name"], "role": user["role"], "is_active": True}
+def me(user=Depends(require_user), db: sqlite3.Connection = Depends(get_db)):
+    return {"id": user["id"], "login_name": user["login_name"], "role": user["role"], "is_active": True,
+            "default_theme": platform_settings(db)["default_theme"]}

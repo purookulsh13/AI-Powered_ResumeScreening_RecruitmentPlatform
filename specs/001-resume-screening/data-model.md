@@ -2,6 +2,39 @@
 
 **Source**: [plan.md](./plan.md), §3
 
+**Implementation note**: SQLite schema is defined in `backend/app/models.py`, with catalog
+and legacy-column migrations in `backend/app/services/skills.py` and `backend/app/db.py`.
+B3/B4 entities below are deferred designs, not existing tables.
+
+## Admin workspace data changes — implemented
+
+Approved in [spec.md](./spec.md):
+
+- `jobs.created_by` references `users.id` and is nullable for historical jobs;
+  `jobs.is_archived` defaults to false. Archive/restore uses the existing job version.
+  Implemented and migration-tested.
+- `applications.uploaded_by` references `users.id` and is nullable for historical
+  applications. Personal application counts include only the signed-in user's uploads;
+  personal job counts include only their created jobs. Attribution and personal counts are
+  implemented and tested.
+- `audit_events`: opaque ID, nullable actor user ID, allowlisted action and target type,
+  opaque target ID when known, structured allowlisted change metadata, and UTC timestamp.
+  Entries are append-only and never contain arbitrary free text, candidate details, job skill
+  names, filenames, credentials or resume content. Do not invent actors for failed logins.
+  Implemented; database triggers reject updates/deletes and application writes validate
+  action-specific metadata. Failed-login actors are unknown.
+- `platform_settings`: one platform default theme used only when no browser preference exists;
+  session duration and upload limit are read-only existing configuration, not stored secrets.
+  Implemented with versioned updates.
+- `notifications`: opaque ID, recipient Admin ID, allowlisted event type, safe event reference,
+  UTC creation time and nullable read time. Each recipient's read state is separate.
+  Implemented; each notification references a safe audit event.
+
+The migration must retain all existing job, application, resume and status data and never
+backfill an unverified person. Reports can use retained creation timestamps; deleted or
+unattributed history cannot be reconstructed. A saved audit event and its associated mutation
+must commit together where applicable.
+
 ## Conventions
 
 - IDs are opaque identifiers.
@@ -9,13 +42,11 @@
 - Candidate and application records are not deleted through the HR interface in this build.
 - Candidate-facing profile details are resolved for each application from that application’s
   resume extraction and HR corrections. The candidate identity email is shared for matching.
-- Every editable record has an integer `version` starting at `1`. Reads return the current
-  version; edits submit the version they read. A version check and update are atomic. A stale
-  edit changes nothing and returns `409 STALE_VERSION`.
-- `input_version_snapshot` records the source resource identifiers and their versions or
-  revisions captured when an analysis stage starts. Include relevant extraction identity,
-  candidate and correction versions, job requirements and skill-weight versions, and, for
-  summaries, the canonical match and match-correction versions actually used.
+- Job, candidate identity, application status and correction edits use versions and reject
+  stale writes with `409 STALE_VERSION`; catalog skills and other tables do not all use that pattern.
+- The stored `input_snapshot` records job revision, candidate and correction versions, latest
+  extraction ID, skill versions and aliases. Summary snapshots additionally include match
+  run IDs and versions. Freshness is computed on read, not stored as a separate field.
 
 ## Entities
 
@@ -85,11 +116,16 @@ Job edits use `Job.version`; skill/range changes also increment `requirements_re
 
 ### SkillCatalog and SkillAlias
 
-`SkillCatalog` stores an ID, canonical display name and unique trimmed, case-folded name.
-An authenticated HR user's explicit Add selection creates an entry; the first-entered casing
-is retained. `SkillAlias` maps explicitly listed normalized variants, including JS to
-JavaScript, to a catalog entry. Search is case-insensitive and matches prefixes of names or
-aliases. Unknown skills are not implicitly created by saving a job.
+**Approved change, implemented**: catalog entries gain a category and aliases may
+refer to multiple canonical entries. An alias tied to multiple meanings is ambiguous.
+Existing job and catalog IDs remain unchanged; migration stops with a conflict report instead
+of merging ambiguous existing identities. AI proposals remain transient until HR confirms.
+
+`SkillCatalog` stores an ID, canonical display name, category and unique trimmed, case-folded
+name. `SkillAlias` maps a variant and catalog ID; several entries may share an abbreviation.
+Search also normalizes spacing, hyphens and simple plurals and tolerates limited long-term typos.
+An authenticated HR user's explicit selection creates an entry; unknown skills are not
+implicitly created by saving a job.
 
 ### JobSkill
 
@@ -107,13 +143,13 @@ aliases. Unknown skills are not implicitly created by saving a job.
 Reuse a skill identity when the normalized requirement is unchanged. A changed requirement
 gets a new identity. A required-skill-set edit is guarded by `Job.version` and increments the
 version of each changed existing `JobSkill`; a new skill starts at version 1. An independent
-B4 weight edit is guarded by `JobSkill.version`.
+B4 weight-edit endpoint is deferred; current weight edits use the job endpoint and job version.
 
 During migration retain existing skill IDs, names, weights and versions. Existing skill names
 are registered in the catalog without silently merging conflicting identities. An ambiguity
 aborts migration without partial changes.
 
-### SavedJob (Deferred; not implemented)
+### SavedJob
 
 `user_id`, `job_id`, and `created_at`; `(user_id, job_id)` is unique. Both identifiers are
 foreign keys. Saving and listing always use the authenticated user's ID; deleting a job
@@ -181,11 +217,8 @@ application. Reads pass through an authorized backend operation.
 | Field | Meaning and constraint |
 |---|---|
 | `id`, `resume_id` | Extraction-attempt identity and source resume. |
-| `name`, `email`, `phone` | Original extracted values; each may be null. |
-| `total_experience_years` | Non-negative total years explicitly stated in the resume; null if unstated or non-comparable. |
-| `skills` | Explicitly stated skills; empty array when none are stated. |
-| `experience_evidence` | Exact supporting excerpt for an explicitly stated total, otherwise null. |
-| `verification_states_and_source_lines` | Code-checked verification state and source line for name, email, phone, skills, and experience evidence. |
+| `data_json` | Original name, email, phone, total experience, skills and experience evidence, or null on failure. |
+| `verification_json` | Code-checked verification states and source lines for extracted values. |
 | `processing_state`, `created_at`, `failure_code` | Attempt state, timestamp, and user-safe failure reason. |
 
 Each extraction attempt is retained and linked to its resume. The extracted candidate details
@@ -201,7 +234,7 @@ the conflicting email, shows the existing candidate, and marks earlier matches a
 | Field | Meaning and constraint |
 |---|---|
 | `application_id` | Application/resume profile being corrected. |
-| `corrected_values` | HR corrections to name, phone, experience, and/or skills; separate from extracted values. |
+| `corrected_values` | HR corrections to name, email, phone, experience and/or skills; separate from extracted values. |
 | `version` | Integer starting at `1` for the application’s correction state; incremented atomically when corrected values change. |
 | `editor_id`, `edited_at` | HR account and timestamp for the correction. |
 
@@ -228,13 +261,13 @@ least one skill. Incomplete profiles remain visible but cannot be matched or sum
 | `raw_ai_label` | AI output before any separate HR correction. |
 | `evidence_quote` | Proposed quote; verification requires presence in the complete resume and a whole-word required skill or listed alias. |
 | `evidence_verification_state` | Verified or `unverified` after code checks; case, spacing, and line-break differences are ignored. |
-| `job_requirements_revision` | Revision used for this result. |
+| `job_revision` | Revision used for this result. |
 | `matching_run_id` | Analysis run that produced the result. |
-| `version` | Integer starting at `1`; incremented atomically when this canonical result is re-run or corrected by B3. |
-| `input_version_snapshot` | Versions/revisions of the source inputs used by the run, used to determine whether its output is `Outdated`. |
-| `freshness_state` | `Current` or `Outdated`; Outdated when a source snapshot or job requirements revision is no longer current. |
+| `version` | Integer incremented for each re-run of an existing result. |
+| `input_snapshot` | Serialized source versions and aliases used to compute freshness. |
+| `status`, `verification`, `source_line` | Persisted match outcome, verification and source line. Freshness is computed on read. |
 
-There is one canonical current result per application and job skill. A proposed quote is
+There is one persisted canonical result per application and job skill; it may be Outdated. A proposed quote is
 verified only if it exists in the complete resume text and contains the required skill or a
 listed alias as a whole word.
 
@@ -272,9 +305,8 @@ returns `409 STALE_VERSION` without writing, even when both numeric versions are
 | `application_id` | Application summarized. |
 | `summary_text`, `evidence_json` | Neutral summary and verified evidence copied from the source match results; Outdated summaries may refer to an earlier run. |
 | `format` | `deterministic` for current-format summaries; `legacy_ai` for earlier AI-generated summaries, which are always Outdated. |
-| `source_match_run_id`, `source_correction_ids` | Canonical match and HR-correction inputs used. |
-| `job_revision`, `state` | Source job revision and freshness state; `state` is `Current` or `Outdated` when a source input changes. |
-| `input_version_snapshot` | Versions/revisions of all source inputs used to generate this summary. |
+| `job_revision` | Source job requirements revision. |
+| `input_snapshot` | Source input snapshot and canonical match IDs/versions; freshness is computed on read. |
 
 A summary is generated from the same effective profile, experience comparison, and canonical
 per-skill results. Displayed evidence comes from validated stored results, not quotes invented
@@ -285,7 +317,7 @@ Before committing a matching or summary output, atomically confirm the run still
 unexpired application lock and compare its input snapshot. If inputs changed, mark the output
 `Outdated`. A run that no longer owns the lock cannot publish.
 
-### ResumeChunk (B4)
+### ResumeChunk (B4, Deferred; not implemented)
 
 | Field | Meaning and constraint |
 |---|---|
@@ -295,7 +327,7 @@ unexpired application lock and compare its input snapshot. If inputs changed, ma
 
 Retrieved passages feed the same matching call and do not create another MatchResult.
 
-### Weighted match result (B4)
+### Weighted match result (B4, Deferred; not implemented)
 
 The score is derived from the effective canonical per-skill results and current positive
 weights; it is not an LLM result or a separate match. It is tied to the job revision, weight
@@ -315,10 +347,10 @@ UserAccount 1---* ApplicationStatusHistory
 Candidate   1---* Application *---1 Job
 Job         1---* JobSkill
 Application 1---1 Resume 1---* ExtractionResult
-Resume      1---* ResumeChunk
+Resume      1---* ResumeChunk (deferred)
 Application 1---1 FieldCorrection
 Application 1---* MatchResult
-MatchResult 1---0..1 MatchCorrection
-Application 1---* Summary
+MatchResult 1---0..1 MatchCorrection (deferred)
+Application 1---0..1 Summary
 Application 1---* ApplicationStatusHistory
 ```

@@ -74,8 +74,8 @@ does not claim that alternatives were experimentally tested.
 
 ### Skills, navigation and themes
 
-- **Decision**: Use a SQLite skill catalog with explicit aliases, Angular's existing router
-  and CSS custom properties with per-account and local theme preferences.
+- **Decision**: Use a SQLite skill catalog with explicit aliases, in-page Angular navigation
+  and CSS custom properties with browser-local theme preferences and an Admin platform default.
 - **Rationale**: These meet the requested workflows within the fixed stack and avoid a
   heavyweight component or theme library. The database migration preserves existing records.
 - **Alternatives considered**: Unconfirmed free-text splitting and additional frameworks

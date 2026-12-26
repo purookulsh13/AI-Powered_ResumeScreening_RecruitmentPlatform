@@ -16,16 +16,60 @@
           <button type="button" [class.active]="section === 'status'" [attr.aria-current]="section === 'status' ? 'page' : null" (click)="navigate('status')">☷ &nbsp; Status</button>
           <span class="nav-heading account-heading">Account</span>
           <button type="button" [class.active]="section === 'profile'" [attr.aria-current]="section === 'profile' ? 'page' : null" (click)="navigate('profile')">♙ &nbsp; My Profile</button>
-          <button type="button" [class.active]="section === 'settings'" [attr.aria-current]="section === 'settings' ? 'page' : null" (click)="navigate('settings')">⚙ &nbsp; Settings</button>
+          <ng-container *ngTemplateOutlet="sidebarControls"></ng-container>
+        </nav>
+      } @else if (user?.role === 'admin') {
+        <button type="button" class="menu-toggle" [attr.aria-expanded]="menuOpen"
+          aria-controls="admin-navigation" (click)="menuOpen = !menuOpen">☰ Menu</button>
+        <nav id="admin-navigation" [class.open]="menuOpen" aria-label="Admin navigation" (keydown.escape)="menuOpen = false">
+          <button type="button" class="drawer-close" (click)="menuOpen = false">Close menu</button>
+          <span class="nav-heading">Administration</span>
+          <button type="button" [class.active]="adminSection === 'overview'"
+            [attr.aria-current]="adminSection === 'overview' ? 'page' : null"
+            (click)="navigateAdmin('overview')">▦ &nbsp; Overview</button>
+          <button type="button" [class.active]="adminSection === 'users'"
+            [attr.aria-current]="adminSection === 'users' ? 'page' : null"
+            (click)="navigateAdmin('users')">♙ &nbsp; Users &amp; Roles</button>
+          <button type="button" [class.active]="adminSection === 'jobs'"
+            [attr.aria-current]="adminSection === 'jobs' ? 'page' : null"
+            (click)="navigateAdmin('jobs')">▣ &nbsp; Jobs Management</button>
+          <button type="button" [class.active]="adminSection === 'audit'"
+            [attr.aria-current]="adminSection === 'audit' ? 'page' : null"
+            (click)="navigateAdmin('audit')">☷ &nbsp; Audit Logs</button>
+          <button type="button" [class.active]="adminSection === 'reports'"
+            [attr.aria-current]="adminSection === 'reports' ? 'page' : null"
+            (click)="navigateAdmin('reports')">▤ &nbsp; Reports &amp; Analytics</button>
+          <button type="button" [class.active]="adminSection === 'admin-settings'"
+            [attr.aria-current]="adminSection === 'admin-settings' ? 'page' : null"
+            (click)="navigateAdmin('admin-settings')">⚙ &nbsp; System Settings</button>
+          <button type="button" [class.active]="adminSection === 'notifications'"
+            [attr.aria-current]="adminSection === 'notifications' ? 'page' : null"
+            (click)="navigateAdmin('notifications')">♧ &nbsp; Notifications</button>
+          <button type="button" [class.active]="adminSection === 'profile'"
+            [attr.aria-current]="adminSection === 'profile' ? 'page' : null"
+            (click)="navigateAdmin('profile')">♙ &nbsp; Admin Profile</button>
+          <ng-container *ngTemplateOutlet="sidebarControls"></ng-container>
         </nav>
       }
     </div>
-    @if (user) {
+    <ng-template #sidebarControls>
+      <div class="sidebar-theme">
+        <span id="sidebar-theme-label">Appearance</span>
+        <div class="theme-controls">
+          <button type="button" class="theme-switch" role="switch" aria-labelledby="sidebar-theme-label"
+            [attr.aria-checked]="isDarkTheme" [class.is-dark]="isDarkTheme" (click)="toggleTheme()">
+            <span class="theme-knob" aria-hidden="true"></span>
+          </button>
+          <span class="theme-name">{{ isDarkTheme ? 'Dark' : 'Light' }}</span>
+          <button type="button" class="theme-system" [attr.aria-pressed]="theme === 'system'"
+            (click)="setTheme('system')">System</button>
+        </div>
+      </div>
       <div class="session">
-        <span>{{ user.login_name }} ({{ user.role }})</span>
+        <span>{{ user?.login_name }} ({{ user?.role }})</span>
         <button type="button" class="secondary" [disabled]="busy || queueRunning" (click)="signOut()">Sign out</button>
       </div>
-    }
+    </ng-template>
     <p>Decision support only. All hiring decisions are made by humans.</p>
   </header>
 
@@ -37,7 +81,13 @@
       <div class="notice error" role="alert">
         {{ error }}
         @if (stale) {
-          @if (staleProfile) {
+          @if (user?.role === 'admin') {
+            @if (adminSection === 'admin-settings') {
+              <button type="button" class="secondary" (click)="loadAdminSettings()">Reload</button>
+            } @else {
+              <button type="button" class="secondary" (click)="loadAdminJobs()">Reload</button>
+            }
+          } @else if (staleProfile) {
             <button type="button" class="secondary" (click)="reloadProfile()">Reload</button>
           } @else {
             <button type="button" class="secondary" (click)="loadJobs(true)">Reload</button>
@@ -57,8 +107,34 @@
         </form>
       </section>
     } @else if (user.role === 'admin') {
+      @if (adminSection === 'overview') {
       <section class="card">
-        <h2>HR accounts</h2>
+        <h2>Overview</h2>
+        @if (adminOverviewLoading) { <p role="status">Loading overview...</p> }
+        @else if (adminOverviewFailed || !adminOverview) {
+          <p>Overview could not be loaded. <button type="button" class="secondary" (click)="loadAdminOverview()">Retry</button></p>
+        } @else {
+          <div class="job-stats" aria-label="Platform statistics">
+            <div class="card stat"><span>Active HR accounts</span><strong>{{ adminOverview.counts.active_hr }}</strong></div>
+            <div class="card stat"><span>Inactive HR accounts</span><strong>{{ adminOverview.counts.inactive_hr }}</strong></div>
+            <div class="card stat"><span>Jobs</span><strong>{{ adminOverview.counts.jobs }}</strong></div>
+            <div class="card stat"><span>Applications</span><strong>{{ adminOverview.counts.applications }}</strong></div>
+          </div>
+          <h3>Recent activity</h3>
+          <p>Activity is available from the time auditing was enabled.</p>
+          @if (!adminOverview.recent_activity.length) { <p>No recorded activity yet.</p> }
+          @else { <ul class="list">
+            @for (event of adminOverview.recent_activity; track event.id) {
+              <li><span>{{ event.action }} — {{ event.target_type }}: {{ event.target_id || 'Unknown' }}
+                — {{ event.created_at | date:'medium' }}</span></li>
+            }
+          </ul> }
+        }
+      </section>
+      } @else if (adminSection === 'users') {
+      <section class="card">
+        <h2>Users &amp; Roles</h2>
+        <p>Roles are fixed: Admin and HR.</p>
         <p>Add an HR account, or activate or deactivate an existing account.</p>
         <form (ngSubmit)="addHR()" class="account-form">
           <label>Login name <input name="newLogin" [(ngModel)]="newLoginName" required></label>
@@ -82,6 +158,140 @@
           </ul>
         }
       </section>
+      } @else if (adminSection === 'notifications') {
+      <section class="card">
+        <h2>Notifications</h2>
+        <p>In-app alerts for account changes and repeated failed sign-ins.</p>
+        <button type="button" class="secondary" [disabled]="notificationsLoading" (click)="loadNotifications()">Refresh</button>
+        @if (notificationsLoading) { <p role="status">Loading notifications...</p> }
+        @else if (notificationsFailed) { <p>Notifications could not be loaded.</p> }
+        @else if (!notifications.length) { <p>No notifications yet.</p> }
+        @else {
+          <ul class="list">
+            @for (notification of notifications; track notification.id) {
+              <li><div><strong>{{ notificationLabel(notification) }}</strong>
+                <p>{{ notification.is_read ? 'Read' : 'Unread' }} — {{ notification.created_at | date:'medium' }}</p>
+                <p>Account ID: {{ notification.target_id || 'Unknown' }}</p></div>
+                <button type="button" class="secondary" [disabled]="busy"
+                  (click)="setNotificationRead(notification)">{{ notification.is_read ? 'Mark unread' : 'Mark read' }}</button>
+              </li>
+            }
+          </ul>
+        }
+      </section>
+      } @else if (adminSection === 'admin-settings') {
+      <section class="card">
+        <h2>System Settings</h2>
+        @if (settingsLoading) { <p role="status">Loading settings...</p> }
+        @else if (settingsFailed || !adminSettings) {
+          <p>Settings could not be loaded. <button type="button" class="secondary" (click)="loadAdminSettings()">Retry</button></p>
+        } @else {
+          <form (ngSubmit)="saveAdminSettings()">
+            <label>Default theme
+              <select name="defaultTheme" [(ngModel)]="settingsDraft">
+                <option value="light">Light</option><option value="dark">Dark</option><option value="system">System</option>
+              </select>
+            </label>
+            <p>Used when a browser has no personal theme preference.</p>
+            <button type="submit" [disabled]="busy">Save default</button>
+          </form>
+          <h3>Security information</h3>
+          <p>Session length: {{ adminSettings.session_seconds / 3600 }} hours</p>
+          <p>Upload limit: {{ adminSettings.upload_limit_bytes / 1048576 }} MB per PDF</p>
+        }
+      </section>
+      } @else if (adminSection === 'reports') {
+      <section class="card">
+        <h2>Reports &amp; Analytics</h2>
+        <p>Daily totals count retained records. HR activity is available since auditing was enabled.</p>
+        @if (reportsLoading) { <p role="status">Loading reports...</p> }
+        @else if (reportsFailed || !adminReports) {
+          <p>Reports could not be loaded. <button type="button" class="secondary" (click)="loadReports()">Retry</button></p>
+        } @else {
+          <h3>Jobs created per day</h3>
+          @if (!adminReports.jobs_per_day.length) { <p>No jobs recorded.</p> }
+          @else { <ul>@for (row of adminReports.jobs_per_day; track row.day) { <li>{{ row.day }}: {{ row.count }}</li> }</ul> }
+          <h3>Applications per day</h3>
+          @if (!adminReports.applications_per_day.length) { <p>No applications recorded.</p> }
+          @else { <ul>@for (row of adminReports.applications_per_day; track row.day) { <li>{{ row.day }}: {{ row.count }}</li> }</ul> }
+          <h3>Activity per HR user</h3>
+          @if (!adminReports.hr_activity.length) { <p>No HR accounts yet.</p> }
+          @else { <ul>@for (row of adminReports.hr_activity; track row.user_id) { <li>{{ row.login_name }}: {{ row.count }} events</li> }</ul> }
+          <p>Unknown historical attribution: {{ adminReports.unknown_attribution.jobs }} jobs,
+            {{ adminReports.unknown_attribution.applications }} applications.</p>
+        }
+      </section>
+      } @else if (adminSection === 'audit') {
+      <section class="card">
+        <h2>Audit Logs</h2>
+        <p>Events are recorded from the time auditing was enabled. Failed-login actors are unknown.</p>
+        <form (ngSubmit)="loadAudit()">
+          <label>User
+            <select name="auditActor" [(ngModel)]="auditActor">
+              <option value="">All users</option>
+              <option [value]="user.id">{{ user.login_name }} (Admin)</option>
+              @for (account of hrUsers; track account.id) {
+                <option [value]="account.id">{{ account.login_name }}</option>
+              }
+            </select>
+          </label>
+          <label>Action
+            <select name="auditAction" [(ngModel)]="auditAction">
+              <option value="">All actions</option>
+              @for (action of auditActions; track action) { <option [value]="action">{{ action }}</option> }
+            </select>
+          </label>
+          <label>From date <input name="auditFrom" type="date" [(ngModel)]="auditFrom"></label>
+          <label>To date <input name="auditTo" type="date" [(ngModel)]="auditTo"></label>
+          <div class="actions">
+            <button type="submit" [disabled]="auditLoading">Apply filters</button>
+            <button type="button" class="secondary" [disabled]="auditLoading" (click)="clearAuditFilters()">Clear filters</button>
+          </div>
+        </form>
+        @if (auditLoading) { <p role="status">Loading audit events...</p> }
+        @else if (auditFailed) { <p>Audit events could not be loaded.</p> }
+        @else if (!auditEvents.length) { <p>No audit events match these filters.</p> }
+        @else {
+          <div class="table-scroll"><table>
+            <thead><tr><th scope="col">When</th><th scope="col">Actor ID</th><th scope="col">Action</th><th scope="col">Target</th><th scope="col">Changes</th></tr></thead>
+            <tbody>@for (event of auditEvents; track event.id) {
+              <tr><td>{{ event.created_at | date:'medium' }}</td><td>{{ event.actor_user_id || 'Unknown' }}</td>
+                <td>{{ event.action }}</td><td>{{ event.target_type }}: {{ event.target_id || 'Unknown' }}</td>
+                <td>{{ auditChanges(event) }}</td></tr>
+            }</tbody>
+          </table></div>
+        }
+      </section>
+      } @else if (adminSection === 'jobs') {
+      <section class="card">
+        <h2>Jobs Management</h2>
+        <p>Archived jobs cannot accept new resumes. Existing applications remain available to HR.</p>
+        @if (adminJobsLoading) { <p role="status">Loading jobs...</p> }
+        @else if (adminJobsFailed) { <p>Jobs could not be loaded. <button type="button" class="secondary" (click)="loadAdminJobs()">Retry</button></p> }
+        @else if (!adminJobs.length) { <p>No jobs yet.</p> }
+        @else {
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th scope="col">Title</th><th scope="col">Creator</th><th scope="col">Applications</th><th scope="col">State</th><th scope="col">Action</th></tr></thead>
+              <tbody>
+                @for (job of adminJobs; track job.id) {
+                  <tr><td>{{ job.title }}</td><td>{{ job.creator_login || 'Unknown' }}</td>
+                    <td>{{ job.application_count }}</td><td>{{ job.is_archived ? 'Archived' : 'Active' }}</td>
+                    <td><button type="button" class="secondary" [disabled]="busy" (click)="setArchived(job)">
+                      {{ job.is_archived ? 'Restore' : 'Archive' }}</button></td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </section>
+      } @else {
+      <section class="card">
+        <h2>Admin Profile</h2>
+        <p>Login name: {{ user.login_name }}</p>
+        <p>Role: {{ user.role }}</p>
+      </section>
+      }
     } @else {
       <div class="dashboard-grid">
       @if (section === 'saved') {
@@ -100,19 +310,6 @@
           }
         </section>
       }
-      @if (section === 'settings') {
-        <section class="card">
-          <h2>Settings</h2>
-          <label>Theme
-            <select [ngModel]="theme" (ngModelChange)="setTheme($event)">
-              <option value="light">Light</option>
-              <option value="dark">Dark</option>
-              <option value="system">System</option>
-            </select>
-          </label>
-          <p>Saved in this browser only.</p>
-        </section>
-      }
       @if (section === 'profile') {
         <section class="card">
           <h2>My Profile</h2>
@@ -121,34 +318,8 @@
         </section>
       }
       @if (section === 'dashboard') {
-        <section class="card">
-          <h2>Dashboard</h2>
-          @if (workspaceLoading) { <p role="status">Loading jobs...</p> }
-          @else { <p>Job openings: {{ jobs.length }}</p> }
-          @if (!workspaceLoading && !jobs.length) { <p>No jobs yet.</p> }
-          @if (applicationsLoading || overviewLoading) { <p role="status">Loading applications...</p> }
-          @else if (applicationCountsUnavailable) { <p>Applications could not be loaded.</p> }
-          @else {
-            <h3>Applications by status</h3>
-            <ul>@for (status of statuses; track status) {
-              <li>{{ status }}: {{ applicationsForStatus(status).length }}</li>
-            }</ul>
-          }
-        </section>
-        <section class="card">
-          <h2>Recent applications</h2>
-          @if (applicationsLoading || overviewLoading) { <p role="status">Loading applications...</p> }
-          @else if (applicationCountsUnavailable) { <p>Applications could not be loaded.</p> }
-          @else if (!allApplications.length) { <p>No applications yet.</p> }
-          @else {
-            <ul class="list">
-              @for (application of allApplications.slice(0, 5); track application.id) {
-                <li><span>{{ application.effective.name || 'Unnamed candidate' }} — {{ application.job_title }} — {{ application.status }}</span>
-                  <button type="button" class="secondary" (click)="showApplication(application)">Review</button></li>
-              }
-            </ul>
-          }
-        </section>
+        <app-dashboard (review)="reviewDashboardApplication($event)"
+          (sessionExpired)="dashboardSessionExpired($event)"></app-dashboard>
       }
       @if (section === 'jobs') {
       <div class="jobs-page review-card">
@@ -156,25 +327,24 @@
         <div class="jobs-heading">
           <div><h2>Job Openings</h2><p>Create and manage your job openings.</p></div>
           <div class="actions">
-            <button type="button" class="secondary" (click)="toggleTheme()">Toggle light / dark</button>
             <button type="button" [disabled]="busy || jobFormOpen" (click)="createJob()">+ Create Job</button>
           </div>
         </div>
         <div class="job-stats" aria-label="Job statistics">
-          <div class="card stat"><span>Total jobs</span>
-            @if (workspaceLoading) { <strong>Loading...</strong> }
-            @else if (jobsFailed) { <strong>Unavailable</strong> }
-            @else { <strong>{{ jobs.length }}</strong> }
+          <div class="card stat"><span>My jobs</span>
+            @if (personalLoading) { <strong>Loading...</strong> }
+            @else if (personalFailed || !personalAnalytics) { <strong>Unavailable</strong> }
+            @else { <strong>{{ personalAnalytics.jobs }}</strong> }
           </div>
-          <div class="card stat"><span>Total applications</span>
-            @if (applicationsLoading || overviewLoading) { <strong>Loading...</strong> }
-            @else if (applicationCountsUnavailable) { <strong>Unavailable</strong> }
-            @else { <strong>{{ allApplications.length }}</strong> }
+          <div class="card stat"><span>My uploaded applications</span>
+            @if (personalLoading) { <strong>Loading...</strong> }
+            @else if (personalFailed || !personalAnalytics) { <strong>Unavailable</strong> }
+            @else { <strong>{{ personalAnalytics.applications }}</strong> }
           </div>
-          <div class="card stat"><span>Jobs with no applications</span>
-            @if (workspaceLoading || applicationsLoading || overviewLoading) { <strong>Loading...</strong> }
-            @else if (jobsFailed || applicationCountsUnavailable) { <strong>Unavailable</strong> }
-            @else { <strong>{{ jobsWithoutApplications }}</strong> }
+          <div class="card stat"><span>My jobs with no uploads by me</span>
+            @if (personalLoading) { <strong>Loading...</strong> }
+            @else if (personalFailed || !personalAnalytics) { <strong>Unavailable</strong> }
+            @else { <strong>{{ personalAnalytics.jobs_without_my_uploads }}</strong> }
           </div>
         </div>
         <section class="card jobs-table-card">
@@ -199,18 +369,18 @@
             <div class="table-scroll">
               <table>
                 <thead><tr><th scope="col">Job title</th><th scope="col">Required skills</th>
-                  <th scope="col">Experience</th><th scope="col">Applications</th><th scope="col">Actions</th></tr></thead>
+                  <th scope="col">Experience</th><th scope="col">My uploads</th><th scope="col">Actions</th></tr></thead>
                 <tbody>
                   @for (job of filteredJobs; track job.id) {
                     <tr>
-                      <td><strong>{{ job.title }}</strong></td>
+                      <td><strong>{{ job.title }}</strong>@if (job.is_archived) { (Archived) }</td>
                       <td><div class="skill-tags">
                         @for (skill of job.skills; track skill.id) { <span>{{ skill.display_name }}</span> }
                       </div></td>
                       <td>{{ job.min_experience_years }}–{{ job.max_experience_years }} years</td>
                       <td>
-                        @if (applicationsLoading || overviewLoading) { Loading... }
-                        @else if (applicationCountsUnavailable) { Unavailable }
+                        @if (personalLoading) { Loading... }
+                        @else if (personalFailed || !personalAnalytics) { Unavailable }
                         @else { {{ applicationCount(job.id) }} }
                       </td>
                       <td><button type="button" class="secondary" [disabled]="jobFormOpen"
@@ -226,9 +396,9 @@
           <section class="card job-details">
             <h3>Job details: {{ job.title }}</h3>
             <p>Experience: {{ job.min_experience_years }}–{{ job.max_experience_years }} years</p>
-            <p>Applications:
-              @if (applicationsLoading || overviewLoading) { Loading... }
-              @else if (applicationCountsUnavailable) { Unavailable }
+            <p>My uploads:
+              @if (personalLoading) { Loading... }
+              @else if (personalFailed || !personalAnalytics) { Unavailable }
               @else { {{ applicationCount(job.id) }} }
             </p>
             <p>Required skills:</p>
@@ -279,7 +449,7 @@
           <label>Job
             <select name="uploadJob" [(ngModel)]="uploadJobId" [disabled]="queueRunning || !!queueJobId" required>
               <option value="">Select a job</option>
-              @for (job of jobs; track job.id) { <option [value]="job.id">{{ job.title }}</option> }
+              @for (job of jobs; track job.id) { <option [value]="job.id" [disabled]="job.is_archived">{{ job.title }}{{ job.is_archived ? ' (Archived)' : '' }}</option> }
             </select>
           </label>
           <div class="upload-drop" (dragover)="$event.preventDefault()" (drop)="dropFiles($event)">
@@ -335,7 +505,7 @@
         }
       </section>
       }
-      @if (section === 'applications') {
+      @if (section === 'applications' && !reviewOpen) {
       <section class="card">
         <h2>Applications</h2>
         <form (ngSubmit)="applyFilters()">
@@ -354,7 +524,7 @@
           <app-skill-picker #filterSkillsPicker label="Filter by profile skills"
             [showRequirementControls]="false" [allowNew]="false" [selected]="filterSkillDraft"
             (selectedChange)="filterSkillDraft = $event"></app-skill-picker>
-          <p>Matches any selected profile skill. Extracted skills may be unverified.</p>
+          <p>Matches any selected skill found in the resume. Ambiguous terms need HR review.</p>
           <label>Experience comparison
             <select name="filterExperience" [(ngModel)]="filterExperience">
               <option value="">All experience levels</option>
@@ -378,11 +548,11 @@
               <li>
                 <div>
                   <span>{{ application.effective.name || 'Unnamed candidate' }} — {{ application.job_title }} — {{ application.status }}</span>
-                  @if (application.filter_skill_matches?.length) {
-                    <p>Selected profile skills: {{ application.filter_skill_matches?.join(', ') }}</p>
+                  @for (evidence of application.filter_skill_evidence || []; track evidence.name) {
+                    <p>{{ evidence.name }} — {{ evidence.verification === 'verified' ? 'Verified' : 'Unverified - HR to check' }}<br>Source: {{ evidence.source_line }}</p>
                   }
                 </div>
-                <button type="button" class="secondary" (click)="showApplication(application)">Review</button>
+                <button type="button" class="secondary" (click)="openApplication(application.id)">Review</button>
               </li>
             }
           </ul>
@@ -411,7 +581,7 @@
                         }
                       }
                     </div>
-                    <button type="button" class="secondary" (click)="showApplication(application)">Review and change status</button></li>
+                    <button type="button" class="secondary" (click)="openApplication(application.id)">Review and change status</button></li>
                   }
                 </ul>
               }
@@ -419,7 +589,10 @@
           }
         </section>
       }
-      @if (section === 'applications') {
+      @if (section === 'applications' && reviewOpen) {
+      <div class="review-card">
+      <button type="button" class="secondary" [disabled]="busy" (click)="backToApplications()">Back to Applications</button>
+      @if (reviewLoading) { <p role="status">Loading candidate</p> }
       @if (selectedApplication; as application) {
         <section class="card review-card">
           <h2>Review candidate</h2>
@@ -506,7 +679,7 @@
                   @switch (match.status) {
                     @case ('matched') { Matched (verified) }
                     @case ('not_found') { Not found in resume }
-                    @case ('unverified') { Unverified }
+                    @case ('unverified') { Unverified - HR to check }
                     @case ('no_readable_text') { Cannot verify - no readable text }
                   }
                   @if (match.source_line) { <br>Source: {{ match.source_line }} }
@@ -557,6 +730,7 @@
           </form>
         </section>
       }
+      </div>
       }
       </div>
     }

@@ -1,16 +1,50 @@
-import { provideHttpClient } from '@angular/common/http';
+import { HttpResponse, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { of } from 'rxjs';
 import { vi } from 'vitest';
 import { App } from './app';
 
+vi.mock('chart.js', () => ({
+  ArcElement: {}, DoughnutController: {}, Tooltip: {},
+  Chart: class {
+    static register() {}
+    data: unknown;
+    constructor(_context: unknown, config: { data: unknown }) { this.data = config.data; }
+    update() {}
+    destroy() {}
+  },
+}));
+
 describe('App', () => {
   let http: HttpTestingController;
+  let stubPersonal: boolean;
+  let dashboardRecent: { id: string; name: string; job_title: string; status: string }[];
+  let personalResponse: {
+    jobs: number; applications: number; jobs_without_my_uploads: number;
+    applications_by_status: Record<string, number>;
+    applications_by_job: { job_id: string; count: number }[]; recent_application_ids: string[];
+  };
 
   beforeEach(async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    stubPersonal = true;
+    dashboardRecent = [];
+    personalResponse = { jobs: 0, applications: 0, jobs_without_my_uploads: 0,
+      applications_by_status: { New: 0, 'In Review': 0, Shortlisted: 0, Interview: 0,
+        Offer: 0, Hired: 0, 'Not Proceeding': 0 },
+      applications_by_job: [], recent_application_ids: [] };
     await TestBed.configureTestingModule({
       imports: [App],
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideHttpClient(withInterceptors([(request, next) => {
+        if (request.url === '/api/dashboard') return of(new HttpResponse({ status: 200, body: {
+          jobs: personalResponse.jobs, applications_by_status: personalResponse.applications_by_status,
+          recent_applications: dashboardRecent,
+        } }));
+        return request.url === '/api/me/recruitment-analytics' && stubPersonal
+          ? of(new HttpResponse({ status: 200, body: personalResponse })) : next(request);
+      }])), provideHttpClientTesting()],
     }).compileComponents();
     http = TestBed.inject(HttpTestingController);
   });
@@ -92,6 +126,18 @@ describe('App', () => {
       expect(app.selectedApplication?.id).toBe('scan');
     });
 
+    it('shows an archived-job upload conflict as blocked', () => {
+      const app = setup();
+      app.addFiles([pdf('one.pdf')]);
+      app.uploadResume();
+      http.expectOne('/api/jobs/job/applications').flush(
+        { error: { code: 'JOB_ARCHIVED', message: 'This job is archived.' } },
+        { status: 409, statusText: 'Conflict' },
+      );
+      expect(app.uploadQueue[0].status).toBe('Blocked');
+      expect(app.uploadQueue[0].reason).toBe('This job is archived.');
+    });
+
     it('requires an applications check and confirmation before retrying an unknown upload', () => {
       const app = setup();
       app.addFiles([pdf('unknown.pdf')]);
@@ -165,7 +211,217 @@ describe('App', () => {
     });
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    http.verify();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('shows real Admin overview counts and an error instead of fabricated values', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'admin', login_name: 'admin', role: 'admin' });
+    http.expectOne('/api/admin/hr-users').flush([]);
+    http.expectOne('/api/admin/overview').flush({
+      counts: { active_hr: 2, inactive_hr: 1, jobs: 3, applications: 4 }, recent_activity: [],
+    });
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.textContent).toContain('Active HR accounts');
+    expect(page.textContent).toContain('No recorded activity yet');
+    expect(page.querySelectorAll('.job-stats strong')[3]?.textContent).toBe('4');
+    fixture.componentInstance.loadAdminOverview();
+    http.expectOne('/api/admin/overview').flush({}, { status: 500, statusText: 'Server Error' });
+    fixture.detectChanges();
+    expect(page.textContent).toContain('Overview could not be loaded');
+    expect(page.querySelector('.job-stats')).toBeNull();
+  });
+
+  it('lets Admin manage HR accounts and view a read-only profile', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'admin', login_name: 'admin', role: 'admin' });
+    http.expectOne('/api/admin/hr-users').flush([{ id: 'hr', login_name: 'hr', is_active: true }]);
+    http.expectOne('/api/admin/overview').flush({
+      counts: { active_hr: 1, inactive_hr: 0, jobs: 0, applications: 0 }, recent_activity: [],
+    });
+    fixture.componentInstance.navigateAdmin('users');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.textContent).toContain('Users & Roles');
+    expect(page.textContent).toContain('hr — Active');
+    const profile = Array.from(page.querySelectorAll<HTMLButtonElement>('nav button')).find((button) =>
+      button.textContent?.includes('Admin Profile'));
+    expect(profile).toBeDefined();
+    profile!.click();
+    fixture.detectChanges();
+    expect(page.textContent).toContain('Login name: admin');
+    expect(page.textContent).toContain('Role: admin');
+    expect(page.textContent).not.toContain('Initial password');
+  });
+
+  it('lets Admin archive and restore jobs using their current version', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'admin', login_name: 'admin', role: 'admin' });
+    http.expectOne('/api/admin/hr-users').flush([]);
+    http.expectOne('/api/admin/overview').flush({
+      counts: { active_hr: 0, inactive_hr: 0, jobs: 0, applications: 0 }, recent_activity: [],
+    });
+    fixture.componentInstance.navigateAdmin('jobs');
+    const job = { id: 'job', title: 'Engineer', created_by: null, creator_login: null,
+      is_archived: false, version: 1, application_count: 2 };
+    http.expectOne('/api/admin/jobs').flush([job]);
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Unknown');
+    fixture.componentInstance.setArchived(job);
+    const archive = http.expectOne('/api/admin/jobs/job/archive');
+    expect(archive.request.body).toEqual({ is_archived: true, expected_version: 1 });
+    archive.flush({ ...job, is_archived: true, version: 2 });
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Archived');
+    fixture.componentInstance.setArchived(fixture.componentInstance.adminJobs[0]);
+    const restore = http.expectOne('/api/admin/jobs/job/archive');
+    expect(restore.request.body).toEqual({ is_archived: false, expected_version: 2 });
+    restore.flush({ ...job, is_archived: false, version: 3 });
+  });
+
+  it('filters Admin audit events by user, action and date', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'admin', login_name: 'admin', role: 'admin' });
+    http.expectOne('/api/admin/hr-users').flush([{ id: 'hr', login_name: 'hr', is_active: true }]);
+    http.expectOne('/api/admin/overview').flush({
+      counts: { active_hr: 1, inactive_hr: 0, jobs: 0, applications: 0 }, recent_activity: [],
+    });
+    const app = fixture.componentInstance;
+    app.navigateAdmin('audit');
+    http.expectOne('/api/admin/audit').flush([]);
+    app.auditActor = 'hr';
+    app.auditAction = 'JOB_UPDATED';
+    app.auditFrom = '2026-01-01';
+    app.auditTo = '2026-01-31';
+    app.loadAudit();
+    const request = http.expectOne((req) => req.url === '/api/admin/audit'
+      && req.params.get('actor_id') === 'hr' && req.params.get('action') === 'JOB_UPDATED'
+      && req.params.get('date_from') === '2026-01-01' && req.params.get('date_to') === '2026-01-31');
+    request.flush([{ id: 'event', actor_user_id: 'hr', action: 'JOB_UPDATED', target_type: 'job',
+      target_id: 'job', changes: { fields: ['title'] }, created_at: '2026-01-10T00:00:00Z' }]);
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('JOB_UPDATED');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('title');
+  });
+
+  it('shows aggregate Admin reports and unknown historical attribution', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'admin', login_name: 'admin', role: 'admin' });
+    http.expectOne('/api/admin/hr-users').flush([]);
+    http.expectOne('/api/admin/overview').flush({
+      counts: { active_hr: 1, inactive_hr: 0, jobs: 1, applications: 2 }, recent_activity: [],
+    });
+    fixture.componentInstance.navigateAdmin('reports');
+    http.expectOne('/api/admin/reports').flush({
+      jobs_per_day: [{ day: '2026-01-01', count: 1 }],
+      applications_per_day: [{ day: '2026-01-01', count: 2 }],
+      hr_activity: [{ user_id: 'hr', login_name: 'hr', count: 3 }],
+      unknown_attribution: { jobs: 1, applications: 0 },
+    });
+    fixture.detectChanges();
+    const text = (fixture.nativeElement as HTMLElement).textContent;
+    expect(text).toContain('2026-01-01: 2');
+    expect(text).toContain('hr: 3 events');
+    expect(text).toContain('Unknown historical attribution: 1 jobs');
+  });
+
+  it('saves the platform theme without exposing editable security settings', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'admin', login_name: 'admin', role: 'admin' });
+    http.expectOne('/api/admin/hr-users').flush([]);
+    http.expectOne('/api/admin/overview').flush({
+      counts: { active_hr: 0, inactive_hr: 0, jobs: 0, applications: 0 }, recent_activity: [],
+    });
+    const app = fixture.componentInstance;
+    app.navigateAdmin('admin-settings');
+    http.expectOne('/api/admin/settings').flush({
+      default_theme: 'system', version: 1, session_seconds: 43200, upload_limit_bytes: 20971520,
+    });
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Session length: 12 hours');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Upload limit: 20 MB');
+    app.settingsDraft = 'dark';
+    app.saveAdminSettings();
+    const request = http.expectOne('/api/admin/settings');
+    expect(request.request.body).toEqual({ default_theme: 'dark', expected_version: 1 });
+    request.flush({ default_theme: 'dark', version: 2, session_seconds: 43200, upload_limit_bytes: 20971520 });
+    delete document.documentElement.dataset['theme'];
+  });
+
+  it('displays notifications and updates their read state', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'admin', login_name: 'admin', role: 'admin' });
+    http.expectOne('/api/admin/hr-users').flush([]);
+    http.expectOne('/api/admin/overview').flush({
+      counts: { active_hr: 0, inactive_hr: 0, jobs: 0, applications: 0 }, recent_activity: [],
+    });
+    const app = fixture.componentInstance;
+    app.navigateAdmin('notifications');
+    const notification = { id: 'n1', kind: 'LOGIN_BACKOFF', event_action: 'LOGIN_FAILED',
+      actor_user_id: null, target_id: null, created_at: '2026-01-01T00:00:00Z', is_read: false };
+    http.expectOne('/api/admin/notifications').flush([notification]);
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Repeated failed sign-ins');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Unread');
+    app.setNotificationRead(app.notifications[0]);
+    const request = http.expectOne('/api/admin/notifications/n1');
+    expect(request.request.body).toEqual({ is_read: true });
+    request.flush({ ...notification, is_read: true });
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Mark unread');
+    app.loadNotifications();
+    http.expectOne('/api/admin/notifications').flush([], { status: 500, statusText: 'Error' });
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Notifications could not be loaded');
+  });
+
+  it('uses the platform theme only when no browser preference exists', () => {
+    localStorage.removeItem('resume-screening-theme');
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'hr', login_name: 'hr', role: 'hr', default_theme: 'dark' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    expect(document.documentElement.dataset['theme']).toBe('dark');
+    expect(localStorage.getItem('resume-screening-theme')).toBeNull();
+    localStorage.setItem('resume-screening-theme', 'light');
+    document.documentElement.dataset['theme'] = 'light';
+    const another = TestBed.createComponent(App);
+    another.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'hr', login_name: 'hr', role: 'hr', default_theme: 'dark' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    expect(document.documentElement.dataset['theme']).toBe('light');
+    localStorage.removeItem('resume-screening-theme');
+    delete document.documentElement.dataset['theme'];
+  });
+
+  it('disables archived jobs in the HR upload selector', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'hr', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/jobs').flush([{ id: 'job', title: 'Engineer', is_archived: true, skills: [],
+      min_experience_years: 0, max_experience_years: 1, version: 1 }]);
+    http.expectOne('/api/applications').flush([]);
+    fixture.componentInstance.navigate('upload');
+    fixture.detectChanges();
+    const option = (fixture.nativeElement as HTMLElement)
+      .querySelector<HTMLOptionElement>('select[name="uploadJob"] option[value="job"]');
+    expect(option?.disabled).toBe(true);
+    expect(option?.textContent).toContain('Archived');
+  });
 
   it('shows sign in after an unauthenticated session check', async () => {
     const fixture = TestBed.createComponent(App);
@@ -177,7 +433,28 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('nav')).toBeNull();
   });
 
+  it('opens the selected recent application from the dashboard', () => {
+    dashboardRecent = [{ id: 'one', name: 'Synthetic', job_title: 'Engineer', status: 'New' }];
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'hr', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    fixture.detectChanges();
+    (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.recent-list button')!.click();
+    http.expectOne('/api/applications/one').flush({
+      id: 'one', job_id: 'job', job_title: 'Engineer', status: 'New',
+      effective: { name: 'Synthetic', skills: [] },
+    });
+    expect(fixture.componentInstance.section).toBe('applications');
+    expect(fixture.componentInstance.selectedApplication?.id).toBe('one');
+    fixture.destroy();
+  });
+
   it('navigates the protected sections and groups unfiltered status history', async () => {
+    personalResponse = { ...personalResponse, applications: 1,
+      applications_by_status: { ...personalResponse.applications_by_status, 'In Review': 1 },
+      recent_application_ids: ['one'] };
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
@@ -191,7 +468,7 @@ describe('App', () => {
     };
     http.expectOne('/api/applications').flush([application]);
     fixture.detectChanges();
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('In Review: 1');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('In Review1');
     const nav = fixture.nativeElement.querySelector('nav') as HTMLElement;
     const clickNav = (label: string) => {
       Array.from(nav.querySelectorAll('button')).find((button) => button.textContent?.includes(label))?.click();
@@ -212,9 +489,82 @@ describe('App', () => {
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('New → In Review');
     (fixture.nativeElement.querySelector('.workspace button.secondary') as HTMLButtonElement).click();
+    http.expectOne('/api/applications/one').flush(application);
     await fixture.whenStable();
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Change status');
+  });
+
+  it('replaces the filtered list with a review and restores its scroll after confirming unsaved edits', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'hr', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    const app = fixture.componentInstance;
+    app.navigate('applications');
+    app.filterStatus = 'New';
+    app.applyFilters();
+    const application = {
+      id: 'one', job_id: 'job', job_title: 'Engineer', status: 'New', version: 1,
+      candidate_version: 1, correction_version: 1, processing_state: 'COMPLETED', failure_code: null,
+      original: {}, effective: { name: 'Synthetic' }, corrections: {}, verification: {}, missing: [],
+    };
+    http.expectOne((request) => request.url === '/api/applications' && request.params.get('status') === 'New')
+      .flush([application]);
+    fixture.detectChanges();
+    vi.spyOn(window, 'scrollY', 'get').mockReturnValue(420);
+    const review = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+      .find((button) => button.textContent?.trim() === 'Review')!;
+    review.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Loading candidate');
+    expect(fixture.nativeElement.querySelector('select[name="filterStatus"]')).toBeNull();
+    http.expectOne('/api/applications/one').flush(application);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
+    expect(fixture.nativeElement.textContent).toContain('Review candidate');
+    app.profileDraft.name = 'Edited';
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const back = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+      .find((button) => button.textContent?.trim() === 'Back to Applications')!;
+    back.click();
+    expect(app.reviewOpen).toBe(true);
+    back.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(app.filterStatus).toBe('New');
+    expect(app.applications[0].id).toBe('one');
+    expect(fixture.nativeElement.querySelector('select[name="filterStatus"]')).not.toBeNull();
+    expect(window.scrollTo).toHaveBeenLastCalledWith(0, 420);
+  });
+
+  it('does not display an earlier candidate when review requests finish out of order', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'hr', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    const app = fixture.componentInstance;
+    app.navigate('applications');
+    app.openApplication('one');
+    const first = http.expectOne('/api/applications/one');
+    app.openApplication('two');
+    const second = http.expectOne('/api/applications/two');
+    const application = {
+      id: 'two', job_id: 'job', job_title: 'Engineer', status: 'New', version: 1,
+      candidate_version: 1, correction_version: 1, processing_state: 'COMPLETED', failure_code: null,
+      original: {}, effective: { name: 'Second' }, corrections: {}, verification: {}, missing: [],
+    };
+    second.flush(application);
+    first.flush({ ...application, id: 'one', effective: { name: 'First' } });
+    expect(app.selectedApplication?.id).toBe('two');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain('First');
   });
 
   it('shows HR jobs after sign in', async () => {
@@ -251,25 +601,74 @@ describe('App', () => {
   });
 
   it('saves and restores browser theme settings', async () => {
+    localStorage.removeItem('resume-screening-theme');
+    document.documentElement.dataset['theme'] = 'light';
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
     http.expectOne('/api/jobs').flush([]);
     http.expectOne('/api/applications').flush([]);
     fixture.detectChanges();
-    const nav = fixture.nativeElement.querySelector('nav') as HTMLElement;
-    Array.from(nav.querySelectorAll('button')).find((button) => button.textContent?.includes('Settings'))?.click();
+    const element = fixture.nativeElement as HTMLElement;
+    const toggle = element.querySelector<HTMLButtonElement>('.app-rail [role="switch"]')!;
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    toggle.click();
     await fixture.whenStable();
     fixture.detectChanges();
-    const select = fixture.nativeElement.querySelector('.workspace select') as HTMLSelectElement;
-    select.value = 'dark';
-    select.dispatchEvent(new Event('change'));
-    await fixture.whenStable();
     expect(localStorage.getItem('resume-screening-theme')).toBe('dark');
     expect(document.documentElement.dataset['theme']).toBe('dark');
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
     const restored = TestBed.createComponent(App);
     expect(restored.componentInstance.theme).toBe('dark');
+    restored.destroy();
+    element.querySelector<HTMLButtonElement>('.theme-system')!.click();
+    fixture.detectChanges();
+    expect(localStorage.getItem('resume-screening-theme')).toBe('system');
+    expect(element.querySelector('.theme-system')?.getAttribute('aria-pressed')).toBe('true');
+    expect(element.querySelector('.workspace [role="switch"]')).toBeNull();
+    expect(element.querySelector('nav')?.textContent).not.toContain('Settings');
     localStorage.removeItem('resume-screening-theme');
+    delete document.documentElement.dataset['theme'];
+  });
+
+  it('shows personal theme controls for Admin without changing platform settings', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'admin', login_name: 'admin', role: 'admin' });
+    http.expectOne('/api/admin/hr-users').flush([]);
+    http.expectOne('/api/admin/overview').flush({
+      counts: { active_hr: 0, inactive_hr: 0, jobs: 0, applications: 0 }, recent_activity: [],
+    });
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('#admin-navigation [role="switch"]')).not.toBeNull();
+    element.querySelector<HTMLButtonElement>('.theme-system')!.click();
+    expect(localStorage.getItem('resume-screening-theme')).toBe('system');
+    http.expectNone('/api/admin/settings');
+    localStorage.removeItem('resume-screening-theme');
+    delete document.documentElement.dataset['theme'];
+  });
+
+  it('updates the switch when the system theme changes', () => {
+    localStorage.removeItem('resume-screening-theme');
+    document.documentElement.dataset['theme'] = 'system';
+    const media = new EventTarget();
+    const add = vi.spyOn(media, 'addEventListener');
+    const remove = vi.spyOn(media, 'removeEventListener');
+    vi.stubGlobal('matchMedia', vi.fn(() => Object.assign(media, { matches: false })));
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'hr', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    fixture.detectChanges();
+    const toggle = (fixture.nativeElement as HTMLElement).querySelector('[role="switch"]')!;
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    media.dispatchEvent(Object.assign(new Event('change'), { matches: true }));
+    fixture.detectChanges();
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    fixture.destroy();
+    expect(remove).toHaveBeenCalledWith('change', add.mock.calls[0][1]);
     delete document.documentElement.dataset['theme'];
   });
 
@@ -302,6 +701,8 @@ describe('App', () => {
   });
 
   it('shows real job statistics, filters and details with existing edit controls', async () => {
+    personalResponse = { ...personalResponse, jobs: 3, applications: 3, jobs_without_my_uploads: 1,
+      applications_by_job: [{ job_id: '1', count: 2 }, { job_id: '2', count: 1 }] };
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
@@ -383,14 +784,7 @@ describe('App', () => {
     fixture.detectChanges();
     expect(element.querySelector('.job-form')?.textContent).toContain('Create job');
     (element.querySelector('.job-form button.secondary') as HTMLButtonElement).click();
-    fixture.componentInstance.setTheme('light');
-    await fixture.whenStable();
-    fixture.detectChanges();
-    (element.querySelector('.jobs-heading button.secondary') as HTMLButtonElement).click();
-    await fixture.whenStable();
-    expect(localStorage.getItem('resume-screening-theme')).toBe('dark');
-    localStorage.removeItem('resume-screening-theme');
-    delete document.documentElement.dataset['theme'];
+    expect(element.querySelector('.jobs-heading [role="switch"]')).toBeNull();
     expect(element.querySelectorAll('.quick-grid button')).toHaveLength(4);
     (element.querySelector('.quick-grid button') as HTMLButtonElement).click();
     await fixture.whenStable();
@@ -398,10 +792,12 @@ describe('App', () => {
     expect(element.textContent).toContain('Upload and extract');
   });
 
-  it('does not present fabricated application counts when the refresh fails', async () => {
+  it('does not present fabricated personal counts when analytics fail', async () => {
+    stubPersonal = false;
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/me/recruitment-analytics').flush({ ...personalResponse, jobs: 1 });
     const jobs = [{ id: '1', title: 'Engineer', skills: [], min_experience_years: 0, max_experience_years: 1, version: 1 }];
     http.expectOne('/api/jobs').flush(jobs);
     http.expectOne('/api/applications').flush([{ id: 'a', job_id: '1', effective: {}, status: 'New' }]);
@@ -411,15 +807,18 @@ describe('App', () => {
     http.expectOne('/api/jobs/saved').flush([]);
     http.expectOne('/api/jobs').flush(jobs);
     http.expectOne('/api/applications').flush({}, { status: 500, statusText: 'Server Error' });
+    http.expectOne('/api/me/recruitment-analytics').flush({}, { status: 500, statusText: 'Server Error' });
     await fixture.whenStable();
     fixture.detectChanges();
     const element = fixture.nativeElement as HTMLElement;
     expect(Array.from(element.querySelectorAll('.stat strong')).map((item) => item.textContent?.trim()))
-      .toEqual(['1', 'Unavailable', 'Unavailable']);
+      .toEqual(['Unavailable', 'Unavailable', 'Unavailable']);
     expect(element.querySelector('tbody tr td:nth-child(4)')?.textContent?.trim()).toBe('Unavailable');
   });
 
-  it('uses unfiltered applications for job statistics and recovers after a failed load', async () => {
+  it('uses personal analytics for job statistics despite shared application filters', async () => {
+    personalResponse = { ...personalResponse, jobs: 1, applications: 2, jobs_without_my_uploads: 0,
+      applications_by_job: [{ job_id: '1', count: 2 }] };
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
@@ -808,10 +1207,12 @@ describe('App', () => {
     request.flush([{
       id: 'application', job_id: 'job-one', job_title: 'Engineer', status: 'In Review', version: 1,
       effective: { name: 'Synthetic' }, filter_skill_matches: ['JavaScript'],
+      filter_skill_evidence: [{ name: 'JavaScript', source_line: 'Used JS', verification: 'verified' }],
     }]);
     await fixture.whenStable();
     fixture.detectChanges();
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Selected profile skills: JavaScript');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('JavaScript — Verified');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Source: Used JS');
     app.clearFilters();
     const unfiltered = http.expectOne('/api/applications');
     expect(unfiltered.request.params.keys()).toHaveLength(0);

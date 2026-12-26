@@ -8,6 +8,7 @@ from app.db import initialize
 from app.main import create_app
 from app.models import SCHEMA
 from app.seed_admin import seed_admin
+from app.services import matching
 
 
 @pytest.fixture
@@ -36,6 +37,7 @@ def test_search_create_and_job_validation(client):
     assert browser.post("/api/skills", headers=headers, json={"name": "myskill"}).json()["id"] == added.json()["id"]
     assert browser.post("/api/skills", headers=headers, json={"name": "JS"}).json()["id"] == javascript[0]["id"]
     assert browser.post("/api/skills", headers=headers, json={"name": " "}).status_code == 422
+    assert browser.post("/api/skills", headers=headers, json={"name": "---"}).status_code == 422
     assert browser.post("/api/skills", json={"name": "No XSRF"}).status_code == 403
 
     skill = {"catalog_skill_id": javascript[0]["id"], "requirement_type": "nice_to_have", "weight": 2}
@@ -77,6 +79,61 @@ def test_concurrent_skill_creation_returns_one_identity(client):
     assert len(browser.get("/api/skills", params={"q": "ConcurrentSkill"}).json()) == 1
 
 
+@pytest.mark.parametrize("query, expected", [
+    ("RAG", {"Retrieval-Augmented Generation"}),
+    ("LLM", {"Large Language Model"}),
+    ("large language models", {"Large Language Model"}),
+    ("BA", {"Business Analyst", "Business Analysis"}),
+    ("QA", {"Quality Assurance"}),
+    ("Retrieval Augmnted Generation", {"Retrieval-Augmented Generation"}),
+])
+def test_catalog_search_understands_aliases_and_long_typos(client, query, expected):
+    browser, _, _ = client
+    names = {skill["display_name"] for skill in browser.get("/api/skills", params={"q": query}).json()}
+    assert expected <= names
+
+
+def test_ai_suggestion_is_transient_validated_and_only_requested_for_unknown(client, monkeypatch):
+    browser, headers, _ = client
+    calls = []
+    def suggest(term, system, code, message):
+        calls.append(term)
+        return {"name": "Synthetic Research Method", "aliases": ["SRM"], "category": "Business"}
+    monkeypatch.setattr(matching, "request_json", suggest)
+    assert browser.post("/api/skills/suggest", headers=headers, json={"term": "RAG"}).status_code == 409
+    assert calls == []
+    suggestion = browser.post("/api/skills/suggest", headers=headers, json={"term": "unknownxyz"}).json()
+    assert calls == ["unknownxyz"]
+    assert browser.get("/api/skills", params={"q": "Synthetic Research Method"}).json() == []
+    added = browser.post("/api/skills", headers=headers, json={**suggestion, "aliases": ["SRM", "unknownxyz"]})
+    assert added.status_code == 201
+    assert browser.post("/api/skills", headers=headers, json={"name": "srm"}).json()["id"] == added.json()["id"]
+    updated = browser.post("/api/skills", headers=headers, json={
+        "name": "Synthetic Research Method", "aliases": ["SRM", "another-alias"], "category": "Business",
+    })
+    assert updated.status_code == 200
+    assert browser.get("/api/skills", params={"q": "another-alias"}).json()[0]["id"] == added.json()["id"]
+    assert browser.post("/api/skills", headers=headers, json={"name": "BA"}).status_code == 409
+    monkeypatch.setattr(matching, "request_json", lambda *args: {"name": "Bad", "aliases": "wrong", "category": "AI"})
+    assert browser.post("/api/skills/suggest", headers=headers, json={"term": "otherunknown"}).status_code == 502
+    def fail(*args):
+        raise matching.AnalysisError("SKILL_SUGGESTION_FAILED", "Unavailable.", 503)
+    monkeypatch.setattr(matching, "request_json", fail)
+    assert browser.post("/api/skills/suggest", headers=headers, json={"term": "otherunknown"}).status_code == 503
+
+
+def test_confirmed_shared_abbreviation_returns_each_meaning(client):
+    browser, headers, database = client
+    response = browser.post("/api/skills", headers=headers, json={
+        "name": "Quality Analyst", "aliases": ["QA"], "category": "Testing",
+    })
+    assert response.status_code == 201
+    initialize(database)
+    results = browser.get("/api/skills", params={"q": "QA"}).json()
+    assert {item["display_name"] for item in results} >= {"Quality Analyst", "Quality Assurance"}
+    assert all("QA" in item["ambiguous_aliases"] for item in results)
+
+
 def old_database(path, duplicate=False):
     with sqlite3.connect(path) as db:
         db.executescript(SCHEMA)
@@ -116,3 +173,17 @@ def test_migration_rolls_back_alias_collisions(tmp_path):
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'skill_catalog'"
         ).fetchone() is None
         assert "catalog_skill_id" not in {row[1] for row in db.execute("PRAGMA table_info(job_skills)")}
+
+
+def test_migration_reports_existing_abbreviation_without_losing_job(tmp_path):
+    path = tmp_path / "existing.db"
+    old_database(path)
+    initialize(path)
+    with sqlite3.connect(path) as db:
+        db.execute("INSERT INTO skill_catalog (id, display_name, normalized_name) VALUES ('old-rag', 'RAG', 'rag')")
+        db.execute("DELETE FROM skill_aliases WHERE normalized_alias = 'rag'")
+    with pytest.raises(RuntimeError, match="conflict for RAG"):
+        initialize(path)
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT display_name FROM skill_catalog WHERE id = 'old-rag'").fetchone() == ("RAG",)
+        assert db.execute("SELECT display_name FROM job_skills WHERE id = 'original'").fetchone() == ("JS",)

@@ -8,18 +8,28 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 
-from ..db import (ROOT, acquire_analysis_lock, application_ids, change_application_status, filter_skills,
-                  matching_input, release_analysis_lock, save_matches, save_summary, summary_snapshot)
+from ..db import (ROOT, acquire_analysis_lock, application_ids, change_application_status, dashboard_data, filter_skills,
+                  job_archive_state, matching_input, record_audit, recruitment_analytics, release_analysis_lock,
+                  save_matches, save_summary, summary_snapshot)
 from ..schemas import ApplicationStatus, DetailsUpdate, ExperienceLabel, StatusUpdate
 from ..services import extraction, matching, summary
-from ..services.pdf_processing import read_pdf
+from ..services.evidence import catalog_skill_evidence
+from ..services.pdf_processing import MAX_PDF_BYTES, read_pdf
 from ..services.profile import candidate_reference, get_profile
-from ..services.skills import normalize_skill
 from .dependencies import get_db, require_hr
 from .errors import api_error
 
 router = APIRouter(prefix="/api")
-MAX_PDF_BYTES = 20 * 1024 * 1024
+
+
+@router.get("/dashboard")
+def dashboard(user=Depends(require_hr), db: sqlite3.Connection = Depends(get_db)):
+    return dashboard_data(db, user["id"])
+
+
+@router.get("/me/recruitment-analytics")
+def personal_analytics(user=Depends(require_hr), db: sqlite3.Connection = Depends(get_db)):
+    return recruitment_analytics(db, user["id"])
 
 
 @contextmanager
@@ -60,8 +70,11 @@ def save_attempt(db, resume_id, result, verification, state, failure_code=None):
 @router.post("/jobs/{job_id}/applications", status_code=201)
 def upload_application(job_id: str, file: UploadFile = File(...),
                        user=Depends(require_hr), db: sqlite3.Connection = Depends(get_db)):
-    if not db.execute("SELECT 1 FROM jobs WHERE id = ?", (job_id,)).fetchone():
+    archived = job_archive_state(db, job_id)
+    if archived is None:
         raise api_error(404, "NOT_FOUND", "Job not found.")
+    if archived:
+        raise api_error(409, "JOB_ARCHIVED", "This job is archived and cannot accept new resumes.")
     if not file.filename or not file.filename.lower().endswith(".pdf") or file.content_type != "application/pdf":
         raise api_error(415, "INVALID_PDF", "Choose a PDF file.")
     data = file.file.read(MAX_PDF_BYTES + 1)
@@ -81,8 +94,11 @@ def upload_application(job_id: str, file: UploadFile = File(...),
     try:
         with db:
             db.execute("BEGIN IMMEDIATE")
-            if not db.execute("SELECT 1 FROM jobs WHERE id = ?", (job_id,)).fetchone():
+            archived = job_archive_state(db, job_id)
+            if archived is None:
                 raise api_error(404, "NOT_FOUND", "Job not found.")
+            if archived:
+                raise api_error(409, "JOB_ARCHIVED", "This job is archived and cannot accept new resumes.")
             candidate = db.execute(
                 "SELECT id FROM candidates WHERE email_normalized = ?", (email.casefold(),)
             ).fetchone() if email else None
@@ -101,8 +117,8 @@ def upload_application(job_id: str, file: UploadFile = File(...),
             with path.open("xb") as output:
                 saved = True
                 output.write(data)
-            db.execute("INSERT INTO applications (id, candidate_id, job_id) VALUES (?, ?, ?)",
-                       (application_id, candidate_id, job_id))
+            db.execute("INSERT INTO applications (id, candidate_id, job_id, uploaded_by) VALUES (?, ?, ?, ?)",
+                       (application_id, candidate_id, job_id, user["id"]))
             db.execute(
                 """INSERT INTO resumes (id, application_id, private_file_path, byte_size, content_type, processing_state, extracted_text)
                    VALUES (?, ?, ?, ?, ?, ?, ?)""",
@@ -110,6 +126,7 @@ def upload_application(job_id: str, file: UploadFile = File(...),
             )
             db.execute("INSERT INTO field_corrections (application_id) VALUES (?)", (application_id,))
             save_attempt(db, resume_id, result, verification, state)
+            record_audit(db, user["id"], "RESUME_UPLOADED", application_id)
         committed = True
     finally:
         if saved and not committed:
@@ -129,14 +146,21 @@ def list_applications(job_id: str | None = None, status: ApplicationStatus | Non
         profile = get_profile(db, application_id)
         if experience and profile["experience"]["label"] != experience:
             continue
-        candidate_skills = {normalize_skill(skill) for skill in profile["effective"].get("skills") or []}
-        matched = [
-            skill["name"] for skill in selected
-            if any(normalize_skill(variant) in candidate_skills for variant in skill["variants"])
-        ]
+        evidence = []
+        if selected:
+            row = db.execute("SELECT extracted_text FROM resumes WHERE application_id = ?", (application_id,)).fetchone()
+            text = row["extracted_text"] if row else ""
+            for skill in selected:
+                line, state = catalog_skill_evidence(
+                    text, skill["name"], skill["aliases"], skill["ambiguous_aliases"],
+                )
+                if line:
+                    evidence.append({"name": skill["name"], "source_line": line, "verification": state})
+        matched = [item["name"] for item in evidence]
         if selected and not matched:
             continue
         profile["filter_skill_matches"] = matched
+        profile["filter_skill_evidence"] = evidence
         results.append(profile)
     return results
 

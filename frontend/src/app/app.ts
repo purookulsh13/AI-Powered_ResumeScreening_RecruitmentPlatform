@@ -1,20 +1,80 @@
 import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
-import { DatePipe } from '@angular/common';
-import { ChangeDetectorRef, Component, HostListener, OnInit, ViewChild, inject } from '@angular/core';
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { ChangeDetectorRef, Component, DestroyRef, HostListener, OnInit, ViewChild, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { SelectedSkill, SkillPicker } from './skill-picker';
+import { Dashboard } from './dashboard';
 
 interface User {
   id: string;
   login_name: string;
   role: 'admin' | 'hr';
+  default_theme?: Theme;
 }
 
 interface HRUser {
   id: string;
   login_name: string;
   is_active: boolean;
+}
+
+interface AdminJob {
+  id: string;
+  title: string;
+  created_by: string | null;
+  creator_login: string | null;
+  is_archived: boolean;
+  version: number;
+  application_count: number;
+}
+
+interface AuditEvent {
+  id: string;
+  actor_user_id: string | null;
+  action: string;
+  target_type: string;
+  target_id: string | null;
+  changes: Record<string, string | boolean | string[]>;
+  created_at: string;
+}
+
+interface AdminOverview {
+  counts: { active_hr: number; inactive_hr: number; jobs: number; applications: number };
+  recent_activity: AuditEvent[];
+}
+
+interface AdminReports {
+  jobs_per_day: { day: string; count: number }[];
+  applications_per_day: { day: string; count: number }[];
+  hr_activity: { user_id: string; login_name: string; count: number }[];
+  unknown_attribution: { jobs: number; applications: number };
+}
+
+interface AdminSettings {
+  default_theme: Theme;
+  version: number;
+  session_seconds: number;
+  upload_limit_bytes: number;
+}
+
+interface AdminNotification {
+  id: string;
+  kind: 'ACCOUNT_CHANGED' | 'LOGIN_BACKOFF';
+  event_action: string;
+  actor_user_id: string | null;
+  target_id: string | null;
+  created_at: string;
+  is_read: boolean;
+}
+
+interface PersonalAnalytics {
+  jobs: number;
+  applications: number;
+  jobs_without_my_uploads: number;
+  applications_by_status: Record<string, number>;
+  applications_by_job: { job_id: string; count: number }[];
+  recent_application_ids: string[];
 }
 
 interface JobSkill {
@@ -32,6 +92,7 @@ interface Job {
   min_experience_years: number;
   max_experience_years: number;
   version: number;
+  is_archived?: boolean;
 }
 
 interface JobDraft {
@@ -98,6 +159,7 @@ interface Application {
   matches?: SkillMatch[];
   summary?: CandidateSummary | null;
   filter_skill_matches?: string[];
+  filter_skill_evidence?: { name: string; source_line: string; verification: 'verified' | 'unverified' }[];
   status_history?: {
     old_status: string;
     new_status: string;
@@ -132,12 +194,13 @@ interface UploadRow {
   checked: boolean;
 }
 
-type Section = 'dashboard' | 'jobs' | 'saved' | 'upload' | 'applications' | 'status' | 'profile' | 'settings';
+type Section = 'dashboard' | 'jobs' | 'saved' | 'upload' | 'applications' | 'status' | 'profile';
+type AdminSection = 'overview' | 'users' | 'jobs' | 'audit' | 'reports' | 'admin-settings' | 'notifications' | 'profile';
 type Theme = 'light' | 'dark' | 'system';
 
 @Component({
   selector: 'app-root',
-  imports: [DatePipe, FormsModule, SkillPicker],
+  imports: [DatePipe, NgTemplateOutlet, FormsModule, SkillPicker, Dashboard],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
@@ -147,6 +210,9 @@ export class App implements OnInit {
   @ViewChild('filterSkillsPicker') private filterSkillsPicker?: SkillPicker;
   private readonly http = inject(HttpClient);
   private readonly changeDetector = inject(ChangeDetectorRef);
+  private readonly themeMedia = typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  private systemDark = this.themeMedia?.matches ?? false;
 
   user: User | null = null;
   loading = true;
@@ -160,6 +226,37 @@ export class App implements OnInit {
   newLoginName = '';
   newPassword = '';
   hrUsers: HRUser[] = [];
+  adminOverview: AdminOverview | null = null;
+  adminOverviewLoading = false;
+  adminOverviewFailed = false;
+  private adminOverviewRequest = 0;
+  adminReports: AdminReports | null = null;
+  reportsLoading = false;
+  reportsFailed = false;
+  private reportsRequest = 0;
+  adminSettings: AdminSettings | null = null;
+  settingsDraft: Theme = 'system';
+  settingsLoading = false;
+  settingsFailed = false;
+  private settingsRequest = 0;
+  notifications: AdminNotification[] = [];
+  notificationsLoading = false;
+  notificationsFailed = false;
+  private notificationsRequest = 0;
+  adminJobs: AdminJob[] = [];
+  adminJobsLoading = false;
+  adminJobsFailed = false;
+  auditEvents: AuditEvent[] = [];
+  auditLoading = false;
+  auditFailed = false;
+  private auditRequest = 0;
+  auditActor = '';
+  auditAction = '';
+  auditFrom = '';
+  auditTo = '';
+  readonly auditActions = ['LOGIN_SUCCESS', 'LOGIN_FAILED', 'LOGIN_BLOCKED', 'HR_CREATED',
+    'HR_ACTIVATED', 'HR_DEACTIVATED', 'JOB_CREATED', 'JOB_UPDATED', 'JOB_DELETED',
+    'JOB_ARCHIVED', 'JOB_RESTORED', 'RESUME_UPLOADED', 'STATUS_CHANGED', 'SETTINGS_UPDATED'];
   jobs: Job[] = [];
   jobsFailed = false;
   jobSearch = '';
@@ -175,7 +272,12 @@ export class App implements OnInit {
   draft: JobDraft = this.emptyDraft();
   applications: Application[] = [];
   allApplications: Application[] = [];
+  personalAnalytics: PersonalAnalytics | null = null;
+  personalLoading = false;
+  personalFailed = false;
+  private personalRequest = 0;
   section: Section = 'dashboard';
+  adminSection: AdminSection = 'overview';
   menuOpen = false;
   theme: Theme = this.readTheme();
   overviewLoading = false;
@@ -191,6 +293,11 @@ export class App implements OnInit {
   filterExperience = '';
   filterSkillDraft: SelectedSkill[] = [];
   selectedApplication: Application | null = null;
+  reviewOpen = false;
+  reviewLoading = false;
+  private reviewRequest = 0;
+  private applicationsScroll = 0;
+  private restoreApplicationsScroll = false;
   uploadQueue: UploadRow[] = [];
   queueRunning = false;
   private queueStopRequested = false;
@@ -202,6 +309,15 @@ export class App implements OnInit {
   readonly experienceLabels = ['Within range', 'Below range', 'Above range', 'Not stated / not comparable'];
   statusDraft = 'New';
   readonly uploadStatuses: UploadStatus[] = ['Waiting', 'Uploading', 'Done', 'Needs details', 'Extraction failed', 'Blocked', 'Rejected'];
+
+  constructor() {
+    const onThemeChange = (event: MediaQueryListEvent) => {
+      this.systemDark = event.matches;
+      this.changeDetector.markForCheck();
+    };
+    this.themeMedia?.addEventListener('change', onThemeChange);
+    inject(DestroyRef).onDestroy(() => this.themeMedia?.removeEventListener('change', onThemeChange));
+  }
 
   @HostListener('window:beforeunload', ['$event'])
   warnBeforeUnload(event: BeforeUnloadEvent): void {
@@ -216,6 +332,7 @@ export class App implements OnInit {
       next: (user) => {
         this.changeDetector.markForCheck();
         this.user = user;
+        this.applyDefaultTheme(user.default_theme);
         this.loading = false;
         this.loadWorkspace();
       },
@@ -236,6 +353,7 @@ export class App implements OnInit {
       next: (user) => {
         this.changeDetector.markForCheck();
         this.user = user;
+        this.applyDefaultTheme(user.default_theme);
         this.loginPassword = '';
         this.busy = false;
         this.loadWorkspace();
@@ -252,6 +370,33 @@ export class App implements OnInit {
         this.changeDetector.markForCheck();
         this.user = null;
         this.hrUsers = [];
+        this.adminOverview = null;
+        this.adminOverviewRequest++;
+        this.adminOverviewLoading = false;
+        this.adminOverviewFailed = false;
+        this.adminReports = null;
+        this.reportsRequest++;
+        this.reportsLoading = false;
+        this.reportsFailed = false;
+        this.adminSettings = null;
+        this.settingsRequest++;
+        this.settingsLoading = false;
+        this.settingsFailed = false;
+        this.notifications = [];
+        this.notificationsRequest++;
+        this.notificationsLoading = false;
+        this.notificationsFailed = false;
+        this.adminJobs = [];
+        this.adminJobsLoading = false;
+        this.adminJobsFailed = false;
+        this.auditEvents = [];
+        this.auditRequest++;
+        this.auditLoading = false;
+        this.auditFailed = false;
+        this.auditActor = '';
+        this.auditAction = '';
+        this.auditFrom = '';
+        this.auditTo = '';
         this.jobs = [];
         this.jobsFailed = false;
         this.jobSearch = '';
@@ -263,7 +408,12 @@ export class App implements OnInit {
         this.savedFailed = false;
         this.applications = [];
         this.allApplications = [];
+        this.personalAnalytics = null;
+        this.personalRequest++;
+        this.personalLoading = false;
+        this.personalFailed = false;
         this.section = 'dashboard';
+        this.adminSection = 'overview';
         this.menuOpen = false;
         this.overviewRequest++;
         this.overviewLoading = false;
@@ -273,6 +423,9 @@ export class App implements OnInit {
         this.applicationsLoading = false;
         this.applicationsFailed = false;
         this.resetFilters();
+        this.reviewRequest++;
+        this.reviewOpen = false;
+        this.reviewLoading = false;
         this.selectedApplication = null;
         this.clearUploadQueue();
         this.cancelEdit();
@@ -284,11 +437,251 @@ export class App implements OnInit {
   }
 
   loadWorkspace(): void {
-    if (this.user?.role === 'admin') this.loadHR();
+    if (this.user?.role === 'admin') {
+      this.loadHR();
+      this.loadAdminOverview();
+    }
     if (this.user?.role === 'hr') {
       this.loadJobs();
       this.loadApplications();
+      this.loadPersonalAnalytics();
     }
+  }
+
+  navigateAdmin(section: AdminSection): void {
+    this.adminSection = section;
+    this.menuOpen = false;
+    if (section === 'overview') this.loadAdminOverview();
+    if (section === 'jobs') this.loadAdminJobs();
+    if (section === 'audit') this.loadAudit();
+    if (section === 'reports') this.loadReports();
+    if (section === 'admin-settings') this.loadAdminSettings();
+    if (section === 'notifications') this.loadNotifications();
+  }
+
+  loadNotifications(): void {
+    const requestId = ++this.notificationsRequest;
+    this.error = '';
+    this.notificationsLoading = true;
+    this.notificationsFailed = false;
+    this.http.get<AdminNotification[]>('/api/admin/notifications').subscribe({
+      next: (notifications) => {
+        if (requestId !== this.notificationsRequest) return;
+        this.notifications = notifications;
+        this.notificationsLoading = false;
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => {
+        if (requestId !== this.notificationsRequest) return;
+        this.notificationsLoading = false;
+        this.notificationsFailed = true;
+        this.showError(error);
+      },
+    });
+  }
+
+  setNotificationRead(notification: AdminNotification): void {
+    this.begin();
+    this.http.patch<AdminNotification>(`/api/admin/notifications/${notification.id}`, {
+      is_read: !notification.is_read,
+    }).subscribe({
+      next: (updated) => {
+        this.notifications = this.notifications.map((item) => item.id === updated.id ? updated : item);
+        this.busy = false;
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => this.showError(error),
+    });
+  }
+
+  notificationLabel(notification: AdminNotification): string {
+    if (notification.kind === 'LOGIN_BACKOFF') return 'Repeated failed sign-ins';
+    const labels: Record<string, string> = {
+      HR_CREATED: 'HR account created', HR_ACTIVATED: 'HR account activated',
+      HR_DEACTIVATED: 'HR account deactivated',
+    };
+    return labels[notification.event_action] ?? 'HR account changed';
+  }
+
+  loadAdminSettings(): void {
+    const requestId = ++this.settingsRequest;
+    this.error = '';
+    this.stale = false;
+    this.settingsLoading = true;
+    this.settingsFailed = false;
+    this.http.get<AdminSettings>('/api/admin/settings').subscribe({
+      next: (settings) => {
+        if (requestId !== this.settingsRequest) return;
+        this.adminSettings = settings;
+        this.settingsDraft = settings.default_theme;
+        this.settingsLoading = false;
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => {
+        if (requestId !== this.settingsRequest) return;
+        this.settingsLoading = false;
+        this.settingsFailed = true;
+        this.showError(error);
+      },
+    });
+  }
+
+  saveAdminSettings(): void {
+    if (!this.adminSettings || this.busy) return;
+    this.begin();
+    this.http.patch<AdminSettings>('/api/admin/settings', {
+      default_theme: this.settingsDraft, expected_version: this.adminSettings.version,
+    }).subscribe({
+      next: (settings) => {
+        this.adminSettings = settings;
+        this.settingsDraft = settings.default_theme;
+        this.busy = false;
+        this.success = 'Default theme saved.';
+        this.applyDefaultTheme(settings.default_theme);
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => this.showError(error),
+    });
+  }
+
+  loadReports(): void {
+    const requestId = ++this.reportsRequest;
+    this.reportsLoading = true;
+    this.reportsFailed = false;
+    this.http.get<AdminReports>('/api/admin/reports').subscribe({
+      next: (reports) => {
+        if (requestId !== this.reportsRequest) return;
+        this.adminReports = reports;
+        this.reportsLoading = false;
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => {
+        if (requestId !== this.reportsRequest) return;
+        this.reportsLoading = false;
+        this.reportsFailed = true;
+        this.showError(error);
+      },
+    });
+  }
+
+  loadPersonalAnalytics(): void {
+    const requestId = ++this.personalRequest;
+    this.personalLoading = true;
+    this.personalFailed = false;
+    this.http.get<PersonalAnalytics>('/api/me/recruitment-analytics').subscribe({
+      next: (analytics) => {
+        if (requestId !== this.personalRequest) return;
+        this.personalAnalytics = analytics;
+        this.personalLoading = false;
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => {
+        if (requestId !== this.personalRequest) return;
+        this.personalLoading = false;
+        this.personalFailed = true;
+        this.showError(error);
+      },
+    });
+  }
+
+  reviewDashboardApplication(id: string): void {
+    this.openApplication(id);
+  }
+
+  dashboardSessionExpired(error: HttpErrorResponse): void {
+    this.showError(error);
+  }
+
+  loadAdminOverview(): void {
+    const requestId = ++this.adminOverviewRequest;
+    this.adminOverviewLoading = true;
+    this.adminOverviewFailed = false;
+    this.http.get<AdminOverview>('/api/admin/overview').subscribe({
+      next: (overview) => {
+        if (requestId !== this.adminOverviewRequest) return;
+        this.adminOverview = overview;
+        this.adminOverviewLoading = false;
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => {
+        if (requestId !== this.adminOverviewRequest) return;
+        this.adminOverviewLoading = false;
+        this.adminOverviewFailed = true;
+        this.showError(error);
+      },
+    });
+  }
+
+  loadAudit(): void {
+    let params = new HttpParams();
+    if (this.auditActor) params = params.set('actor_id', this.auditActor);
+    if (this.auditAction) params = params.set('action', this.auditAction);
+    if (this.auditFrom) params = params.set('date_from', this.auditFrom);
+    if (this.auditTo) params = params.set('date_to', this.auditTo);
+    const requestId = ++this.auditRequest;
+    this.error = '';
+    this.auditLoading = true;
+    this.auditFailed = false;
+    this.http.get<AuditEvent[]>('/api/admin/audit', { params }).subscribe({
+      next: (events) => {
+        if (requestId !== this.auditRequest) return;
+        this.auditEvents = events;
+        this.auditLoading = false;
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => {
+        if (requestId !== this.auditRequest) return;
+        this.auditLoading = false;
+        this.auditFailed = true;
+        this.showError(error);
+      },
+    });
+  }
+
+  clearAuditFilters(): void {
+    this.auditActor = '';
+    this.auditAction = '';
+    this.auditFrom = '';
+    this.auditTo = '';
+    this.loadAudit();
+  }
+
+  auditChanges(event: AuditEvent): string {
+    return JSON.stringify(event.changes);
+  }
+
+  loadAdminJobs(): void {
+    this.error = '';
+    this.stale = false;
+    this.adminJobsLoading = true;
+    this.adminJobsFailed = false;
+    this.http.get<AdminJob[]>('/api/admin/jobs').subscribe({
+      next: (jobs) => {
+        this.adminJobs = jobs;
+        this.adminJobsLoading = false;
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => {
+        this.adminJobsLoading = false;
+        this.adminJobsFailed = true;
+        this.showError(error);
+      },
+    });
+  }
+
+  setArchived(job: AdminJob): void {
+    this.begin();
+    this.http.patch<AdminJob>(`/api/admin/jobs/${job.id}/archive`, {
+      is_archived: !job.is_archived, expected_version: job.version,
+    }).subscribe({
+      next: (updated) => {
+        this.adminJobs = this.adminJobs.map((item) => item.id === updated.id ? updated : item);
+        this.busy = false;
+        this.success = updated.is_archived ? 'Job archived.' : 'Job restored.';
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => this.showError(error),
+    });
   }
 
   loadHR(): void {
@@ -390,13 +783,8 @@ export class App implements OnInit {
     return this.overviewFailed || !this.overviewLoaded;
   }
 
-  get jobsWithoutApplications(): number {
-    const jobIds = new Set(this.allApplications.map((application) => application.job_id));
-    return this.jobs.filter((job) => !jobIds.has(job.id)).length;
-  }
-
   applicationCount(jobId: string): number {
-    return this.allApplications.filter((application) => application.job_id === jobId).length;
+    return this.personalAnalytics?.applications_by_job.find((item) => item.job_id === jobId)?.count ?? 0;
   }
 
   clearJobFilters(): void {
@@ -478,6 +866,7 @@ export class App implements OnInit {
         this.success = this.editingId ? 'Job updated.' : 'Job created.';
         this.cancelEdit();
         this.loadJobs();
+        this.loadPersonalAnalytics();
       },
       error: (error: HttpErrorResponse) => this.showError(error),
     });
@@ -495,6 +884,7 @@ export class App implements OnInit {
         this.savedJobs = this.savedJobs.filter((saved) => saved.id !== job.id);
         if (this.editingId === job.id) this.cancelEdit();
         this.loadJobs();
+        this.loadPersonalAnalytics();
       },
       error: (error: HttpErrorResponse) => this.showError(error),
     });
@@ -576,7 +966,10 @@ export class App implements OnInit {
       this.queueRunning = false;
       this.queueStopRequested = false;
       this.changeDetector.markForCheck();
-      if (this.user && this.uploadQueue.some((item) => item.application)) this.loadApplications();
+      if (this.user && this.uploadQueue.some((item) => item.application)) {
+        this.loadApplications();
+        if (this.section === 'dashboard' || this.section === 'jobs') this.loadPersonalAnalytics();
+      }
       return;
     }
     row.status = 'Uploading';
@@ -631,6 +1024,7 @@ export class App implements OnInit {
         const message = typeof detail === 'object' && detail !== null && 'message' in detail
           && typeof detail.message === 'string' ? detail.message : 'The request could not be completed.';
         if (error.status === 409 && (code === 'DUPLICATE_APPLICATION' || code === 'ACTIVE_APPLICATION'
+            || code === 'JOB_ARCHIVED'
             || code === 'EMAIL_ALREADY_IN_USE')) {
           row.status = 'Blocked';
           row.reason = message;
@@ -675,10 +1069,7 @@ export class App implements OnInit {
 
   reviewUpload(row: UploadRow): void {
     if (!row.application || this.queueRunning) return;
-    this.http.get<Application>(`/api/applications/${row.application.id}`).subscribe({
-      next: (application) => { this.changeDetector.markForCheck(); this.showApplication(application); },
-      error: (error: HttpErrorResponse) => this.showError(error),
-    });
+    this.openApplication(row.application.id);
   }
 
   loadApplications(onSuccess?: () => void): void {
@@ -703,6 +1094,7 @@ export class App implements OnInit {
           this.overviewLoaded = true;
         }
         this.applicationsLoading = false;
+        this.restoreListScroll();
         onSuccess?.();
       },
       error: (error: HttpErrorResponse) => {
@@ -711,6 +1103,7 @@ export class App implements OnInit {
         this.applicationsFailed = true;
         if (!this.filtersActive) this.overviewFailed = true;
         this.showError(error);
+        this.restoreListScroll();
       },
     });
   }
@@ -725,8 +1118,20 @@ export class App implements OnInit {
       if (!window.confirm('Leave upload? The queue will stop after the current file finishes.')) return;
       this.queueStopRequested = true;
     }
+    if (this.reviewOpen) {
+      if (section === 'applications') {
+        this.backToApplications();
+        return;
+      }
+      if (this.busy || !this.confirmLeaveReview()) return;
+      this.reviewRequest++;
+      this.reviewOpen = false;
+      this.reviewLoading = false;
+      this.selectedApplication = null;
+    }
     this.section = section;
     this.menuOpen = false;
+    if (section === 'dashboard' || section === 'jobs') this.loadPersonalAnalytics();
     if (section === 'jobs' || section === 'saved') this.loadSavedJobs();
     if (section === 'jobs') this.loadJobs();
     if (section === 'jobs' || ((section === 'dashboard' || section === 'status') && this.filtersActive)) {
@@ -803,6 +1208,18 @@ export class App implements OnInit {
     return theme === 'light' || theme === 'dark' ? theme : 'system';
   }
 
+  private applyDefaultTheme(theme: Theme | undefined): void {
+    if (!theme) return;
+    try {
+      const saved = localStorage.getItem('resume-screening-theme');
+      if (saved === 'light' || saved === 'dark' || saved === 'system') return;
+      this.theme = theme;
+      document.documentElement.dataset['theme'] = theme;
+    } catch {
+      this.error = 'Could not load the theme preference in this browser.';
+    }
+  }
+
   setTheme(theme: Theme): void {
     try {
       localStorage.setItem('resume-screening-theme', theme);
@@ -817,9 +1234,11 @@ export class App implements OnInit {
   }
 
   toggleTheme(): void {
-    const dark = this.theme === 'dark'
-      || (this.theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-    this.setTheme(dark ? 'light' : 'dark');
+    this.setTheme(this.isDarkTheme ? 'light' : 'dark');
+  }
+
+  get isDarkTheme(): boolean {
+    return this.theme === 'dark' || (this.theme === 'system' && this.systemDark);
   }
 
   applyFilters(): void {
@@ -847,8 +1266,73 @@ export class App implements OnInit {
     this.loadApplications();
   }
 
+  openApplication(id: string): void {
+    if (this.reviewOpen && (this.busy || !this.confirmLeaveReview())) return;
+    if (this.section === 'applications' && !this.reviewOpen) this.applicationsScroll = window.scrollY;
+    const requestId = ++this.reviewRequest;
+    this.restoreApplicationsScroll = false;
+    this.section = 'applications';
+    this.menuOpen = false;
+    this.reviewOpen = true;
+    this.reviewLoading = true;
+    this.selectedApplication = null;
+    this.error = '';
+    this.success = '';
+    setTimeout(() => {
+      if (this.reviewOpen && requestId === this.reviewRequest) window.scrollTo(0, 0);
+    });
+    this.http.get<Application>(`/api/applications/${id}`).subscribe({
+      next: (application) => {
+        if (requestId !== this.reviewRequest) return;
+        this.reviewLoading = false;
+        this.showApplication(application);
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => {
+        if (requestId !== this.reviewRequest) return;
+        this.reviewLoading = false;
+        this.showError(error);
+      },
+    });
+  }
+
+  backToApplications(): void {
+    if (this.busy || !this.confirmLeaveReview()) return;
+    this.reviewRequest++;
+    this.reviewOpen = false;
+    this.reviewLoading = false;
+    this.selectedApplication = null;
+    this.error = '';
+    this.success = '';
+    this.restoreApplicationsScroll = true;
+    this.restoreListScroll();
+  }
+
+  private restoreListScroll(): void {
+    if (!this.restoreApplicationsScroll || this.applicationsLoading) return;
+    this.restoreApplicationsScroll = false;
+    setTimeout(() => {
+      if (this.section === 'applications' && !this.reviewOpen) window.scrollTo(0, this.applicationsScroll);
+    });
+  }
+
+  private confirmLeaveReview(): boolean {
+    const application = this.selectedApplication;
+    if (!application) return true;
+    const values = application.effective;
+    const dirty = this.statusDraft !== application.status
+      || this.profileDraft.name !== (values.name ?? '')
+      || this.profileDraft.email !== (values.email ?? '')
+      || this.profileDraft.phone !== (values.phone ?? '')
+      || this.profileDraft.experience !== (values.total_experience_years ?? null)
+      || JSON.stringify(this.profileDraft.skills.map((skill) => skill.displayName)) !== JSON.stringify(values.skills ?? [])
+      || !!this.profileSkillsPicker?.hasUnconfirmedInput;
+    return !dirty || window.confirm('Discard unsaved changes and leave this review?');
+  }
+
   showApplication(application: Application): void {
     this.section = 'applications';
+    this.reviewOpen = true;
     this.profileSkillsPicker?.resetSearch();
     this.selectedApplication = application;
     this.statusDraft = application.status;
@@ -865,8 +1349,11 @@ export class App implements OnInit {
 
   reloadProfile(): void {
     if (!this.selectedApplication) return;
-    this.http.get<Application>(`/api/applications/${this.selectedApplication.id}`).subscribe({
+    const id = this.selectedApplication.id;
+    const requestId = this.reviewRequest;
+    this.http.get<Application>(`/api/applications/${id}`).subscribe({
       next: (application) => {
+        if (requestId !== this.reviewRequest || this.selectedApplication?.id !== id) return;
         this.changeDetector.markForCheck();
         this.selectedApplication = application;
         this.staleProfile = false;
@@ -874,7 +1361,9 @@ export class App implements OnInit {
         this.error = '';
         this.success = 'Latest profile loaded. Your unsaved form is preserved; review it before saving.';
       },
-      error: (error: HttpErrorResponse) => this.showError(error),
+      error: (error: HttpErrorResponse) => {
+        if (requestId === this.reviewRequest && this.selectedApplication?.id === id) this.showError(error);
+      },
     });
   }
 

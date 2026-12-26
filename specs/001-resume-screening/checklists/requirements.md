@@ -6,7 +6,7 @@
 
 ## Content Quality
 
-- [x] No implementation details (languages, frameworks, APIs)
+- [ ] CQ1 Specification contains implementation details (languages, APIs and paths).
 - [x] Focused on user value and business needs
 - [x] Written for non-technical stakeholders
 - [x] All mandatory sections completed
@@ -16,7 +16,7 @@
 - [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
-- [x] Success criteria are technology-agnostic (no implementation details)
+- [ ] RC1 Technology-agnostic success criteria: not verified; criteria reference AI and B4.
 - [x] All acceptance scenarios are defined
 - [x] Edge cases are identified
 - [x] Scope is clearly bounded
@@ -26,9 +26,10 @@
 
 - [x] All functional requirements have clear acceptance criteria
 - [x] User scenarios cover primary flows
-- [x] Feature meets measurable outcomes defined in Success Criteria
-- [x] No implementation details leak into specification
+- [ ] QR1 Measurable outcomes: full synthetic browser journey and live AI are not verified.
+- [ ] QR2 Implementation details appear in the specification; it is not technology-agnostic.
 
 ## Notes
 
-- Quality criteria were reviewed for the Phase 1 draft; implementation is not implied.
+- This is a specification-quality checklist, not evidence that features are implemented.
+  Unchecked items are unresolved quality or verification gaps, not automatically new features.

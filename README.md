@@ -12,15 +12,31 @@ Angular sends same-origin `/api` requests through its development proxy to FastA
 authorizes requests, stores application data in SQLite and PDFs in local storage, extracts PDF
 text with pypdf, and calls Gemini for extraction and matching. Code verifies skill evidence
 against the resume and builds summaries from the results; HR reviews them. Resume text is
-sent to Gemini for extraction and matching.
+sent to Gemini for extraction and matching. If skill search finds no catalog result, only the
+typed term is sent for an AI suggestion; nothing is saved until HR confirms it.
 
 HR navigation includes Dashboard, Job Openings, Saved Jobs, Upload Resume, Applications,
-Status, My Profile and Settings. Themes are saved in the browser; bookmarks belong to the
+Status and My Profile. Light/dark and System controls are in the HR and Admin sidebars and
+are saved in the browser; bookmarks belong to the
 signed-in HR user. Upload queues up to 10 PDFs for one job, processing them sequentially.
+The HR dashboard shows personal job and status totals and recent uploads using an authorized
+endpoint. It refreshes every 30 seconds while visible and provides a status chart and text list.
+Application Review replaces the list in place, loads the candidate and restores list filters
+and scroll on Back, with a warning for unsaved edits. There is no separate review URL.
 
-Job Openings shows job and application totals, jobs without applications, title and
+Job Openings shows personal job and upload totals, jobs without personal uploads, title and
 required-skill filters, and per-job details with existing edit, delete and bookmark controls.
-Counts use the unfiltered application list; an unavailable response is not shown as zero.
+HR analytics exclude records with unknown historical attribution; an unavailable response is
+not shown as zero. Existing job and application lists remain shared among HR users.
+
+The Admin workspace provides account management, job archiving, audit logs, aggregate
+overview and reports, system theme settings, and in-app account/security notifications.
+Admin cannot access candidate details or perform HR review actions. HR cannot access Admin APIs.
+Archived jobs retain applications but reject new uploads.
+
+The skill picker supports catalog aliases, plural and punctuation variants, and limited typos
+for longer terms. Candidate skill filters show resume-line evidence; ambiguous abbreviations
+are marked **Unverified - HR to check** rather than treated as proof.
 
 | Technology | Reason |
 |---|---|
@@ -29,6 +45,7 @@ Counts use the unfiltered application list; an unavailable response is not shown
 | SQLite and local PDF files | Persistent local use without a separate database service. |
 | Gemini API | Selected provider for structured extraction and matching. |
 | pypdf | Simple text extraction from text-based PDFs. |
+| Chart.js | Status chart with a separate accessible text equivalent. |
 | pytest / Angular CLI | Existing backend and frontend test runners. |
 
 ## Feature status
@@ -38,14 +55,14 @@ Counts use the unfiltered application list; an unavailable response is not shown
 | FR1 Login and dashboard | Complete | Roles, sessions and login backoff. |
 | FR2 Job openings | Complete | Versioned jobs, required skills and experience. |
 | FR3 PDF upload | Complete | PDF validation and private storage; no OCR. |
-| FR4 Extraction | Complete | Schema validation, source checks and HR corrections. |
-| FR5 Skill comparison | Complete | Evidence is checked; changed in-flight results are saved as Outdated. |
+| FR4 Extraction | Partial | Schema validation, source checks and HR corrections are tested with mocks; live extraction and full journey not verified in this run. |
+| FR5 Skill comparison | Partial | Evidence and Outdated handling are tested with mocks; live matching and the full journey not verified in this run. |
 | FR6 Profiles and status | Complete | Versioned manual status and history. |
-| FR7 Search and filters | Partial | Backend filters tested; browser verification pending. |
+| FR7 Search and filters | Partial | Backend and Angular component filters tested; manual browser verification pending. |
 | FR8 Summary | Complete | Deterministic summary uses skill results, experience and verified evidence. |
-| AC1 Job and upload | Complete | Job and upload APIs tested. |
-| AC2 Review and correction | Complete | Original values and HR corrections retained. |
-| AC3 Evidence and missing skills | Complete | Evidence checked against resume text. |
+| AC1 Job and upload | Partial | Job/upload APIs and UI components tested; full browser journey not verified. |
+| AC2 Review and correction | Partial | Corrections tested; full browser journey and live extraction not verified. |
+| AC3 Evidence and missing skills | Partial | Evidence checks tested with mocked matching; live end-to-end review not verified. |
 | AC4 Authorized access | Complete | Server-side role checks include PDF access. |
 | AC5 Human decisions | Complete | Status changes and decisions are manual. |
 
@@ -63,11 +80,13 @@ deferred entities and fields.
 | `users`, `sessions`, `login_backoff` | User login, role and password hash; sessions belong to users; failed-login backoff is per login name. |
 | `jobs`, `job_skills` | Job title, experience range and revision; skills belong to a job and reference the catalog, with requirement type and weight. |
 | `saved_jobs` | Per-HR bookmarks referencing users and jobs; deleted jobs remove their bookmarks. |
-| `skill_catalog`, `skill_aliases` | Canonical skill names and aliases; aliases reference catalog skills. |
+| `skill_catalog`, `skill_aliases` | Canonical skills and categories; aliases may refer to multiple skills. |
 | `candidates`, `applications` | Candidate identity email; each application links one candidate to one job and has a status and version. |
 | `application_status_history` | Application, old and new status, HR actor and change time. |
 | `resumes`, `extraction_results`, `field_corrections` | One resume per application, extraction attempts and verification, and application-specific HR corrections. |
 | `match_results`, `summaries`, `analysis_locks` | Skill results and summaries with evidence and snapshots; one time-limited analysis lock per application. |
+| `audit_events`, `notifications` | Append-only safe audit records and per-Admin read/unread alerts. |
+| `platform_settings` | Versioned platform default theme; browser preferences take precedence. |
 
 ## Prerequisites and setup
 
@@ -97,7 +116,9 @@ Set the values locally; never commit or share credentials.
 
 Relative storage paths are resolved from the project root. SQLite tables and the skill
 catalog are initialized on startup. Back up the existing database before starting this
-version: startup creates the `saved_jobs` table if needed.
+version: startup adds Admin tables, attribution and archive columns, and the expanded skill
+catalog if needed. Conflicting legacy skill identities stop migration with a report; resolve
+them before retrying.
 
 Install frontend dependencies from the project root:
 
@@ -138,9 +159,13 @@ Use only [synthetic PDFs](test-data/synthetic) and ensure Gemini is configured.
 6. Generate the summary and review its evidence. Manually change the status and check its history.
 7. Filter applications by job, skill and status; check the results, then clear the filters.
 
-Live matching was manually checked with synthetic data. Automated tests mock Gemini.
-The new deterministic summary, complete end-to-end journey and browser filter check
-remain to be manually verified.
+Automated extraction, matching and suggestion tests mock Gemini. A successful live Gemini call,
+the complete end-to-end journey and browser filter check were not independently verified in
+this documentation run.
+
+Verification on 27 December 2026: backend **101 passed**, frontend **58 passed**, build
+**passed** with initial-bundle and component-CSS budget warnings. No manual browser journey
+or clean-install check was run.
 
 Automated checks, starting at the project root:
 
@@ -172,18 +197,33 @@ cd ..\frontend
 - Filters are implemented and covered by component/API tests; browser verification is pending.
 - Sidebar sections use in-page navigation, not separate URLs; mobile layout and theme contrast
   have not been manually verified.
+- The larger review-flow request is deferred: no dedicated review URL, Previous/Next or browser
+  Back restoration. The in-place Back button is component-tested, not manually verified.
+- The refreshed dashboard has automated coverage; manual visual and accessibility review is pending.
+  Refreshes of other screens await approval.
+- Admin screens and migration of the current local database were not manually verified in this
+  run. Automated tests cover legacy migration and retained job/skill records.
+- Audit and per-HR activity history start when auditing is enabled; missing historical attribution
+  is not reconstructed. Deleted jobs cannot be included in historical job totals.
 - The upload queue exists only in the current page. After an uncertain upload, check Applications
   for that job; retry extraction there if it exists, otherwise explicitly confirm another upload.
 
 ### Known risks
 
+- Open development-tool dependency alerts: critical Vite #41; high domutils #46,
+  tar #36, #35, #31, #30, #29, #27, #26, #25, #23–#15, and undici #11, #10, #9, #6.
+  These affect development/build tooling; upgrades are deferred.
 - Scanned/image-only PDFs have no readable text; HR must enter details manually.
 - Duplicate file selection is identified by name, size and last-modified time, not file contents.
 - Candidates without email can be duplicated; an email clash is not merged or saved.
 - Total experience is not stated unless the resume explicitly states it or HR enters it.
 - AI output can be inaccurate; HR must review the evidence and summary.
+- AI skill suggestions and the catalog can be incomplete or wrong; review every suggestion and
+  ambiguous abbreviation. Automated tests mock Gemini; live calls were not verified in this run.
 - SQLite and local PDF storage are for local use. Deployment would need PostgreSQL and
   persistent or object storage for resumes.
+- Startup schema creation and column migration are separate steps, not one atomic transaction.
+  Keep a verified database backup before upgrading.
 
 ## AI tools used
 
@@ -192,7 +232,7 @@ cd ..\frontend
 
 ## Screenshots
 
-Capture synthetic-data screenshots of sign-in, job creation, upload/review, evidence and
+Capture synthetic-data screenshots of sign-in, dashboard, job creation, upload/review, evidence and
 summary, status history, and filters. Do not capture credentials or real personal data.
 The intended [docs/screenshots](docs/screenshots) directory does not yet exist; create it
 when saving the screenshots.

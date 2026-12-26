@@ -1,9 +1,67 @@
 # Implementation Plan: Human-Controlled Resume Screening
 
-**Branch**: `001-resume-screening` | **Date**: 2026-12-25  
+**Branch**: `ui-refresh` | **Plan date**: 2026-12-25
 **Spec**: [spec.md](./spec.md) | **Research**: [research.md](./research.md)
 
-**Status**: Amended from the approved UX proposal; implementation is pending.
+**Status**: Admin workspace implemented and automatically tested; manual UI verification remains.
+
+## Approved sidebar theme change — implemented
+
+Move personal light/dark and system controls to the HR and Admin sidebar, remove the HR
+Settings section and Job Openings toggle, and retain the Admin platform-default setting.
+Use an accessible moon-style switch, preserve browser preference behavior and make the sidebar
+single-column and usable at desktop and mobile widths. Test theme persistence and both roles.
+
+## Approved Dashboard refresh — implemented
+
+On `ui-refresh`, add an HR-authorized `GET /api/dashboard` using existing personal attribution
+and profile data, without changing existing endpoints or the database. Build an Angular
+component and RxJS HTTP service with Signals state, a Chart.js status chart and accessible
+text, visibility-aware 30-second polling, skeletons and retry states. Preserve existing
+review navigation, status behavior, theme and decision-support notice. Test authorization,
+personal scoping, state transitions and polling. Broader screen-by-screen refresh remains
+deferred; the separately approved sidebar and in-place review changes are implemented.
+
+## Approved skill-search and evidence change — implemented
+
+Back up SQLite before changes. Add categories and shared aliases while preserving existing IDs
+and job links; stop and report conflicting legacy identities rather than merging them. Extend
+catalog search, a strictly validated backend-only Gemini fallback, and explicit confirmation in
+the existing picker. Reuse catalog aliases for whole-word matching and resume-evidence filtering,
+including unverified ambiguous abbreviations. Add focused migration, API, matching and picker
+tests; update documentation without new dependencies.
+
+## Admin workspace expansion — approved
+
+Implement the approved scope in [spec.md](./spec.md) in the stated order.
+Keep FastAPI, Angular, SQLite, existing database-layer patterns and local PDF storage; no new
+libraries. Preserve existing records with idempotent initialization and an integrity-checked
+SQLite backup before migration. Column alterations are transactional; schema creation runs
+separately. The existing backup is not a migration.
+
+- Add nullable job-creator and application-uploader references for future attribution and an
+  archive flag/versioned Admin action. Preserve historical unknown attribution; never invent it.
+  Check archive state again inside the upload commit transaction to handle concurrent archiving.
+- Add append-only audit events with allowlisted, structured non-personal changes, opaque target
+  IDs, nullable unknown actor and UTC time. Record relevant successful mutations atomically
+  with their audit entries. Failed-login audit writes must persist with the backoff update;
+  never store submitted login text for an unknown account. Audit coverage starts when built.
+- Add platform theme configuration and per-Admin in-app notifications/read state. Return only
+  safe settings and strictly scoped aggregates. Apply the default theme only when a browser has
+  no personal preference, without exposing Admin settings to HR.
+- Scope HR dashboard and per-job aggregate counts to the signed-in creator/uploader and label
+  them as personal. Leave the existing shared job and application lists available; unknown
+  historical attribution is excluded from personal counts, not assigned to a user.
+- Implement Admin-only response schemas and queries that whitelist permitted job fields,
+  aggregate counts and safe events. Never serialize applicant/profile/resume data or job skill
+  names to Admin. Candidate routes remain HR-only; Admin routes and settings remain Admin-only.
+- Build and commit in order: Users & Roles; Jobs Management; Audit Logs; Overview; Reports;
+  System Settings; Notifications. For each, implement backend first, then Angular, with focused
+  tests before its commit. Earlier steps have no audit coverage until Audit Logs is built;
+  do not imply otherwise. Finish with full tests, build and an honest limitations report.
+- Test unauthorized routes, redaction including free-text injection, archive/upload races,
+  idempotent migration, existing data retention, correct aggregates and per-Admin read state.
+  Show no placeholder sidebar sections or fabricated data.
 
 ## 1. Summary
 
@@ -89,7 +147,7 @@ backend/
 frontend/
   proxy.conf.json
   src/app/
-    app.ts               # Milestone 1 session, Admin, and job screens
+    app.ts               # Session, Admin and HR screens
     app.html
     app.config.ts
     app.routes.ts
@@ -117,7 +175,7 @@ state returns 409 even when the numeric versions coincide. A job edit is guarded
 Job.version and increments any changed existing JobSkill.version; a new skill starts at 1.
 Job deletion and independent skill-weight edits also require their respective expected versions.
 
-### Existing skill picker and deferred expansion
+### Skill picker and catalog
 
 The completed skill picker uses a persistent, normalized skill catalog and explicit aliases. A job-skill
 references its catalog entry and stores its informational requirement type and existing
@@ -133,8 +191,10 @@ user and job; deleting a job removes its bookmarks. Do not change application st
 `Hired` and `Not Proceeding` remain the closed values. Status changes remain explicit HR
 actions. T022–T029 (B3/B4) remain deferred.
 
-The shared Angular picker debounces authenticated catalog prefix searches, including aliases;
-preserves the first-entered casing of explicitly added names; and provides keyboard/ARIA
+The shared Angular picker debounces authenticated catalog searches, including aliases and
+limited long-term typo matching, and requests an unsaved AI suggestion only when there are
+no catalog matches. HR must explicitly select the suggestion or manual Add. The picker
+preserves the first-entered casing of explicitly added names and provides keyboard/ARIA
 interaction, duplicate prevention, type and weight controls. Use the same picker in the
 existing profile skill correction and the candidate skill filter. B3 override is deferred.
 Profile corrections retain pre-existing free-text skills without automatically registering
@@ -153,8 +213,8 @@ remain in use; PostgreSQL and persistent/object storage are deployment work, not
   Angular sends the header for mutating requests; FastAPI validates it against the session.
 - Check the account’s current `is_active` state on every protected request, so deactivation
   denies access on the next request.
-- Admin can list, create, activate, and deactivate HR accounts only. Admin routes must not
-  join or return candidate, application, or resume data.
+- Admin manages HR accounts, safe job archiving and aggregate reports, and must never receive
+  candidate, application-level profile or resume data.
 - Active HR users share jobs and candidate/application data. Backend role checks protect
   every job, candidate, application, and resume operation; UI hiding is not authorization.
 - Do not implement candidate deletion.
@@ -169,8 +229,8 @@ Use a responsive side-rail and card-based layout derived from the supplied produ
 reference, with the supplied website screenshots informing the navy-and-gold accents and
 typography. Use `#FFF9E5` for the base background, existing system fonts, and reusable
 Angular styles; no external assets, fonts, or libraries are required. Preserve existing
-content, controls, application behavior, and server-side access. Sidebar sections use
-in-page navigation rather than separate URLs; the mobile menu opens as a drawer.
+content, controls, application behavior, and server-side access. Sidebar sections and application
+review use in-page navigation; `app.routes.ts` defines no routes. The mobile menu opens as a drawer.
 Job Openings uses the existing jobs and unfiltered applications APIs for real counts, a
 title/required-skill filter and a responsive table. Details reuse the existing versioned
 editing, deletion and bookmark actions. No database or API changes are needed.
@@ -178,21 +238,24 @@ editing, deletion and bookmark actions. No database or API changes are needed.
 ### Admin screens
 
 1. Sign in.
-2. HR account list with Add, Activate, and Deactivate actions. Do not show candidate counts,
-   candidate details, jobs, or resume links.
+2. The implemented Admin workspace provides the sections above, safe aggregate application
+   counts and job information, but no candidate details or resume links.
 
 ### HR screens
 
 1. Sign in.
 2. Dashboard and job form: shared jobs, sequential multi-PDF upload, and job/skill/status filters.
-   The explicit optional experience filter starts off. Candidate skill filtering checks
-   effective profile skills and listed aliases, matches any selected skill, and shows which
-   selected skills matched; job, status and experience criteria combine with it using AND.
+   The explicit optional experience filter starts off. Candidate skill filtering checks resume
+   lines for whole-term catalog aliases, matches any selected skill, and shows evidence and
+   verification state; job, status and experience criteria combine with it using AND.
    The job form uses the shared skill picker and preserves the deletion rule.
    The upload queue makes one existing API request at a time, keeps per-file results, and
    uses the existing extraction-retry endpoint for saved applications. An uncertain upload
    outcome requires HR to check the job's applications before confirming a retry.
-3. Applications and review: status/history, application-specific candidate details, extraction
+3. Applications and review: replace the list with a loading state and then the review;
+   ignore stale responses, guard unsaved edits on return and restore list filters and scroll.
+   A dedicated review URL, Previous/Next, ordered sections and quick links are deferred.
+   Review includes application-specific candidate details, extraction
    provenance and corrections, each extracted value’s verification state/source line,
    experience label/evidence, canonical skill results/evidence, summary, and secure resume
    access. Show `Outdated` and a re-run action for stale analysis.
@@ -250,7 +313,7 @@ resume and preserve earlier application data.
 6. **Compare experience**: compare stated or HR-corrected total years to inclusive job bounds.
    Return `Within range`, `Below range`, `Above range`, or `Not stated / not comparable`.
    Include verified resume evidence when stated. Never filter a candidate or alter status.
-7. **Prepare optional B4 retrieval**: mandatory matching uses the application’s resume text.
+7. **Deferred B4 retrieval**: mandatory matching uses the application’s resume text.
    For B4, create paragraph/line-aware chunks of roughly 300–500 tokens with modest overlap,
    generate configured Gemini embeddings, store chunks/vectors in SQLite, and retrieve relevant
    passages per required skill. Retrieval is scoped to that application’s resume. If it is not
@@ -261,7 +324,7 @@ resume and preserve earlier application data.
    present and contain the required skill or listed variant as a whole word. No separate B4
    match is created. For no readable resume text, show `Cannot verify - no readable text`
    instead of a missing-skill claim and show no percentage.
-9. **Apply B3 corrections and calculate B4 score**: keep HR overrides separate from AI output.
+9. **Deferred B3 corrections and B4 score**: neither is implemented. The design keeps HR overrides separate from AI output.
    B4 counts only verified effective matches and uses positive configured weights. Recalculate
    when weights or match corrections change. Never change status.
 10. **Generate summary**: only for a complete profile; deterministically render every canonical
@@ -286,8 +349,8 @@ resume and preserve earlier application data.
 
 - For name, email, and phone, normalize case and whitespace; phone comparison also ignores
   display separators.
-- For skills, require the term or an explicit alias as a whole word. The small explicit alias
-  list includes `JS` / `JavaScript`; do not infer an unlisted alias.
+- For skills, require the term or a catalog alias as a whole word; normalize case, spacing,
+  hyphens and simple plurals. Ambiguous abbreviation-only evidence is unverified.
 - Check complete skill names including `C`, `C++`, `C#`, `.NET`, and `Node.js`; `C` must not
   match within `C++` or `C#`. Use boundaries appropriate to punctuation-bearing skill names.
 - For quote presence, case-fold and replace whitespace runs (including line breaks) with one
@@ -315,7 +378,8 @@ candidate versions. The complete endpoint and LLM contracts are in [contracts/ap
 | Condition | Required behavior |
 |---|---|
 | Unsupported type or PDF over 20 MB | Reject before processing; create no application; show a clear reason. |
-| Empty, corrupt, encrypted, or image-only PDF | Do not call extraction on unusable text. For a non-duplicate accepted upload, retain the PDF and permit manual entry. Explain that scanned text extraction is unavailable. |
+| Empty, corrupt, or encrypted PDF | Reject the file with an error; no application is created. |
+| Image-only PDF | Retain an accepted PDF, explain that scanned text extraction is unavailable, and permit manual entry. |
 | Gemini unavailable, quota/rate limit, timeout, or invalid JSON | Preserve accepted resume; mark extraction failed; fabricate no values/matches; allow retry/manual entry. |
 | Extracted field absent from source | Preserve original extraction, mark `unverified`, and do not fabricate a source line. |
 | Matching or summary failure | Preserve prior valid results; do not produce a success-shaped summary; show failure and allow retry. |
@@ -324,7 +388,7 @@ candidate versions. The complete endpoint and LLM contracts are in [contracts/ap
 | Email collision on HR correction | Save nothing; return the existing candidate reference; do not merge. |
 | Same candidate/job duplicate | Discard new PDF; create no second application; explain the one-application-per-job rule. |
 | Unverified match quote | Mark `unverified`; do not count as a verified match or score match. |
-| Job skills/range edited | Mark existing matches, scores, and summaries `Outdated`; preserve corrections only for unchanged normalized skills. |
+| Job skills/range edited | Mark existing matches and summaries `Outdated`; B3 corrections and B4 scores are deferred. |
 | Unauthorized/deactivated access | Deny at the backend and return no file path/content. |
 | Job deletion with applications | Block with conflict and explain why. |
 | Stale edit or deletion version | Return 409 `STALE_VERSION`, save nothing, and show “Someone else updated this record. Reload and try again.” Retain unsaved input and offer Reload. |
@@ -334,7 +398,8 @@ candidate versions. The complete endpoint and LLM contracts are in [contracts/ap
 | Skill catalog migration has an ambiguous existing identity | Abort without merging or losing existing data; explain the conflict for manual resolution. |
 | Skill catalog search or addition fails | Keep the current selection and show an actionable error; never treat unconfirmed text as a selected skill. |
 
-All screens provide loading, success, empty, and error feedback. Status changes are never part
+Some screens have loading, success, empty, and error feedback; complete coverage is not verified.
+Status changes are never part
 of extraction, matching, summary, or score error recovery.
 
 Known limitations remain those in [spec.md](./spec.md): no scanned-PDF text recognition,

@@ -5,6 +5,8 @@ from pypdf.errors import PdfReadError
 
 from ..api.errors import api_error
 
+MAX_PDF_BYTES = 20 * 1024 * 1024
+
 
 def read_pdf(data: bytes) -> str:
     if not data:

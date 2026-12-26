@@ -66,8 +66,11 @@ describe('SkillPicker', () => {
     input.dispatchEvent(new Event('input'));
     vi.advanceTimersByTime(250);
     http.expectOne((request) => request.url === '/api/skills' && request.params.get('q') === 'Python, SQL').flush([]);
+    http.expectOne('/api/skills/suggest').flush({}, { status: 503, statusText: 'Unavailable' });
     fixture.detectChanges();
     expect(picker.selected).toHaveLength(0);
+    expect(element.textContent).toContain('AI suggestion unavailable');
+    expect(element.textContent).toContain('Add "Python, SQL" as new skill');
     element.querySelector<HTMLButtonElement>('[role="option"]')!.click();
     const request = http.expectOne('/api/skills');
     expect(request.request.body).toEqual({ name: 'Python, SQL' });
@@ -149,6 +152,7 @@ describe('SkillPicker', () => {
     input.dispatchEvent(new Event('input'));
     vi.advanceTimersByTime(250);
     http.expectOne((request) => request.url === '/api/skills').flush([]);
+    http.expectOne('/api/skills/suggest').flush({}, { status: 503, statusText: 'Unavailable' });
     fixture.detectChanges();
     (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('[role="option"]')!.click();
     const create = http.expectOne('/api/skills');
@@ -174,5 +178,68 @@ describe('SkillPicker', () => {
     expect(element.textContent).toContain('No matching skills found.');
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     http.expectNone((request) => request.method === 'POST');
+  });
+
+  it('displays a catalog abbreviation and confirms an unsaved AI suggestion', () => {
+    const fixture = TestBed.createComponent(SkillPicker);
+    const picker = fixture.componentInstance;
+    picker.selectedChange.subscribe((selected) => { picker.selected = selected; });
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    const input = element.querySelector<HTMLInputElement>('[role="combobox"]')!;
+    input.value = 'RAG';
+    input.dispatchEvent(new Event('input'));
+    vi.advanceTimersByTime(250);
+    http.expectOne((request) => request.url === '/api/skills').flush([
+      { id: 'rag', display_name: 'Retrieval-Augmented Generation', aliases: ['RAG'] },
+    ]);
+    fixture.detectChanges();
+    expect(element.textContent).toContain('Retrieval-Augmented Generation (RAG)');
+    http.expectNone('/api/skills/suggest');
+    input.value = 'unusual';
+    input.dispatchEvent(new Event('input'));
+    vi.advanceTimersByTime(250);
+    http.expectOne((request) => request.url === '/api/skills').flush([]);
+    const suggestion = http.expectOne('/api/skills/suggest');
+    expect(suggestion.request.body).toEqual({ term: 'unusual' });
+    suggestion.flush({ name: 'Unusual Skill', aliases: ['USK'], category: 'Business' });
+    fixture.detectChanges();
+    expect(element.textContent).toContain('AI suggestion');
+    expect(picker.selected).toHaveLength(0);
+    element.querySelector<HTMLButtonElement>('[role="option"]')!.click();
+    const create = http.expectOne('/api/skills');
+    expect(create.request.body).toEqual({ name: 'Unusual Skill', aliases: ['USK', 'unusual'], category: 'Business' });
+    create.flush({ id: 'u', display_name: 'Unusual Skill', aliases: ['USK', 'unusual'] });
+    expect(picker.selected[0].displayName).toBe('Unusual Skill');
+  });
+
+  it('prevents normalized duplicates and lets HR resolve an ambiguous original abbreviation', () => {
+    const fixture = TestBed.createComponent(SkillPicker);
+    const picker = fixture.componentInstance;
+    picker.selectedChange.subscribe((selected) => { picker.selected = selected; });
+    picker.selected = [{ catalogSkillId: null, displayName: 'Retrieval Augmented Generation',
+      requirementType: 'must_have', weight: 1 }];
+    fixture.detectChanges();
+    const input = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>('[role="combobox"]')!;
+    input.value = 'RAG';
+    input.dispatchEvent(new Event('input'));
+    vi.advanceTimersByTime(250);
+    http.expectOne((request) => request.url === '/api/skills').flush([
+      { id: 'rag', display_name: 'Retrieval-Augmented Generation', aliases: ['RAG'], ambiguous_aliases: [] },
+    ]);
+    expect(picker.available).toHaveLength(0);
+    picker.selected = [{ catalogSkillId: null, displayName: 'BA', requirementType: 'must_have', weight: 1 }];
+    input.value = 'BA';
+    input.dispatchEvent(new Event('input'));
+    vi.advanceTimersByTime(250);
+    http.expectOne((request) => request.url === '/api/skills').flush([
+      { id: 'analysis', display_name: 'Business Analysis', aliases: ['BA'], ambiguous_aliases: ['BA'] },
+      { id: 'analyst', display_name: 'Business Analyst', aliases: ['BA'], ambiguous_aliases: ['BA'] },
+    ]);
+    expect(picker.available).toHaveLength(2);
+    picker.select(picker.available[1]);
+    expect(picker.selected).toHaveLength(1);
+    expect(picker.selected[0].displayName).toBe('Business Analyst');
+    expect(picker.selected[0].catalogSkillId).toBe('analyst');
   });
 });

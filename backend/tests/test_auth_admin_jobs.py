@@ -1,10 +1,13 @@
 import sqlite3
 import logging
 import time
+from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.db import initialize
+from app.core.security import password_hash
 from app.main import configure_privacy_logging, create_app
 from app.seed_admin import seed_admin
 
@@ -63,6 +66,322 @@ def test_admin_hr_roles_and_deactivation(client):
         ).status_code == 200
         login(hr, "hr", "synthetic-hr-password")
         assert hr.get("/api/jobs").status_code == 200
+
+
+def test_admin_cannot_access_candidate_workflows(client):
+    browser, _ = client
+    _, headers = create_hr(browser)
+    assert browser.get("/api/applications/example").status_code == 403
+    assert browser.get("/api/applications/example/resume").status_code == 403
+    assert browser.patch("/api/applications/example/status", headers=headers,
+                         json={"status": "In Review", "version": 1}).status_code == 403
+    assert browser.post("/api/applications/example/matching", headers=headers).status_code == 403
+    assert browser.post("/api/applications/example/summary", headers=headers).status_code == 403
+    assert browser.post("/api/jobs/example/applications", headers=headers,
+                        files={"file": ("sample.pdf", b"sample", "application/pdf")}).status_code == 403
+
+
+def test_dashboard_requires_hr_and_scopes_recent_applications(client):
+    browser, database = client
+    _, admin_headers = create_hr(browser)
+    assert browser.get("/api/dashboard").status_code == 403
+    assert browser.post("/api/admin/hr-users", headers=admin_headers, json={
+        "login_name": "other-hr", "password": "synthetic-hr-password",
+    }).status_code == 201
+    with TestClient(browser.app) as first, TestClient(browser.app) as second, TestClient(browser.app) as anonymous:
+        assert anonymous.get("/api/dashboard").status_code == 401
+        login(first, "hr", "synthetic-hr-password")
+        login(second, "other-hr", "synthetic-hr-password")
+        first_id = first.get("/api/auth/me").json()["id"]
+        second_id = second.get("/api/auth/me").json()["id"]
+        with sqlite3.connect(database) as db:
+            for number, uploader in enumerate((first_id, second_id, None)):
+                suffix = str(number)
+                db.execute("INSERT INTO jobs (id, title, min_experience_years, max_experience_years, created_by) "
+                           "VALUES (?, ?, 0, 1, ?)", ("j" + suffix, "Job " + suffix, uploader))
+                db.execute("INSERT INTO candidates (id) VALUES (?)", ("c" + suffix,))
+                db.execute("INSERT INTO applications (id, candidate_id, job_id, status, uploaded_by) "
+                           "VALUES (?, ?, ?, 'In Review', ?)", ("a" + suffix, "c" + suffix, "j" + suffix, uploader))
+                db.execute("INSERT INTO resumes (id, application_id, private_file_path, byte_size, content_type, "
+                           "processing_state, extracted_text) VALUES (?, ?, 'private', 1, 'application/pdf', 'COMPLETED', '')",
+                           ("r" + suffix, "a" + suffix))
+                db.execute("INSERT INTO extraction_results (id, resume_id, data_json, processing_state) "
+                           "VALUES (?, ?, ?, 'COMPLETED')", ("e" + suffix, "r" + suffix, '{"name":"Original"}'))
+                db.execute("INSERT INTO field_corrections (application_id, corrected_values) VALUES (?, ?)",
+                           ("a" + suffix, '{"name":"Corrected"}'))
+        result = first.get("/api/dashboard")
+        assert result.status_code == 200
+        assert result.json()["jobs"] == 1
+        assert result.json()["applications_by_status"]["In Review"] == 1
+        assert result.json()["recent_applications"] == [{
+            "id": "a0", "name": "Corrected", "job_title": "Job 0", "status": "In Review",
+        }]
+        assert second.get("/api/dashboard").json()["recent_applications"][0]["id"] == "a1"
+        assert "a1" not in result.text and "a2" not in result.text
+
+
+def test_dashboard_limits_recent_uploads(client):
+    browser, database = client
+    create_hr(browser)
+    with TestClient(browser.app) as hr:
+        login(hr, "hr", "synthetic-hr-password")
+        user_id = hr.get("/api/auth/me").json()["id"]
+        with sqlite3.connect(database) as db:
+            db.execute("INSERT INTO jobs (id, title, min_experience_years, max_experience_years, created_by) "
+                       "VALUES ('job', 'Job', 0, 1, ?)", (user_id,))
+            for number in range(6):
+                db.execute("INSERT INTO candidates (id) VALUES (?)", (f"c{number}",))
+                db.execute("INSERT INTO applications (id, candidate_id, job_id, uploaded_by) VALUES (?, ?, 'job', ?)",
+                           (f"a{number}", f"c{number}", user_id))
+        dashboard = hr.get("/api/dashboard").json()
+        assert dashboard["applications_by_status"]["New"] == 6
+        assert [row["id"] for row in dashboard["recent_applications"]] == ["a5", "a4", "a3", "a2", "a1"]
+
+
+def test_admin_job_archive_is_authorized_and_hides_skills(client):
+    browser, _ = client
+    _, admin_headers = create_hr(browser)
+    with TestClient(browser.app) as hr:
+        hr_headers = login(hr, "hr", "synthetic-hr-password")
+        job = hr.post("/api/jobs", headers=hr_headers, json={
+            "title": "Engineer", "skills": job_skills(hr, "Python"),
+            "min_experience_years": 0, "max_experience_years": 4,
+        }).json()
+        assert hr.get("/api/admin/jobs").status_code == 403
+        assert hr.patch(f"/api/admin/jobs/{job['id']}/archive", headers=hr_headers,
+                        json={"is_archived": True, "expected_version": 1}).status_code == 403
+        listed = browser.get("/api/admin/jobs")
+        assert listed.status_code == 200
+        row = listed.json()[0]
+        assert set(row) == {"id", "title", "created_by", "creator_login", "is_archived", "version", "application_count"}
+        assert row["creator_login"] == "hr"
+        assert row["application_count"] == 0
+        assert "Python" not in listed.text
+        url = f"/api/admin/jobs/{job['id']}/archive"
+        archived = browser.patch(url, headers=admin_headers, json={"is_archived": True, "expected_version": 1})
+        assert archived.status_code == 200
+        assert archived.json()["is_archived"] is True
+        assert browser.patch(url, headers=admin_headers, json={"is_archived": False, "expected_version": 1}).status_code == 409
+        assert browser.patch(url, headers=admin_headers, json={"is_archived": False, "expected_version": 2}).json()["is_archived"] is False
+        assert browser.post("/api/jobs", headers=admin_headers, json={}).status_code == 403
+        assert browser.get("/api/applications").status_code == 403
+
+
+def test_admin_job_migration_preserves_legacy_data_and_is_idempotent(tmp_path):
+    database = tmp_path / "legacy.db"
+    with sqlite3.connect(database) as db:
+        db.executescript("""
+            CREATE TABLE jobs (
+                id TEXT PRIMARY KEY, title TEXT NOT NULL, min_experience_years REAL NOT NULL,
+                max_experience_years REAL NOT NULL, requirements_revision INTEGER NOT NULL DEFAULT 1,
+                version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE candidates (
+                id TEXT PRIMARY KEY, email_display TEXT, email_normalized TEXT UNIQUE,
+                version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE applications (
+                id TEXT PRIMARY KEY, candidate_id TEXT NOT NULL REFERENCES candidates(id),
+                job_id TEXT NOT NULL REFERENCES jobs(id), status TEXT NOT NULL DEFAULT 'New',
+                status_changed_by TEXT REFERENCES users(id), status_changed_at TEXT,
+                version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(candidate_id, job_id)
+            );
+            INSERT INTO jobs (id, title, min_experience_years, max_experience_years, version)
+                VALUES ('job', 'Legacy job', 0, 3, 4);
+            INSERT INTO candidates (id) VALUES ('candidate');
+            INSERT INTO applications (id, candidate_id, job_id, status)
+                VALUES ('application', 'candidate', 'job', 'In Review');
+        """)
+    initialize(database)
+    initialize(database)
+    with sqlite3.connect(database) as db:
+        assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert db.execute("SELECT title, version, created_by, is_archived FROM jobs").fetchone() == (
+            "Legacy job", 4, None, 0,
+        )
+        assert db.execute("SELECT status, uploaded_by FROM applications").fetchone() == ("In Review", None)
+
+
+def test_admin_audit_is_filtered_append_only_and_contains_no_free_text(client):
+    browser, database = client
+    _, admin_headers = create_hr(browser)
+    with TestClient(browser.app) as hr:
+        hr_headers = login(hr, "hr", "synthetic-hr-password")
+        hr_id = hr.get("/api/auth/me").json()["id"]
+        private_text = "synthetic-person@example.test"
+        assert hr.post("/api/jobs", headers=hr_headers, json={
+            "title": private_text, "skills": job_skills(hr, "Python"),
+            "min_experience_years": 0, "max_experience_years": 4,
+        }).status_code == 201
+        assert hr.get("/api/admin/audit").status_code == 403
+        assert browser.post("/api/auth/login", json={"login_name": private_text, "password": "wrong"}).status_code == 401
+        login(browser, "admin", "synthetic-admin-password")
+        today = datetime.now(timezone.utc).date().isoformat()
+        response = browser.get("/api/admin/audit", params={"actor_id": hr_id, "action": "JOB_CREATED",
+                                                           "date_from": today, "date_to": today})
+        assert response.status_code == 200
+        assert [event["action"] for event in response.json()] == ["JOB_CREATED"]
+        all_events = browser.get("/api/admin/audit").json()
+        assert {"LOGIN_SUCCESS", "LOGIN_FAILED", "HR_CREATED", "JOB_CREATED"} <= {
+            event["action"] for event in all_events
+        }
+        assert private_text not in str(all_events)
+        assert "Python" not in str(all_events)
+        assert browser.post("/api/auth/login", json={"login_name": "hr", "password": "wrong"}).status_code == 401
+        filtered_failures = browser.get("/api/admin/audit", params={"actor_id": hr_id, "action": "LOGIN_FAILED"})
+        assert len(filtered_failures.json()) == 1
+        assert filtered_failures.json()[0]["actor_user_id"] is None
+        assert filtered_failures.json()[0]["target_id"] == hr_id
+        assert browser.get("/api/admin/audit", params={"date_from": "2026-12-31", "date_to": "2026-01-01"}).status_code == 422
+    with sqlite3.connect(database) as db:
+        assert private_text not in str(db.execute("SELECT * FROM audit_events").fetchall())
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("DELETE FROM audit_events")
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("UPDATE audit_events SET action = 'LOGIN_SUCCESS'")
+
+
+def test_audit_failure_rolls_back_job_creation(client):
+    browser, database = client
+    create_hr(browser)
+    headers = login(browser, "hr", "synthetic-hr-password")
+    skills = job_skills(browser, "Python")
+    with sqlite3.connect(database) as db:
+        db.execute("""CREATE TRIGGER reject_audit BEFORE INSERT ON audit_events
+                      BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END""")
+    response = browser.post("/api/jobs", headers=headers, json={
+        "title": "Engineer", "skills": skills, "min_experience_years": 0, "max_experience_years": 1,
+    })
+    assert response.status_code == 500
+    with sqlite3.connect(database) as db:
+        assert db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == 0
+
+
+def test_admin_overview_returns_only_safe_counts_and_recent_events(client):
+    browser, database = client
+    _, admin_headers = create_hr(browser)
+    with TestClient(browser.app) as hr:
+        headers = login(hr, "hr", "synthetic-hr-password")
+        job = hr.post("/api/jobs", headers=headers, json={
+            "title": "Engineer", "skills": job_skills(hr, "Python"),
+            "min_experience_years": 0, "max_experience_years": 2,
+        }).json()
+        assert hr.get("/api/admin/overview").status_code == 403
+        with sqlite3.connect(database) as db:
+            db.execute("INSERT INTO candidates (id, email_display) VALUES ('candidate', 'private@example.test')")
+            db.execute("INSERT INTO applications (id, candidate_id, job_id) VALUES ('app', 'candidate', ?)", (job["id"],))
+        overview = browser.get("/api/admin/overview")
+        assert overview.status_code == 200
+        assert overview.json()["counts"] == {"active_hr": 1, "inactive_hr": 0, "jobs": 1, "applications": 1}
+        assert len(overview.json()["recent_activity"]) <= 5
+        assert "private@example.test" not in overview.text
+        assert "Python" not in overview.text
+        assert "candidate" not in overview.text
+
+
+def test_reports_are_aggregate_and_hr_analytics_are_personal(client):
+    browser, database = client
+    _, admin_headers = create_hr(browser)
+    assert browser.post("/api/admin/hr-users", headers=admin_headers, json={
+        "login_name": "hr-two", "password": "synthetic-hr-password",
+    }).status_code == 201
+    with TestClient(browser.app) as first, TestClient(browser.app) as second:
+        first_headers = login(first, "hr", "synthetic-hr-password")
+        second_headers = login(second, "hr-two", "synthetic-hr-password")
+        first_id = first.get("/api/auth/me").json()["id"]
+        second_id = second.get("/api/auth/me").json()["id"]
+        payload = {"title": "Engineer", "skills": job_skills(first, "Python"),
+                   "min_experience_years": 0, "max_experience_years": 1}
+        first_job = first.post("/api/jobs", headers=first_headers, json=payload).json()["id"]
+        second_job = second.post("/api/jobs", headers=second_headers, json=payload).json()["id"]
+        with sqlite3.connect(database) as db:
+            db.execute("INSERT INTO jobs (id, title, min_experience_years, max_experience_years) VALUES ('old', 'Old', 0, 1)")
+            for candidate, application, job_id, uploader in (
+                ("c1", "a1", first_job, first_id), ("c2", "a2", second_job, second_id),
+                ("c3", "a3", first_job, None),
+            ):
+                db.execute("INSERT INTO candidates (id, email_display) VALUES (?, ?)", (candidate, "private@example.test"))
+                db.execute("INSERT INTO applications (id, candidate_id, job_id, uploaded_by) VALUES (?, ?, ?, ?)",
+                           (application, candidate, job_id, uploader))
+        analytics = first.get("/api/me/recruitment-analytics")
+        assert analytics.status_code == 200
+        assert analytics.json()["jobs"] == 1
+        assert analytics.json()["applications"] == 1
+        assert analytics.json()["applications_by_job"] == [{"job_id": first_job, "count": 1}]
+        assert analytics.json()["recent_application_ids"] == ["a1"]
+        assert second_id not in analytics.text
+        assert first.get("/api/admin/reports").status_code == 403
+        assert browser.get("/api/me/recruitment-analytics").status_code == 403
+        reports = browser.get("/api/admin/reports")
+        assert reports.status_code == 200
+        assert sum(row["count"] for row in reports.json()["jobs_per_day"]) == 3
+        assert sum(row["count"] for row in reports.json()["applications_per_day"]) == 3
+        assert reports.json()["unknown_attribution"] == {"jobs": 1, "applications": 1}
+        assert len(reports.json()["hr_activity"]) == 2
+        assert "private@example.test" not in reports.text
+        assert "candidate" not in reports.text
+
+
+def test_admin_settings_are_authorized_versioned_and_never_expose_secrets(client):
+    browser, _ = client
+    _, admin_headers = create_hr(browser)
+    settings = browser.get("/api/admin/settings")
+    assert settings.status_code == 200
+    assert settings.json() == {"default_theme": "system", "version": 1,
+                               "session_seconds": 43200, "upload_limit_bytes": 20 * 1024 * 1024}
+    assert browser.patch("/api/admin/settings", headers=admin_headers, json={
+        "default_theme": "dark", "expected_version": 1, "session_seconds": 10,
+    }).status_code == 422
+    updated = browser.patch("/api/admin/settings", headers=admin_headers, json={
+        "default_theme": "dark", "expected_version": 1,
+    })
+    assert updated.json()["version"] == 2
+    assert browser.patch("/api/admin/settings", headers=admin_headers, json={
+        "default_theme": "light", "expected_version": 1,
+    }).status_code == 409
+    with TestClient(browser.app) as hr:
+        login(hr, "hr", "synthetic-hr-password")
+        assert hr.get("/api/admin/settings").status_code == 403
+        assert hr.get("/api/auth/me").json()["default_theme"] == "dark"
+        assert "password_hash" not in hr.get("/api/auth/me").text
+
+
+def test_admin_notifications_are_private_and_contain_no_candidate_data(client):
+    browser, database = client
+    with sqlite3.connect(database) as db:
+        db.execute("INSERT INTO users (id, login_name, password_hash, role) VALUES (?, ?, ?, 'admin')",
+                   ("second-admin", "second-admin", password_hash.hash("synthetic-second-password")))
+    hr_id, admin_headers = create_hr(browser)
+    with TestClient(browser.app) as other, TestClient(browser.app) as hr:
+        other_headers = login(other, "second-admin", "synthetic-second-password")
+        login(hr, "hr", "synthetic-hr-password")
+        assert hr.get("/api/admin/notifications").status_code == 403
+        for _ in range(5):
+            assert hr.post("/api/auth/login", json={
+                "login_name": "private@example.test", "password": "wrong",
+            }).status_code == 401
+        assert browser.patch(f"/api/admin/hr-users/{hr_id}", headers=admin_headers,
+                             json={"is_active": False}).status_code == 200
+        first = browser.get("/api/admin/notifications").json()
+        second = other.get("/api/admin/notifications").json()
+        assert [item["kind"] for item in first].count("LOGIN_BACKOFF") == 1
+        assert [item["kind"] for item in first].count("ACCOUNT_CHANGED") == 2
+        assert len(second) == len(first)
+        assert "private@example.test" not in str(first)
+        first_id = first[0]["id"]
+        second_id = second[0]["id"]
+        assert other.patch(f"/api/admin/notifications/{first_id}", headers=other_headers,
+                           json={"is_read": True}).status_code == 404
+        assert browser.patch(f"/api/admin/notifications/{first_id}", headers=admin_headers,
+                             json={"is_read": True}).json()["is_read"] is True
+        assert other.get("/api/admin/notifications").json()[0]["is_read"] is False
+        assert browser.patch(f"/api/admin/notifications/{first_id}", headers=admin_headers,
+                             json={"is_read": False}).json()["is_read"] is False
+        assert second_id != first_id
 
 
 def test_login_and_csrf_errors(client):

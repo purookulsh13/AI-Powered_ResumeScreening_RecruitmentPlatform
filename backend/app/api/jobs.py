@@ -3,7 +3,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, Response
 
-from ..db import saved_job_ids, set_saved_job
+from ..db import record_audit, saved_job_ids, set_saved_job
 from ..schemas import JobInput, JobUpdate, VersionInput
 from .dependencies import get_db, require_hr
 from .errors import api_error
@@ -16,6 +16,7 @@ def get_job(db: sqlite3.Connection, job_id: str):
     if not row:
         raise api_error(404, "NOT_FOUND", "Job not found.")
     job = dict(row)
+    job["is_archived"] = bool(row["is_archived"])
     job["skills"] = [dict(skill) for skill in db.execute(
         """SELECT id, catalog_skill_id, display_name, requirement_type, weight, version
            FROM job_skills WHERE job_id = ? ORDER BY rowid""", (job_id,)
@@ -67,8 +68,8 @@ def create_job(payload: JobInput, user=Depends(require_hr), db: sqlite3.Connecti
         db.execute("BEGIN IMMEDIATE")
         skills = resolve_skills(db, payload.skills)
         db.execute(
-            "INSERT INTO jobs (id, title, min_experience_years, max_experience_years) VALUES (?, ?, ?, ?)",
-            (job_id, payload.title, payload.min_experience_years, payload.max_experience_years),
+            "INSERT INTO jobs (id, title, min_experience_years, max_experience_years, created_by) VALUES (?, ?, ?, ?, ?)",
+            (job_id, payload.title, payload.min_experience_years, payload.max_experience_years, user["id"]),
         )
         db.executemany(
             """INSERT INTO job_skills
@@ -77,6 +78,7 @@ def create_job(payload: JobInput, user=Depends(require_hr), db: sqlite3.Connecti
             [(str(uuid.uuid4()), job_id, row["id"], row["display_name"], row["display_name"].casefold(),
               skill.requirement_type, skill.weight) for row, skill in skills],
         )
+        record_audit(db, user["id"], "JOB_CREATED", job_id, {"fields": ["title", "requirements"]})
     return get_job(db, job_id)
 
 
@@ -122,6 +124,12 @@ def edit_job(job_id: str, payload: JobUpdate, user=Depends(require_hr), db: sqli
                     (str(uuid.uuid4()), job_id, catalog_id, row["display_name"],
                      row["display_name"].casefold(), skill.requirement_type, skill.weight),
                 )
+        fields = []
+        if job["title"] != payload.title:
+            fields.append("title")
+        if changed:
+            fields.append("requirements")
+        record_audit(db, user["id"], "JOB_UPDATED", job_id, {"fields": fields})
     return get_job(db, job_id)
 
 
@@ -135,4 +143,5 @@ def delete_job(job_id: str, payload: VersionInput, user=Depends(require_hr), db:
         if db.execute("SELECT 1 FROM applications WHERE job_id = ?", (job_id,)).fetchone():
             raise api_error(409, "JOB_HAS_APPLICATIONS", "This job has applications and cannot be deleted.")
         db.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
+        record_audit(db, user["id"], "JOB_DELETED", job_id)
     return Response(status_code=204)

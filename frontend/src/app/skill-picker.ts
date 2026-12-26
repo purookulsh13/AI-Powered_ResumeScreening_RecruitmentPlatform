@@ -15,6 +15,13 @@ interface CatalogSkill {
   id: string;
   display_name: string;
   aliases: string[];
+  ambiguous_aliases?: string[];
+}
+
+interface SkillSuggestion {
+  name: string;
+  aliases: string[];
+  category: string;
 }
 
 let nextPickerId = 0;
@@ -72,18 +79,27 @@ let nextPickerId = 0;
               [attr.aria-selected]="activeIndex === index"
               [class.active]="activeIndex === index"
               (mousedown)="$event.preventDefault()" (click)="select(skill)">
-              {{ skill.display_name }}
+              {{ skillLabel(skill.display_name, skill.aliases) }}
             </button>
           }
-          @if (canAdd) {
+          @if (suggestion) {
             <button type="button" role="option" tabindex="-1" [id]="optionId(available.length)"
               [attr.aria-selected]="activeIndex === available.length"
               [class.active]="activeIndex === available.length"
+              (mousedown)="$event.preventDefault()" (click)="addSuggestion()">
+              {{ skillLabel(suggestion.name, suggestion.aliases) }} — AI suggestion ({{ suggestion.category }})
+            </button>
+          }
+          @if (canAdd) {
+            <button type="button" role="option" tabindex="-1" [id]="optionId(available.length + Number(!!suggestion))"
+              [attr.aria-selected]="activeIndex === available.length + Number(!!suggestion)"
+              [class.active]="activeIndex === available.length + Number(!!suggestion)"
               (mousedown)="$event.preventDefault()" (click)="addNew()">
               Add "{{ query.trim() }}" as new skill
             </button>
           }
       </div>
+      @if (suggestionFailed) { <p class="feedback" role="status">AI suggestion unavailable. You can add the skill manually.</p> }
       @if (open && query.trim() && !loading && !error) {
         @if (!available.length && !canAdd) {
           <p class="feedback" role="status">{{ emptyMessage }}</p>
@@ -112,6 +128,7 @@ let nextPickerId = 0;
   `],
 })
 export class SkillPicker {
+  readonly Number = Number;
   @Input() label = 'Required skills';
   @Input() showRequirementControls = true;
   @Input() allowNew = true;
@@ -131,6 +148,8 @@ export class SkillPicker {
   error = '';
   activeIndex = 0;
   private results: CatalogSkill[] = [];
+  suggestion: SkillSuggestion | null = null;
+  suggestionFailed = false;
   private searchedQuery = '';
   private requestGeneration = 0;
 
@@ -139,14 +158,23 @@ export class SkillPicker {
       debounceTime(250),
       switchMap((query) => query
         ? this.http.get<CatalogSkill[]>('/api/skills', { params: { q: query } }).pipe(
-            map((results) => ({ query, results, error: false })),
-            catchError((_error: HttpErrorResponse) => of({ query, results: [], error: true })),
+            switchMap((results) => results.length || !this.allowNew
+              ? of({ query, results, suggestion: null, suggestionFailed: false, error: false })
+              : this.http.post<SkillSuggestion>('/api/skills/suggest', { term: query }).pipe(
+                  map((suggestion) => ({ query, results, suggestion, suggestionFailed: false, error: false })),
+                  catchError((_error: HttpErrorResponse) =>
+                    of({ query, results, suggestion: null, suggestionFailed: true, error: false })),
+                )),
+            catchError((_error: HttpErrorResponse) =>
+              of({ query, results: [], suggestion: null, suggestionFailed: false, error: true })),
           )
-        : of({ query, results: [], error: false })),
+        : of({ query, results: [], suggestion: null, suggestionFailed: false, error: false })),
       takeUntilDestroyed(),
-    ).subscribe(({ query, results, error }) => {
+    ).subscribe(({ query, results, suggestion, suggestionFailed, error }) => {
       if (query !== this.query.trim()) return;
       this.results = results;
+      this.suggestion = suggestion;
+      this.suggestionFailed = suggestionFailed;
       this.searchedQuery = query;
       this.loading = false;
       this.error = error ? 'Could not load skills. Check the connection and try again.' : '';
@@ -160,11 +188,11 @@ export class SkillPicker {
   }
 
   get canAdd(): boolean {
-    const query = this.query.trim().toLowerCase();
+    const query = this.skillKey(this.query.trim());
     return this.allowNew && !!query && this.searchedQuery === this.query.trim() && !this.loading && !this.error
-      && !this.selected.some((skill) => skill.displayName.trim().toLowerCase() === query)
+      && !this.selected.some((skill) => this.skillKey(skill.displayName) === query)
       && !this.results.some((skill) =>
-        [skill.display_name, ...skill.aliases].some((name) => name.toLowerCase() === query));
+        [skill.display_name, ...skill.aliases].some((name) => this.skillKey(name) === query));
   }
 
   get emptyMessage(): string {
@@ -177,7 +205,7 @@ export class SkillPicker {
   }
 
   get activeOptionId(): string | null {
-    const count = this.available.length + Number(this.canAdd);
+    const count = this.available.length + Number(!!this.suggestion) + Number(this.canAdd);
     return this.open && count && this.activeIndex < count ? this.optionId(this.activeIndex) : null;
   }
 
@@ -191,6 +219,8 @@ export class SkillPicker {
     this.loading = !!value.trim();
     this.error = '';
     this.results = [];
+    this.suggestion = null;
+    this.suggestionFailed = false;
     this.searchedQuery = '';
     this.searches.next(value.trim());
   }
@@ -200,7 +230,7 @@ export class SkillPicker {
   }
 
   onKeydown(event: KeyboardEvent): void {
-    const count = this.available.length + Number(this.canAdd);
+    const count = this.available.length + Number(!!this.suggestion) + Number(this.canAdd);
     if (event.key === 'Escape') {
       this.open = false;
     } else if (event.key === 'Backspace' && !this.query && this.selected.length) {
@@ -219,29 +249,52 @@ export class SkillPicker {
       if (!this.open || this.loading || this.error) return;
       const item = this.available[this.activeIndex];
       if (item) this.select(item);
-      else if (this.canAdd && this.activeIndex === this.available.length) this.addNew();
+      else if (this.suggestion && this.activeIndex === this.available.length) this.addSuggestion();
+      else if (this.canAdd && this.activeIndex === this.available.length + Number(!!this.suggestion)) this.addNew();
     }
   }
 
   select(skill: CatalogSkill): void {
     if (!this.isSelected(skill)) {
-      this.selectedChange.emit([...this.selected, {
+      const ambiguous = (skill.ambiguous_aliases ?? []).map((name) => this.skillKey(name));
+      const unresolved = this.selected.findIndex((item) =>
+        !item.catalogSkillId && ambiguous.includes(this.skillKey(item.displayName)));
+      const selection: SelectedSkill = {
         catalogSkillId: skill.id, displayName: skill.display_name, requirementType: 'must_have', weight: 1,
-      }]);
+      };
+      this.selectedChange.emit(unresolved < 0 ? [...this.selected, selection]
+        : this.selected.map((item, index) => index === unresolved
+          ? { ...item, catalogSkillId: skill.id, displayName: skill.display_name } : item));
     }
     this.query = '';
     this.open = false;
     this.results = [];
+    this.suggestion = null;
+    this.suggestionFailed = false;
     this.searches.next('');
+  }
+
+  skillLabel(name: string, aliases: string[]): string {
+    const abbreviation = aliases.find((alias) => /^[A-Z][A-Z0-9+#.]{1,9}$/.test(alias));
+    return abbreviation && abbreviation.toLowerCase() !== name.toLowerCase()
+      ? `${name} (${abbreviation})` : name;
   }
 
   addNew(): void {
     if (!this.canAdd) return;
-    const name = this.query.trim();
+    this.createSkill({ name: this.query.trim() });
+  }
+
+  addSuggestion(): void {
+    if (!this.suggestion || this.loading) return;
+    this.createSkill({ ...this.suggestion, aliases: [...this.suggestion.aliases, this.query.trim()] });
+  }
+
+  private createSkill(payload: { name: string; aliases?: string[]; category?: string }): void {
     const generation = this.requestGeneration;
     this.loading = true;
     this.adding = true;
-    this.http.post<CatalogSkill>('/api/skills', { name }).subscribe({
+    this.http.post<CatalogSkill>('/api/skills', payload).subscribe({
       next: (skill) => {
         if (generation !== this.requestGeneration) return;
         this.loading = false;
@@ -281,13 +334,28 @@ export class SkillPicker {
     this.adding = false;
     this.error = '';
     this.results = [];
+    this.suggestion = null;
+    this.suggestionFailed = false;
     this.searchedQuery = '';
     this.searches.next('');
   }
 
   private isSelected(skill: CatalogSkill): boolean {
-    const names = [skill.display_name, ...skill.aliases].map((name) => name.trim().toLowerCase());
-    return this.selected.some((item) => item.catalogSkillId === skill.id
-      || names.includes(item.displayName.trim().toLowerCase()));
+    const canonical = this.skillKey(skill.display_name);
+    const aliases = skill.aliases.map((name) => this.skillKey(name));
+    const ambiguous = (skill.ambiguous_aliases ?? []).map((name) => this.skillKey(name));
+    return this.selected.some((item) => {
+      if (item.catalogSkillId) return item.catalogSkillId === skill.id;
+      const name = this.skillKey(item.displayName);
+      return name === canonical || (aliases.includes(name) && !ambiguous.includes(name));
+    });
+  }
+
+  private skillKey(name: string): string {
+    return (name.toLowerCase().match(/[\p{L}\p{N}_.+#]+/gu) ?? []).map((word) => {
+      if (word.length > 4 && word.endsWith('ies')) return word.slice(0, -3) + 'y';
+      if (word.length > 3 && word.endsWith('s') && !/(ss|is|us)$/.test(word)) return word.slice(0, -1);
+      return word;
+    }).join('');
   }
 }

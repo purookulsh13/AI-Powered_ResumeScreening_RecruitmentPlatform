@@ -15,10 +15,31 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE TABLE IF NOT EXISTS login_backoff (
     login_name TEXT PRIMARY KEY, failures INTEGER NOT NULL, blocked_until REAL
 );
+CREATE TABLE IF NOT EXISTS audit_events (
+    id TEXT PRIMARY KEY, actor_user_id TEXT REFERENCES users(id),
+    action TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT,
+    changes_json TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS audit_events_no_update BEFORE UPDATE ON audit_events
+BEGIN SELECT RAISE(ABORT, 'Audit events are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS audit_events_no_delete BEFORE DELETE ON audit_events
+BEGIN SELECT RAISE(ABORT, 'Audit events are append-only'); END;
+CREATE TABLE IF NOT EXISTS notifications (
+    id TEXT PRIMARY KEY, recipient_user_id TEXT NOT NULL REFERENCES users(id),
+    event_id TEXT NOT NULL REFERENCES audit_events(id),
+    kind TEXT NOT NULL CHECK(kind IN ('ACCOUNT_CHANGED', 'LOGIN_BACKOFF')),
+    created_at TEXT NOT NULL, read_at TEXT, UNIQUE(recipient_user_id, event_id)
+);
+CREATE TABLE IF NOT EXISTS platform_settings (
+    id INTEGER PRIMARY KEY CHECK(id = 1),
+    default_theme TEXT NOT NULL CHECK(default_theme IN ('light', 'dark', 'system')),
+    version INTEGER NOT NULL DEFAULT 1
+);
 CREATE TABLE IF NOT EXISTS jobs (
     id TEXT PRIMARY KEY, title TEXT NOT NULL,
     min_experience_years REAL NOT NULL CHECK (min_experience_years >= 0),
     max_experience_years REAL NOT NULL CHECK (max_experience_years >= min_experience_years),
+    created_by TEXT REFERENCES users(id), is_archived INTEGER NOT NULL DEFAULT 0 CHECK(is_archived IN (0, 1)),
     requirements_revision INTEGER NOT NULL DEFAULT 1, version INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -43,7 +64,8 @@ CREATE TABLE IF NOT EXISTS applications (
     job_id TEXT NOT NULL REFERENCES jobs(id), status TEXT NOT NULL DEFAULT 'New'
     CHECK (status IN ('New','In Review','Shortlisted','Interview','Offer','Hired','Not Proceeding')),
     status_changed_by TEXT REFERENCES users(id), status_changed_at TEXT, version INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(candidate_id, job_id)
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, uploaded_by TEXT REFERENCES users(id),
+    UNIQUE(candidate_id, job_id)
 );
 CREATE TABLE IF NOT EXISTS analysis_locks (
     application_id TEXT PRIMARY KEY REFERENCES applications(id),
