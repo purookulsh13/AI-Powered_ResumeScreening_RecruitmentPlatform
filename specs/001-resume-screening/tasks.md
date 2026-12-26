@@ -25,7 +25,7 @@ been separately estimated and may require additional time.
 
 **Tests**: Journey and security checks are included because the requirements require main-journey testing.
 
-## HR insights — section 1 implemented; sections 2–4 not built
+## HR insights — sections 1–2 implemented; sections 3–4 not built
 
 Execute sections 1–4 in order; run each section's tests and
 stop for user review before starting the next. No RAG. No candidate is automatically rejected,
@@ -41,15 +41,20 @@ hidden or status-changed.
 
 Section 1 verification: backend 108 passed, frontend 63 passed, and the build passed with
 existing bundle/CSS budget warnings. AI calls were mocked or disabled; no live Gemini or manual
-browser journey was run. The configured database was backed up and integrity-checked; its
-migration will run when the updated backend starts.
+browser journey was run by the assistant. The user manually checked and approved section 1.
+The configured database was backed up and integrity-checked.
 
 ### 2. Suggested review order and vacancies
 
-- [ ] T063 [US1] Back up SQLite before migration; implement `Job.vacancies` per [data-model.md](./data-model.md) and versioned job inputs in `backend/app/models.py`, `backend/app/db.py` and `backend/app/api/jobs.py`.
-- [ ] T064 [US4] Implement the per-job weighted order and separate unresolved group in `backend/app/api/jobs.py` using current canonical results and the contract in [contracts/api.md](./contracts/api.md); never filter candidates or change status.
-- [ ] T065 [US4] Add vacancy editing and opt-in review order with formula, tie and unresolved displays in `frontend/src/app/app.ts` and `frontend/src/app/app.html`.
-- [ ] T066 [US4] Test migration, validation, exact formula, ties, default-off behavior, stale/unverified separation, complete visibility and authorization in `backend/tests/test_auth_admin_jobs.py`, `backend/tests/test_uploads.py` and `frontend/src/app/app.spec.ts`; stop for review.
+- [x] T063 [US1] Back up SQLite before migration; implement `Job.vacancies` per [data-model.md](./data-model.md) and versioned job inputs in `backend/app/models.py`, `backend/app/db.py` and `backend/app/api/jobs.py`.
+- [x] T064 [US4] Implement the per-job weighted order and separate unresolved group in `backend/app/api/jobs.py` using current canonical results and the contract in [contracts/api.md](./contracts/api.md); never filter candidates or change status.
+- [x] T065 [US4] Add vacancy editing and opt-in review order with formula, tie and unresolved displays in `frontend/src/app/app.ts` and `frontend/src/app/app.html`.
+- [x] T066 [US4] Test migration, validation, exact formula, ties, default-off behavior, stale/unverified separation, complete visibility and authorization in `backend/tests/test_auth_admin_jobs.py`, `backend/tests/test_uploads.py` and `frontend/src/app/app.spec.ts`; stop for review.
+
+Section 2 verification: backend 111 passed, frontend 65 passed and build passed with existing
+budget warnings. AI was mocked or disabled. The user manually checked and approved section 2.
+An integrity-checked database backup was made before migration; restart the updated backend
+to apply the migration to the configured database.
 
 ### 3. My Profile activity
 
@@ -182,7 +187,8 @@ run; direct test coverage for retry-clash invalidation of both matches and summa
 
 Skill filtering uses OR across selected catalog skills and aliases found in resume lines,
 showing the evidence and marking ambiguous abbreviations unverified. Job, status, skill and
-optional experience categories combine with AND; no ranking or match-all toggle.
+optional experience categories combine with AND; the search list has no ranking or match-all
+toggle. The separately approved per-job review order is available only by explicit opt-in.
 
 - [X] T020 [US4] Implement application search/filter parameters in `backend/app/api/applications.py` and `backend/app/db.py`. (Trace: FR7, AC5; Plan §5; Estimate: 15m; Check: API tests cover combined filters, no-result behavior, and experience filtering off by default.)
 - [ ] T021 [US4] Build Angular search/filter controls using the shared skill picker and empty/clear-filter states in `frontend/src/app/app.ts` and `frontend/src/app/app.html`. (Trace: FR7, AC5, UX1; Plan §5; Estimate: 10m plus picker integration; Check: browser test verifies all filters and confirms no candidate is hidden unless HR explicitly filters.)
@@ -205,6 +211,8 @@ optional experience categories combine with AND; no ranking or match-all toggle.
 **Prerequisite**: B3 passes. Start the three-hour retrieval cutoff when this phase begins.
 
 **Independent test**: Verify per-skill retrieval uses the application’s resume and canonical matching step, check score arithmetic, sort without a cutoff, and confirm statuses remain unchanged.
+
+The separate HR-insights review order is implemented without retrieval; B4 integration remains deferred.
 
 - [ ] T025 [Deferred] [US6] Implement resume-aware chunking, configurable Gemini embeddings, SQLite vector persistence, and per-skill retrieval in `backend/app/services/retrieval.py` and `backend/app/models.py`, following [data-model.md](./data-model.md) for `ResumeChunk.resume_id`, `ResumeChunk.chunk_order`, `ResumeChunk.text`, `ResumeChunk.embedding_model_name`, and `ResumeChunk.embedding_vector`. (Trace: B4, FR5; Plan §§3, 6; Estimate: 25m; Check: tests confirm chunks/embeddings are isolated by application resume and retrieved passages come from that resume.)
 - [ ] T026 [Deferred] [US6] Pass retrieved passages into the existing canonical matching service and implement the full-resume fallback in `backend/app/services/analysis.py`, following [data-model.md](./data-model.md) for `MatchResult.evidence_quote` and `MatchResult.matching_run_id`. (Trace: B4, FR5, FR8; Plan §§6, 8; Estimate: 20m; Check: retrieval and fallback update the same match result; if retrieval is not functional within three hours, switch to full-resume input and record the limitation.)

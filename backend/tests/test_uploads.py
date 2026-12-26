@@ -1,4 +1,5 @@
 import sqlite3
+from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
@@ -1145,6 +1146,140 @@ def test_status_reason_migration_preserves_legacy_history(workspace, monkeypatch
     with connect(database) as db:
         assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_review_order_includes_all_applications_and_preserves_matching_on_vacancy_edit(workspace, monkeypatch):
+    from app.services import matching
+
+    client, headers, database, _ = workspace
+    catalog = {item["display_name"]: item["id"] for item in client.get("/api/skills").json()}
+    skills = [
+        {"catalog_skill_id": catalog[name], "requirement_type": kind, "weight": weight}
+        for name, kind, weight in [
+            ("Python", "must_have", 2), ("SQL", "nice_to_have", 1), ("JavaScript", "nice_to_have", 3)
+        ]
+    ]
+    payload = {"title": "Synthetic", "skills": skills, "min_experience_years": 0, "max_experience_years": 4}
+    job_record = client.post("/api/jobs", headers=headers, json=payload).json()
+    job_id = job_record["id"]
+
+    def run_matches(skills, aliases, text, unverified=False):
+        return {"results": [
+            {"required_skill": skill, "status": "matched" if skill in text else "not_found",
+             "evidence_passage_id": "resume" if skill in text else None,
+             "evidence_quote": ("Invented Python" if unverified and skill == "Python" else skill)
+             if skill in text else None}
+            for skill in skills
+        ]}
+
+    profiles = {}
+    cases = [
+        ("full1", "01-complete.pdf"), ("full2", "01-complete.pdf"),
+        ("partial", "02-missing-contact.pdf"), ("lower", "03-no-stated-experience.pdf"),
+        ("unverified", "01-complete.pdf"), ("outdated", "01-complete.pdf"),
+        ("missing", "01-complete.pdf"), ("scanned", "05-scanned-image-only.pdf"),
+    ]
+    for label, filename in cases:
+        monkeypatch.setattr(extraction, "extract", fake_extraction(
+            name=f"Synthetic {label}", email=f"{label}@example.test",
+        ))
+        if label == "missing":
+            def fail(*args):
+                raise matching.AnalysisError("AI_QUOTA", "Try later.", 503)
+            monkeypatch.setattr(matching, "request_matches", fail)
+        else:
+            monkeypatch.setattr(matching, "request_matches",
+                                lambda skills, aliases, text, flag=label == "unverified":
+                                run_matches(skills, aliases, text, flag))
+        response = upload(client, headers, job_id, filename)
+        assert response.status_code == 201
+        profiles[label] = response.json()
+    stale = profiles["outdated"]
+    assert client.patch(f"/api/applications/{stale['id']}/details", headers=headers,
+                        json={"expected_version": 1, "name": "Corrected synthetic"}).status_code == 200
+    with connect(database) as db:
+        db.execute("INSERT INTO candidates (id) VALUES ('legacy-candidate')")
+        db.execute("INSERT INTO applications (id, candidate_id, job_id) VALUES ('legacy-application', 'legacy-candidate', ?)",
+                   (job_id,))
+
+    url = f"/api/jobs/{job_id}/review-order"
+    response = client.get(url)
+    assert response.status_code == 200
+    result = response.json()
+    assert "matched skill weights" in result["formula"]
+    ordered = result["ordered"]
+    assert [item["application_id"] for item in ordered] == [
+        profiles[label]["id"] for label in ("full1", "full2", "partial", "lower")
+    ]
+    assert [(item["matched_weight"], item["total_weight"], item["percentage"], item["rank"], item["tied"])
+            for item in ordered] == [
+        ("6", "6", 100, 1, True), ("6", "6", 100, 1, True),
+        ("3", "6", 50, 3, False), ("2", "6", 33.33, 4, False),
+    ]
+    unresolved = {item["application_id"]: item["reason"] for item in result["needs_review"]}
+    assert "verification" in unresolved[profiles["unverified"]["id"]]
+    assert "outdated" in unresolved[profiles["outdated"]["id"]]
+    assert "missing" in unresolved[profiles["missing"]["id"]]
+    assert "readable" in unresolved[profiles["scanned"]["id"]]
+    assert "readable" in unresolved["legacy-application"]
+    assert len(ordered) + len(unresolved) == len(cases) + 1
+    assert all(client.get(f"/api/applications/{profiles[label]['id']}").json()["status"] == "New"
+               for label, _ in cases)
+    updated = client.patch(f"/api/jobs/{job_id}", headers=headers,
+                           json={**payload, "vacancies": 4, "expected_version": 1})
+    assert updated.status_code == 200 and updated.json()["requirements_revision"] == 1
+    assert client.get(url).json() == result
+
+
+def test_review_order_compares_unrounded_values_and_allows_only_nice_to_have(workspace, monkeypatch):
+    from app.services import matching
+
+    client, headers, _, _ = workspace
+    catalog = {item["display_name"]: item["id"] for item in client.get("/api/skills").json()}
+    skills = [{"catalog_skill_id": catalog[name], "requirement_type": "nice_to_have", "weight": weight}
+              for name, weight in [("Python", 20000), ("SQL", 1), ("JavaScript", 20001)]]
+    response = client.post("/api/jobs", headers=headers, json={
+        "title": "Synthetic", "skills": skills, "min_experience_years": 0, "max_experience_years": 4,
+    })
+    job_id = response.json()["id"]
+    monkeypatch.setattr(matching, "request_matches", lambda skills, aliases, text: {
+        "results": [{"required_skill": skill, "status": "matched" if skill in text else "not_found",
+                     "evidence_passage_id": "resume" if skill in text else None,
+                     "evidence_quote": skill if skill in text else None} for skill in skills],
+    })
+    monkeypatch.setattr(extraction, "extract", fake_extraction(email="one@example.test"))
+    first = upload(client, headers, job_id, "02-missing-contact.pdf").json()
+    monkeypatch.setattr(extraction, "extract", fake_extraction(email="two@example.test"))
+    second = upload(client, headers, job_id, "03-no-stated-experience.pdf").json()
+    assert first["must_have_result"] == second["must_have_result"] == "Cannot verify"
+    ordered = client.get(f"/api/jobs/{job_id}/review-order").json()["ordered"]
+    assert [item["application_id"] for item in ordered] == [first["id"], second["id"]]
+    assert [item["percentage"] for item in ordered] == [50, 50]
+    assert [item["tied"] for item in ordered] == [False, False]
+
+    decimal_job = client.post("/api/jobs", headers=headers, json={
+        "title": "Decimal weights", "skills": [
+            {"catalog_skill_id": catalog[name], "requirement_type": "nice_to_have", "weight": weight}
+            for name, weight in (("Python", 0.1), ("SQL", 0.2), ("JavaScript", 0.3))
+        ], "min_experience_years": 0, "max_experience_years": 4,
+    }).json()
+    decimal_profile = upload(client, headers, decimal_job["id"], "02-missing-contact.pdf").json()
+    decimal_result = client.get(f"/api/jobs/{decimal_job['id']}/review-order").json()["ordered"][0]
+    assert decimal_result["application_id"] == decimal_profile["id"]
+    assert (decimal_result["matched_weight"], decimal_result["total_weight"],
+            decimal_result["percentage"]) == ("0.3", "0.6", 50)
+
+    large_job = client.post("/api/jobs", headers=headers, json={
+        "title": "Large weights", "skills": [
+            {"catalog_skill_id": catalog[name], "requirement_type": "nice_to_have", "weight": 1e308}
+            for name in ("Python", "SQL")
+        ], "min_experience_years": 0, "max_experience_years": 4,
+    }).json()
+    large_profile = upload(client, headers, large_job["id"]).json()
+    result = client.get(f"/api/jobs/{large_job['id']}/review-order").json()["ordered"][0]
+    assert result["application_id"] == large_profile["id"]
+    assert Decimal(result["matched_weight"]) == Decimal(result["total_weight"]) == Decimal("2e308")
+    assert result["percentage"] == 100
 
 
 def test_synthetic_pdfs_and_unsupported_experience():

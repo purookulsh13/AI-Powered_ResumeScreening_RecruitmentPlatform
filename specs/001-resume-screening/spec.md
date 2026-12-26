@@ -9,9 +9,9 @@ the complete synthetic browser journey and live AI behavior are not verified in 
 
 **Input**: Build a local-first recruitment application for HR users to manage job openings, upload PDF resumes, review extracted candidate details, compare skills with evidence, and make all hiring decisions themselves.
 
-## HR insights — section 1 implemented; sections 2–4 not built
+## HR insights — sections 1–2 implemented; sections 3–4 not built
 
-Approved on 2026-12-27. Section 1 is implemented; sections 2–4 remain planned. Where older
+Approved on 2026-12-27. Sections 1–2 are implemented; sections 3–4 remain planned. Where older
 baseline descriptions below differ, this section specifies the approved replacement.
 
 1. **Automatic comparison**: After each saved single or bulk upload, run the existing canonical
@@ -516,7 +516,7 @@ personal theme preferences or additional themes. The Admin platform default is i
   resume. Show the source line and label ambiguous abbreviations unverified for HR review.
 - **Given** job, status, skill, or experience filters are combined, **When** HR applies them,
   **Then** the selected filter categories are combined with AND; selected skills use OR.
-  The current search does not rank results or provide a match-all toggle; the proposed
+  The current search does not rank results or provide a match-all toggle; the implemented
   separate opt-in per-job review order is described above.
 - **Given** experience comparisons are available, **When** HR optionally selects an experience-range filter, **Then** results reflect that filter; it is off by default.
 - **Given** no filter matches, **When** results are displayed, **Then** a clear empty state is shown and HR can clear filters.

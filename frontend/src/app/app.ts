@@ -91,6 +91,7 @@ interface Job {
   skills: JobSkill[];
   min_experience_years: number;
   max_experience_years: number;
+  vacancies: number | null;
   version: number;
   is_archived?: boolean;
 }
@@ -100,6 +101,16 @@ interface JobDraft {
   skills: SelectedSkill[];
   minimum: number | null;
   maximum: number | null;
+  vacancies: number | null;
+}
+
+interface ReviewOrder {
+  formula: string;
+  ordered: {
+    application_id: string; display_name: string; matched_weight: string; total_weight: string;
+    percentage: number; rank: number; tied: boolean;
+  }[];
+  needs_review: { application_id: string; display_name: string; reason: string }[];
 }
 
 interface Verification {
@@ -270,6 +281,11 @@ export class App implements OnInit {
   jobSearch = '';
   jobSkillFilter = '';
   selectedJobId: string | null = null;
+  showReviewOrder = false;
+  reviewOrder: ReviewOrder | null = null;
+  reviewOrderLoading = false;
+  reviewOrderFailed = false;
+  private reviewOrderRequest = 0;
   jobFormOpen = false;
   savedJobs: Job[] = [];
   savedLoading = false;
@@ -412,6 +428,7 @@ export class App implements OnInit {
         this.jobSearch = '';
         this.jobSkillFilter = '';
         this.selectedJobId = null;
+        this.resetReviewOrder();
         this.savedJobs = [];
         this.savedRequest++;
         this.savedLoading = false;
@@ -802,13 +819,61 @@ export class App implements OnInit {
     this.jobSkillFilter = '';
   }
 
+  selectJob(job: Job): void {
+    this.resetReviewOrder();
+    this.selectedJobId = job.id;
+  }
+
+  toggleReviewOrder(): void {
+    if (this.showReviewOrder) {
+      this.resetReviewOrder();
+      return;
+    }
+    this.showReviewOrder = true;
+    this.loadReviewOrder();
+  }
+
+  loadReviewOrder(): void {
+    const jobId = this.selectedJobId;
+    if (!jobId || !this.showReviewOrder) return;
+    const requestId = ++this.reviewOrderRequest;
+    this.reviewOrder = null;
+    this.reviewOrderLoading = true;
+    this.reviewOrderFailed = false;
+    this.error = '';
+    this.http.get<ReviewOrder>(`/api/jobs/${jobId}/review-order`).subscribe({
+      next: (result) => {
+        if (requestId !== this.reviewOrderRequest) return;
+        this.reviewOrder = result;
+        this.reviewOrderLoading = false;
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => {
+        if (requestId !== this.reviewOrderRequest) return;
+        this.reviewOrderLoading = false;
+        this.reviewOrderFailed = true;
+        this.showError(error);
+      },
+    });
+  }
+
+  private resetReviewOrder(): void {
+    this.reviewOrderRequest++;
+    this.showReviewOrder = false;
+    this.reviewOrder = null;
+    this.reviewOrderLoading = false;
+    this.reviewOrderFailed = false;
+  }
+
   createJob(): void {
     this.cancelEdit();
+    this.resetReviewOrder();
     this.selectedJobId = null;
     this.jobFormOpen = true;
   }
 
   edit(job: Job): void {
+    this.resetReviewOrder();
     this.jobSkillsPicker?.resetSearch();
     this.jobFormOpen = true;
     this.editingId = job.id;
@@ -821,6 +886,7 @@ export class App implements OnInit {
       })),
       minimum: job.min_experience_years,
       maximum: job.max_experience_years,
+      vacancies: job.vacancies ?? null,
     };
     this.error = '';
     this.success = '';
@@ -858,6 +924,12 @@ export class App implements OnInit {
       this.error = 'Each skill must have a positive weight.';
       return;
     }
+    if (this.draft.vacancies !== null
+      && (!Number.isSafeInteger(this.draft.vacancies) || this.draft.vacancies <= 0)) {
+      this.busy = false;
+      this.error = 'Vacancies must be a positive whole number no greater than 9007199254740991.';
+      return;
+    }
     const body = {
       title: this.draft.title,
       skills: this.draft.skills.map((skill) => ({
@@ -865,6 +937,7 @@ export class App implements OnInit {
       })),
       min_experience_years: this.draft.minimum,
       max_experience_years: this.draft.maximum,
+      vacancies: this.draft.vacancies,
     };
     const request = this.editingId
       ? this.http.patch(`/api/jobs/${this.editingId}`, { ...body, expected_version: this.editingVersion })
@@ -1156,6 +1229,7 @@ export class App implements OnInit {
       this.reviewLoading = false;
       this.selectedApplication = null;
     }
+    if (section !== 'jobs') this.resetReviewOrder();
     this.section = section;
     this.menuOpen = false;
     if (section === 'dashboard' || section === 'jobs') this.loadPersonalAnalytics();
@@ -1298,6 +1372,7 @@ export class App implements OnInit {
     if (this.section === 'applications' && !this.reviewOpen) this.applicationsScroll = window.scrollY;
     const requestId = ++this.reviewRequest;
     this.restoreApplicationsScroll = false;
+    this.resetReviewOrder();
     this.section = 'applications';
     this.menuOpen = false;
     this.reviewOpen = true;
@@ -1565,7 +1640,7 @@ export class App implements OnInit {
   }
 
   private emptyDraft(): JobDraft {
-    return { title: '', skills: [], minimum: null, maximum: null };
+    return { title: '', skills: [], minimum: null, maximum: null, vacancies: null };
   }
 
   private emptyFilters(): ApplicationFilters {

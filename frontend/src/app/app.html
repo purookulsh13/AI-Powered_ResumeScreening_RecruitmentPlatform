@@ -384,7 +384,7 @@
                         @else { {{ applicationCount(job.id) }} }
                       </td>
                       <td><button type="button" class="secondary" [disabled]="jobFormOpen"
-                        (click)="selectedJobId = job.id">View Details</button></td>
+                        (click)="selectJob(job)">View Details</button></td>
                     </tr>
                   }
                 </tbody>
@@ -396,6 +396,7 @@
           <section class="card job-details">
             <h3>Job details: {{ job.title }}</h3>
             <p>Experience: {{ job.min_experience_years }}–{{ job.max_experience_years }} years</p>
+            <p>Vacancies: {{ job.vacancies ?? 'Not specified' }}</p>
             <p>My uploads:
               @if (personalLoading) { Loading... }
               @else if (personalFailed || !personalAnalytics) { Unavailable }
@@ -411,6 +412,46 @@
               <button type="button" class="secondary" [disabled]="busy || savedLoading || savedFailed"
                 (click)="toggleSaved(job)">{{ isSaved(job) ? 'Remove bookmark' : 'Save job' }}</button>
             </div>
+            <h4>Suggested review order</h4>
+            <p>Decision support only. All applications remain available and HR makes every hiring decision.</p>
+            <button type="button" class="secondary" [attr.aria-expanded]="showReviewOrder"
+              [disabled]="jobFormOpen" (click)="toggleReviewOrder()">
+              {{ showReviewOrder ? 'Hide suggested review order' : 'Show suggested review order' }}
+            </button>
+            @if (showReviewOrder) {
+              @if (reviewOrderLoading) { <p role="status">Loading suggested review order...</p> }
+              @else if (reviewOrderFailed) {
+                <p>Suggested review order could not be loaded.</p>
+                <button type="button" class="secondary" (click)="loadReviewOrder()">Retry</button>
+              } @else if (reviewOrder; as order) {
+                <p>Formula: {{ order.formula }}. Both must-have and nice-to-have skills are included;
+                  experience is not. Percentages are rounded for display; ties use unrounded values.</p>
+                <p>Results reflect the last calculation.</p>
+                <button type="button" class="secondary" (click)="loadReviewOrder()">Refresh order</button>
+                @if (!order.ordered.length && !order.needs_review.length) { <p>No applications for this job yet.</p> }
+                @if (order.ordered.length) {
+                  <ul class="list">
+                    @for (item of order.ordered; track item.application_id) {
+                      <li><div><strong>{{ item.display_name }}</strong> — {{ item.percentage }}%
+                        ({{ item.matched_weight }} / {{ item.total_weight }} weight),
+                        position {{ item.rank }}{{ item.tied ? ' — tied' : '' }}</div>
+                        <button type="button" class="secondary" (click)="openApplication(item.application_id)">Review</button>
+                      </li>
+                    }
+                  </ul>
+                }
+                @if (order.needs_review.length) {
+                  <h5>Needs HR review — not ordered</h5>
+                  <ul class="list">
+                    @for (item of order.needs_review; track item.application_id) {
+                      <li><div><strong>{{ item.display_name }}</strong> — {{ item.reason }}</div>
+                        <button type="button" class="secondary" (click)="openApplication(item.application_id)">Review</button>
+                      </li>
+                    }
+                  </ul>
+                }
+              }
+            }
           </section>
         }
         @if (jobFormOpen) {
@@ -423,6 +464,7 @@
                 <label>Minimum experience (years) <input name="minimum" type="number" min="0" step="any" [(ngModel)]="draft.minimum" required></label>
                 <label>Maximum experience (years) <input name="maximum" type="number" min="0" step="any" [(ngModel)]="draft.maximum" required></label>
               </div>
+              <label>Vacancies (optional) <input name="vacancies" type="number" min="1" max="9007199254740991" step="1" [(ngModel)]="draft.vacancies"></label>
               <div class="actions">
                 <button type="submit" [disabled]="busy">{{ editingId ? 'Save changes' : 'Create job' }}</button>
                 <button type="button" class="secondary" [disabled]="busy" (click)="cancelEdit()">Cancel</button>

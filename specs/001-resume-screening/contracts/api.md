@@ -8,18 +8,18 @@ Candidate-detail corrections via `PATCH /applications/{application_id}/details` 
 They remain below only as deferred design reference. Matching, summary, status, search and the
 shared analysis lock are implemented; browser verification of search remains pending.
 
-## HR insights contracts — section 1 implemented; sections 2–4 not built
+## HR insights contracts — sections 1–2 implemented; sections 3–4 not built
 
-The first three rows are implemented. The remaining approved changes are planned and not yet
-implemented; older baseline descriptions below may describe behavior before section 1.
+The first five rows are implemented. The remaining approved changes are planned and not yet
+implemented; older baseline descriptions below may describe behavior before sections 1–2.
 
-| Route | Role | Proposed contract |
+| Route | Role | Contract |
 |---|---|---|
 | `POST /jobs/{job_id}/applications` | HR | Commit the accepted application/resume before automatic matching. Return the existing application fields plus `automatic_matching` with an explicit `state` (`completed`, `cannot_verify`, or `failed`) and an error code/message when applicable. Matching failure does not roll back the upload; retry matching on the existing application. An unknown response still requires checking Applications before re-upload. |
 | `POST /applications/{application_id}/matching` | HR | Permit readable-text matching even for an incomplete profile. Retain the canonical matcher, source verification, lock, stale checks and explicit failures. |
 | `PATCH /applications/{application_id}/status` | HR | For a new `Not Proceeding` transition, require `confirmed: true` and a nonblank `reason` alongside `expected_version`. Save the reason in HR-only history atomically; reject missing confirmation/reason or stale versions without changes. Other statuses retain their existing contract. |
-| `POST /jobs`, `PATCH /jobs/{job_id}` | HR | Accept optional nullable `vacancies`; non-null values must be positive integers. Edits use `expected_version`. |
-| `GET /jobs/{job_id}/review-order` | HR | Return the displayed formula, an `ordered` list with application ID, display name, matched/total weights and percentage, and a separate `needs_review` list with application ID, display name and reason. Include every job application; equal unrounded values tie. Do not return an automated decision or change status. |
+| `POST /jobs`, `PATCH /jobs/{job_id}` | HR | Accept optional nullable `vacancies`; non-null values must be positive integers within SQLite's signed 64-bit range. Edits use `expected_version`; an omitted field preserves the existing value. |
+| `GET /jobs/{job_id}/review-order` | HR | Return the displayed formula, an `ordered` list with application ID, display name, matched/total weights as decimal strings, percentage rounded to two decimals, rank and tied flag; return a separate `needs_review` list with application ID, display name and reason. Include every job application; equal unrounded values tie. Do not return an automated decision or change status. |
 | `POST /applications/{application_id}/review` | HR | After the profile has loaded for an explicit review, idempotently record the current HR user's first review of this application. Return success for repeated opens; do not allow a client-supplied actor. |
 | `GET /me/recruitment-analytics` | HR | Preserve existing fields; add counts for distinct reviews, pending reviews and actor-attributed status changes, plus recent activity scoped to the signed-in user. |
 | `GET /admin/jobs`, `GET /admin/reports` | Admin | Add per-job vacancies/current hired counts and per-HR existing jobs created, uploads, distinct reviews and current hires. Unknown attribution is disclosed, never invented. Return no candidate details here. |

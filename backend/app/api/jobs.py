@@ -1,14 +1,23 @@
+import json
 import sqlite3
 import uuid
+from decimal import Decimal, localcontext
+from fractions import Fraction
 
 from fastapi import APIRouter, Depends, Response
 
-from ..db import record_audit, saved_job_ids, set_saved_job
+from ..db import get_matches, record_audit, saved_job_ids, set_saved_job
 from ..schemas import JobInput, JobUpdate, VersionInput
 from .dependencies import get_db, require_hr
 from .errors import api_error
 
 router = APIRouter(prefix="/api/jobs")
+
+
+def weight_text(weight: Fraction) -> str:
+    with localcontext() as context:
+        context.prec = max(len(str(abs(weight.numerator))), len(str(weight.denominator))) + 350
+        return str(Decimal(weight.numerator) / Decimal(weight.denominator))
 
 
 def get_job(db: sqlite3.Connection, job_id: str):
@@ -47,6 +56,76 @@ def list_saved_jobs(user=Depends(require_hr), db: sqlite3.Connection = Depends(g
     return [get_job(db, job_id) for job_id in saved_job_ids(db, user["id"])]
 
 
+@router.get("/{job_id}/review-order")
+def review_order(job_id: str, user=Depends(require_hr), db: sqlite3.Connection = Depends(get_db)):
+    with db:
+        db.execute("BEGIN")
+        job = get_job(db, job_id)
+        weights = {skill["id"]: Fraction(Decimal(str(skill["weight"]))) for skill in job["skills"]}
+        total = sum(weights.values(), Fraction())
+        applications = db.execute(
+            """SELECT a.id, r.extracted_text, f.corrected_values, e.data_json
+               FROM applications a
+               LEFT JOIN resumes r ON r.application_id = a.id
+               LEFT JOIN field_corrections f ON f.application_id = a.id
+               LEFT JOIN extraction_results e ON e.id = (
+                   SELECT id FROM extraction_results WHERE resume_id = r.id ORDER BY rowid DESC LIMIT 1
+               )
+               WHERE a.job_id = ? ORDER BY a.created_at, a.rowid""",
+            (job_id,),
+        ).fetchall()
+        scored = []
+        needs_review = []
+        for application in applications:
+            original = json.loads(application["data_json"] or "{}")
+            corrections = json.loads(application["corrected_values"] or "{}")
+            name = ({**original, **corrections}.get("name") or "").strip() or "Unnamed candidate"
+            entry = {"application_id": application["id"], "display_name": name}
+            if not (application["extracted_text"] or "").strip():
+                needs_review.append({**entry, "reason": "No readable resume text."})
+                continue
+            if not total or application["corrected_values"] is None:
+                needs_review.append({**entry, "reason": "Skill results are missing."})
+                continue
+            matches = get_matches(db, application["id"])
+            by_skill = {match["job_skill_id"]: match for match in matches}
+            if any(skill_id not in by_skill for skill_id in weights):
+                needs_review.append({**entry, "reason": "Skill results are missing."})
+                continue
+            current = [by_skill[skill_id] for skill_id in weights]
+            if any(match["freshness"] != "Current" for match in current):
+                needs_review.append({**entry, "reason": "Skill results are outdated."})
+                continue
+            if any(
+                match["verification"] == "unverified"
+                or match["status"] not in ("matched", "not_found")
+                or (match["status"] == "matched"
+                    and (match["verification"] != "verified" or not match["source_line"]))
+                for match in current
+            ):
+                needs_review.append({**entry, "reason": "Skill results require HR verification."})
+                continue
+            matched = sum((weights[match["job_skill_id"]] for match in current
+                           if match["status"] == "matched"), Fraction())
+            score = matched / total
+            scored.append((score, {
+                **entry, "matched_weight": weight_text(matched), "total_weight": weight_text(total),
+                "percentage": round(float(score * 100), 2),
+            }))
+        scored.sort(key=lambda item: item[0], reverse=True)
+        ordered = []
+        for index, (score, entry) in enumerate(scored):
+            tied = (index > 0 and scored[index - 1][0] == score) or (
+                index + 1 < len(scored) and scored[index + 1][0] == score
+            )
+            rank = ordered[-1]["rank"] if index and scored[index - 1][0] == score else index + 1
+            ordered.append({**entry, "rank": rank, "tied": tied})
+    return {
+        "formula": "Verified matched skill weights / all job skill weights × 100",
+        "ordered": ordered, "needs_review": needs_review,
+    }
+
+
 @router.put("/{job_id}/saved", status_code=204)
 def save_job(job_id: str, user=Depends(require_hr), db: sqlite3.Connection = Depends(get_db)):
     if not set_saved_job(db, user["id"], job_id, True):
@@ -68,8 +147,10 @@ def create_job(payload: JobInput, user=Depends(require_hr), db: sqlite3.Connecti
         db.execute("BEGIN IMMEDIATE")
         skills = resolve_skills(db, payload.skills)
         db.execute(
-            "INSERT INTO jobs (id, title, min_experience_years, max_experience_years, created_by) VALUES (?, ?, ?, ?, ?)",
-            (job_id, payload.title, payload.min_experience_years, payload.max_experience_years, user["id"]),
+            """INSERT INTO jobs (id, title, min_experience_years, max_experience_years, created_by, vacancies)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (job_id, payload.title, payload.min_experience_years, payload.max_experience_years,
+             user["id"], payload.vacancies),
         )
         db.executemany(
             """INSERT INTO job_skills
@@ -78,7 +159,10 @@ def create_job(payload: JobInput, user=Depends(require_hr), db: sqlite3.Connecti
             [(str(uuid.uuid4()), job_id, row["id"], row["display_name"], row["display_name"].casefold(),
               skill.requirement_type, skill.weight) for row, skill in skills],
         )
-        record_audit(db, user["id"], "JOB_CREATED", job_id, {"fields": ["title", "requirements"]})
+        fields = ["title", "requirements"]
+        if payload.vacancies is not None:
+            fields.append("vacancies")
+        record_audit(db, user["id"], "JOB_CREATED", job_id, {"fields": fields})
     return get_job(db, job_id)
 
 
@@ -89,6 +173,7 @@ def edit_job(job_id: str, payload: JobUpdate, user=Depends(require_hr), db: sqli
         job = get_job(db, job_id)
         if job["version"] != payload.expected_version:
             raise api_error(409, "STALE_VERSION", "Someone else updated this record. Reload and try again.")
+        vacancies = payload.vacancies if "vacancies" in payload.model_fields_set else job["vacancies"]
         skills = resolve_skills(db, payload.skills)
         old_skills = {s["catalog_skill_id"]: s for s in job["skills"]}
         new_skills = {row["id"]: (row, skill) for row, skill in skills}
@@ -99,10 +184,10 @@ def edit_job(job_id: str, payload: JobUpdate, user=Depends(require_hr), db: sqli
             or job["max_experience_years"] != payload.max_experience_years
         )
         db.execute(
-            """UPDATE jobs SET title = ?, min_experience_years = ?, max_experience_years = ?,
+            """UPDATE jobs SET title = ?, min_experience_years = ?, max_experience_years = ?, vacancies = ?,
                requirements_revision = requirements_revision + ?, version = version + 1,
                updated_at = CURRENT_TIMESTAMP WHERE id = ?""",
-            (payload.title, payload.min_experience_years, payload.max_experience_years, int(changed), job_id),
+            (payload.title, payload.min_experience_years, payload.max_experience_years, vacancies, int(changed), job_id),
         )
         for catalog_id, old in old_skills.items():
             if catalog_id not in new_skills:
@@ -129,6 +214,8 @@ def edit_job(job_id: str, payload: JobUpdate, user=Depends(require_hr), db: sqli
             fields.append("title")
         if changed:
             fields.append("requirements")
+        if job["vacancies"] != vacancies:
+            fields.append("vacancies")
         record_audit(db, user["id"], "JOB_UPDATED", job_id, {"fields": fields})
     return get_job(db, job_id)
 

@@ -200,10 +200,41 @@ def test_admin_job_migration_preserves_legacy_data_and_is_idempotent(tmp_path):
     with sqlite3.connect(database) as db:
         assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
-        assert db.execute("SELECT title, version, created_by, is_archived FROM jobs").fetchone() == (
-            "Legacy job", 4, None, 0,
+        assert db.execute("SELECT title, version, created_by, is_archived, vacancies FROM jobs").fetchone() == (
+            "Legacy job", 4, None, 0, None,
         )
         assert db.execute("SELECT status, uploaded_by FROM applications").fetchone() == ("In Review", None)
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("UPDATE jobs SET vacancies = 0 WHERE id = 'job'")
+
+
+def test_job_vacancies_are_validated_versioned_and_optional(client):
+    browser, _ = client
+    hr_id, admin_headers = create_hr(browser)
+    with TestClient(browser.app) as hr:
+        headers = login(hr, "hr", "synthetic-hr-password")
+        payload = {"title": "Engineer", "skills": job_skills(hr, "Python"),
+                   "min_experience_years": 0, "max_experience_years": 4}
+        for invalid in (0, -1, 1.5, True, "2", 9223372036854775808):
+            assert hr.post("/api/jobs", headers=headers, json={**payload, "vacancies": invalid}).status_code == 422
+        job = hr.post("/api/jobs", headers=headers, json={**payload, "vacancies": 3}).json()
+        assert job["vacancies"] == 3 and job["requirements_revision"] == 1
+        url = f"/api/jobs/{job['id']}"
+        updated = hr.patch(url, headers=headers, json={**payload, "vacancies": 4, "expected_version": 1})
+        assert updated.status_code == 200
+        assert updated.json()["vacancies"] == 4 and updated.json()["requirements_revision"] == 1
+        assert hr.patch(url, headers=headers, json={**payload, "vacancies": 5, "expected_version": 1}).status_code == 409
+        legacy = hr.patch(url, headers=headers, json={**payload, "expected_version": 2})
+        assert legacy.json()["vacancies"] == 4
+        cleared = hr.patch(url, headers=headers, json={**payload, "vacancies": None, "expected_version": 3})
+        assert cleared.json()["vacancies"] is None
+        assert browser.get(f"{url}/review-order").status_code == 403
+        assert hr.get("/api/jobs/unknown/review-order").status_code == 404
+        with TestClient(browser.app) as anonymous:
+            assert anonymous.get(f"{url}/review-order").status_code == 401
+        assert browser.patch(f"/api/admin/hr-users/{hr_id}", headers=admin_headers,
+                             json={"is_active": False}).status_code == 200
+        assert hr.get(f"{url}/review-order").status_code == 401
 
 
 def test_admin_audit_is_filtered_append_only_and_contains_no_free_text(client):

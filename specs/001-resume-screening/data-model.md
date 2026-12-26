@@ -6,13 +6,13 @@
 and legacy-column migrations in `backend/app/services/skills.py` and `backend/app/db.py`.
 B3/B4 entities below are deferred designs, not existing tables.
 
-## HR insights data changes — section 1 implemented; sections 2–4 not built
+## HR insights data changes — sections 1–2 implemented; sections 3–4 not built
 
-Only the status-history reason below is implemented; the other changes remain planned:
+The job vacancies and status-history reason below are implemented; review records remain planned:
 
-| Entity.field | Proposed meaning |
+| Entity.field | Meaning |
 |---|---|
-| `Job.vacancies` | Nullable positive integer; null means not specified. Existing jobs remain null. Changes use the existing job version but do not invalidate matching or change the requirements revision. |
+| `Job.vacancies` | Implemented nullable positive SQLite integer; null means not specified. Existing jobs remain null. Changes use the existing job version but do not invalidate matching or change the requirements revision. |
 | `ApplicationStatusHistory.reason` | Implemented nullable text; required and nonblank for new HR transitions to `Not Proceeding`, null for other new transitions and legacy rows. Visible only to HR. |
 | `ApplicationReview.application_id`, `ApplicationReview.hr_user_id` | Foreign keys with a unique pair: one explicit review per HR user and application. |
 | `ApplicationReview.first_reviewed_at` | UTC timestamp of that user's first explicit review; repeated opens do not increment the distinct count. |
@@ -23,7 +23,7 @@ changes are counted from history by actor; current hires are attributed to the a
 recent transition to `Hired`. Existing job/upload counts use known creator/uploader attribution;
 deleted and unattributed historical records remain unavailable.
 
-Review order is derived, not stored: for current, complete, non-unverified per-skill results,
+Review order is implemented as derived, not stored: for current, complete, non-unverified per-skill results,
 divide the sum of weights for verified matches by the sum of weights of all job skills and
 multiply by 100. Include both requirement types. Missing, stale, unreadable or unverified results
 are excluded from the ordered group, not from visibility. Compare unrounded values to identify
@@ -360,6 +360,8 @@ unexpired application lock and compare its input snapshot. If inputs changed, ma
 Retrieved passages feed the same matching call and do not create another MatchResult.
 
 ### Weighted match result (B4, Deferred; not implemented)
+
+The separate HR-insights review order above is implemented without B4 retrieval.
 
 The score is derived from the effective canonical per-skill results and current positive
 weights; it is not an LLM result or a separate match. It is tied to the job revision, weight

@@ -27,7 +27,9 @@ Application Review replaces the list in place, loads the candidate and restores 
 and scroll on Back, with a warning for unsaved edits. There is no separate review URL.
 
 Job Openings shows personal job and upload totals, jobs without personal uploads, title and
-required-skill filters, and per-job details with existing edit, delete and bookmark controls.
+required-skill filters, optional informational vacancies, and per-job details. HR can opt in to
+a suggested review order based on verified skills and weights; unresolved results remain visible
+separately. The displayed calculation is decision support, not a hiring decision.
 HR analytics exclude records with unknown historical attribution; an unavailable response is
 not shown as zero. Existing job and application lists remain shared among HR users.
 
@@ -80,7 +82,7 @@ deferred entities and fields.
 | Tables | Key fields and relationships |
 |---|---|
 | `users`, `sessions`, `login_backoff` | User login, role and password hash; sessions belong to users; failed-login backoff is per login name. |
-| `jobs`, `job_skills` | Job title, experience range and revision; skills belong to a job and reference the catalog, with requirement type and weight. |
+| `jobs`, `job_skills` | Job title, optional vacancies, experience range and revision; skills belong to a job and reference the catalog, with requirement type and weight. |
 | `saved_jobs` | Per-HR bookmarks referencing users and jobs; deleted jobs remove their bookmarks. |
 | `skill_catalog`, `skill_aliases` | Canonical skills and categories; aliases may refer to multiple skills. |
 | `candidates`, `applications` | Candidate identity email; each application links one candidate to one job and has a status and version. |
@@ -167,9 +169,10 @@ Automated extraction, matching and suggestion tests mock Gemini. A successful li
 the complete end-to-end journey and browser filter check were not independently verified in
 this documentation run.
 
-Verification on 27 December 2026: backend **108 passed**, frontend **63 passed**, build
-**passed** with initial-bundle and component-CSS budget warnings. No live AI call, manual browser
-journey or clean-install check was run.
+Verification on 27 December 2026: backend **111 passed**, frontend **65 passed**, build
+**passed** with initial-bundle and component-CSS budget warnings. The user manually checked
+sections 1–2. Live AI and the complete browser journey were not independently verified in
+this run; no clean-install check was run.
 
 Automated checks, starting at the project root:
 
@@ -192,12 +195,13 @@ cd ..\frontend
 
 ### Not implemented
 
-- Candidate/application deletion; scanned-PDF OCR; B3 match overrides; B4 score and retrieval.
+- Candidate/application deletion; scanned-PDF OCR; B3 match overrides; B4 retrieval and workflow.
 - Profile editing or password changes.
 
 ### Partly implemented
 
-- Skill weights and requirement types are stored, but no score or percentage is calculated.
+- The optional per-job review order uses existing skill weights; B4 retrieval remains deferred.
+- Vacancy entry in the browser is limited to positive safe integers (up to 9007199254740991).
 - Filters are implemented and covered by component/API tests; browser verification is pending.
 - Sidebar sections use in-page navigation, not separate URLs; mobile layout and theme contrast
   have not been manually verified.

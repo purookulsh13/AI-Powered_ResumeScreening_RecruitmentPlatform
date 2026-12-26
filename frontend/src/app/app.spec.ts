@@ -748,7 +748,8 @@ describe('App', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
-    const job = { id: 'job', title: 'Engineer', skills: [], min_experience_years: 0, max_experience_years: 3, version: 1 };
+    const job = { id: 'job', title: 'Engineer', skills: [], min_experience_years: 0,
+      max_experience_years: 3, vacancies: null, version: 1 };
     http.expectOne('/api/jobs').flush([job]);
     http.expectOne('/api/applications').flush([]);
     fixture.detectChanges();
@@ -931,12 +932,12 @@ describe('App', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     const app = fixture.componentInstance;
-    app.draft = { title: 'Engineer', minimum: 1, maximum: 3,
+    app.draft = { title: 'Engineer', minimum: 1, maximum: 3, vacancies: 2,
       skills: [{ catalogSkillId: 'p', displayName: 'Python', requirementType: 'must_have', weight: 1 }] };
     app.saveJob();
     const request = http.expectOne('/api/jobs');
     expect(request.request.method).toBe('POST');
-    expect(request.request.body).toEqual({ title: 'Engineer', min_experience_years: 1, max_experience_years: 3,
+    expect(request.request.body).toEqual({ title: 'Engineer', min_experience_years: 1, max_experience_years: 3, vacancies: 2,
       skills: [{ catalog_skill_id: 'p', requirement_type: 'must_have', weight: 1 }] });
     request.flush({ id: 'job' });
     http.expectOne('/api/jobs').flush([{ id: 'job', title: 'Engineer', skills: [],
@@ -945,6 +946,92 @@ describe('App', () => {
     fixture.detectChanges();
     expect(element.querySelector('tbody')?.textContent).toContain('Engineer');
     expect(element.querySelector('.job-form')).toBeNull();
+  });
+
+  it('keeps review order off until requested and displays ties, inputs and unresolved applications', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
+    const job = { id: 'job', title: 'Engineer', skills: [], min_experience_years: 0,
+      max_experience_years: 3, vacancies: 2, version: 1 };
+    http.expectOne('/api/jobs').flush([job]);
+    http.expectOne('/api/applications').flush([]);
+    const app = fixture.componentInstance;
+    app.navigate('jobs');
+    http.expectOne('/api/jobs/saved').flush([]);
+    http.expectOne('/api/jobs').flush([job]);
+    http.expectOne('/api/applications').flush([]);
+    app.selectJob(job);
+    fixture.detectChanges();
+    http.expectNone('/api/jobs/job/review-order');
+    expect(app.showReviewOrder).toBe(false);
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Vacancies: 2');
+    app.toggleReviewOrder();
+    http.expectOne('/api/jobs/job/review-order').flush({
+      formula: 'Verified matched skill weights / all job skill weights × 100',
+      ordered: [
+        { application_id: 'a', display_name: 'Synthetic A', matched_weight: '2', total_weight: '3',
+          percentage: 66.67, rank: 1, tied: true },
+        { application_id: 'b', display_name: 'Synthetic B', matched_weight: '2', total_weight: '3',
+          percentage: 66.67, rank: 1, tied: true },
+      ],
+      needs_review: [{ application_id: 'c', display_name: 'Synthetic C', reason: 'Skill results are outdated.' }],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const text = (fixture.nativeElement as HTMLElement).querySelector('.job-details')?.textContent || '';
+    expect(text).toContain('2 / 3 weight');
+    expect(text).toContain('tied');
+    expect(text).toContain('Synthetic C');
+    expect(text).toContain('outdated');
+    expect(text).toContain('experience is not');
+    app.loadReviewOrder();
+    http.expectOne('/api/jobs/job/review-order').flush({}, { status: 500, statusText: 'Server Error' });
+    expect(app.reviewOrderFailed).toBe(true);
+    app.loadReviewOrder();
+    http.expectOne('/api/jobs/job/review-order').flush({ formula: 'Formula', ordered: [], needs_review: [] });
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('No applications for this job yet.');
+    expect(app.error).toBe('');
+    app.loadReviewOrder();
+    http.expectOne('/api/jobs/job/review-order').flush({
+      formula: 'Formula', ordered: [],
+      needs_review: [{ application_id: 'c', display_name: 'Synthetic C', reason: 'Missing results.' }],
+    });
+    fixture.detectChanges();
+    const review = (fixture.nativeElement as HTMLElement).querySelector('.job-details .list button') as HTMLButtonElement;
+    review.click();
+    http.expectOne('/api/applications/c').flush({
+      id: 'c', job_id: 'job', job_title: 'Engineer', status: 'New', version: 1,
+      candidate_version: 1, correction_version: 1, processing_state: 'COMPLETED', failure_code: null,
+      original: {}, effective: {}, corrections: {}, verification: {}, missing: [],
+    });
+    expect(app.reviewOpen).toBe(true);
+    expect(app.selectedApplication?.id).toBe('c');
+    expect(app.showReviewOrder).toBe(false);
+  });
+
+  it('does not display an earlier job order after switching jobs', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
+    const first = { id: 'first', title: 'First', skills: [], min_experience_years: 0,
+      max_experience_years: 1, vacancies: null, version: 1 };
+    const second = { ...first, id: 'second', title: 'Second' };
+    http.expectOne('/api/jobs').flush([first, second]);
+    http.expectOne('/api/applications').flush([]);
+    const app = fixture.componentInstance;
+    app.selectJob(first);
+    app.toggleReviewOrder();
+    const oldRequest = http.expectOne('/api/jobs/first/review-order');
+    app.selectJob(second);
+    expect(app.showReviewOrder).toBe(false);
+    app.toggleReviewOrder();
+    const newRequest = http.expectOne('/api/jobs/second/review-order');
+    oldRequest.flush({ formula: 'Old job', ordered: [], needs_review: [] });
+    expect(app.reviewOrder).toBeNull();
+    newRequest.flush({ formula: 'Current job', ordered: [], needs_review: [] });
+    expect(app.reviewOrder?.formula).toBe('Current job');
   });
 
   it('keeps unsaved job edits on a version conflict and reloads the latest version', async () => {
@@ -956,13 +1043,18 @@ describe('App', () => {
         id: 'skill', catalog_skill_id: 'catalog-skill', display_name: 'Python',
         requirement_type: 'must_have' as const, weight: 1,
       }],
-      min_experience_years: 1, max_experience_years: 4, version: 1,
+      min_experience_years: 1, max_experience_years: 4, vacancies: null, version: 1,
     };
     http.expectOne('/api/jobs').flush([job]);
     http.expectOne('/api/applications').flush([]);
     const app = fixture.componentInstance;
     app.edit(job);
     app.draft.title = 'Unsaved change';
+    app.draft.vacancies = 0;
+    app.saveJob();
+    expect(app.error).toContain('positive whole number');
+    http.expectNone('/api/jobs/job');
+    app.draft.vacancies = 5;
     app.saveJob();
     http.expectOne('/api/jobs/job').flush(
       { error: { code: 'STALE_VERSION', message: 'Someone else updated this record. Reload and try again.' } },
@@ -970,6 +1062,7 @@ describe('App', () => {
     );
     expect(app.stale).toBe(true);
     expect(app.draft.title).toBe('Unsaved change');
+    expect(app.draft.vacancies).toBe(5);
     app.loadJobs(true);
     http.expectOne('/api/jobs').flush([{ ...job, title: 'Latest', version: 2 }]);
     await fixture.whenStable();

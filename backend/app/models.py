@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     min_experience_years REAL NOT NULL CHECK (min_experience_years >= 0),
     max_experience_years REAL NOT NULL CHECK (max_experience_years >= min_experience_years),
     created_by TEXT REFERENCES users(id), is_archived INTEGER NOT NULL DEFAULT 0 CHECK(is_archived IN (0, 1)),
+    vacancies INTEGER CHECK(vacancies IS NULL OR (typeof(vacancies) = 'integer' AND vacancies > 0)),
     requirements_revision INTEGER NOT NULL DEFAULT 1, version INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );

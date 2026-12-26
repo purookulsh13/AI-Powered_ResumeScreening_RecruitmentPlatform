@@ -79,6 +79,7 @@ class JobInput(StrictModel):
     skills: list[JobSkillInput] = Field(min_length=1)
     min_experience_years: float = Field(ge=0, allow_inf_nan=False)
     max_experience_years: float = Field(ge=0, allow_inf_nan=False)
+    vacancies: int | None = Field(default=None, gt=0, le=9223372036854775807, strict=True)
 
     @field_validator("title")
     @classmethod

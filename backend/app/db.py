@@ -33,17 +33,19 @@ def record_audit(connection: sqlite3.Connection, actor_id: str | None, action: s
         "HR_CREATED": {"is_active": True}, "HR_ACTIVATED": {"is_active": True},
         "HR_DEACTIVATED": {"is_active": False}, "JOB_ARCHIVED": {"is_archived": True},
         "JOB_RESTORED": {"is_archived": False},
-        "JOB_CREATED": {"fields": ["title", "requirements"]},
     }
     if action not in AUDIT_TARGETS:
         raise ValueError("Invalid audit action")
     if action in fixed:
         valid = changes == fixed[action]
+    elif action == "JOB_CREATED":
+        valid = changes in ({"fields": ["title", "requirements"]},
+                            {"fields": ["title", "requirements", "vacancies"]})
     elif action == "JOB_UPDATED":
         fields = changes.get("fields")
         valid = (set(changes) == {"fields"} and isinstance(fields, list)
                  and len(set(fields)) == len(fields)
-                 and all(field in {"title", "requirements"} for field in fields))
+                 and all(field in {"title", "requirements", "vacancies"} for field in fields))
     elif action == "STATUS_CHANGED":
         valid = (set(changes) == {"old_status", "new_status"}
                  and changes["old_status"] in AUDIT_STATUSES and changes["new_status"] in AUDIT_STATUSES)
@@ -241,6 +243,11 @@ def initialize(path: Path) -> None:
             connection.execute("ALTER TABLE jobs ADD COLUMN created_by TEXT REFERENCES users(id)")
         if "is_archived" not in job_columns:
             connection.execute("ALTER TABLE jobs ADD COLUMN is_archived INTEGER NOT NULL DEFAULT 0 CHECK(is_archived IN (0, 1))")
+        if "vacancies" not in job_columns:
+            connection.execute(
+                "ALTER TABLE jobs ADD COLUMN vacancies INTEGER "
+                "CHECK(vacancies IS NULL OR (typeof(vacancies) = 'integer' AND vacancies > 0))"
+            )
         application_columns = {row["name"] for row in connection.execute("PRAGMA table_info(applications)")}
         if "uploaded_by" not in application_columns:
             connection.execute("ALTER TABLE applications ADD COLUMN uploaded_by TEXT REFERENCES users(id)")
