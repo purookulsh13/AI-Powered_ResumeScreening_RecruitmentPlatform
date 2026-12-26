@@ -18,9 +18,9 @@ On `ui-refresh`, add an HR-authorized `GET /api/dashboard` using existing person
 and profile data, without changing existing endpoints or the database. Build an Angular
 component and RxJS HTTP service with Signals state, a Chart.js status chart and accessible
 text, visibility-aware 30-second polling, skeletons and retry states. Preserve existing
-review navigation, status behavior, theme and decision-support notice. test authorization,
-personal scoping, state transitions and polling; build and update documentation. Stop for
-review before touching other screens.
+review navigation, status behavior, theme and decision-support notice. Test authorization,
+personal scoping, state transitions and polling. Broader screen-by-screen refresh remains
+deferred; the separately approved sidebar and in-place review changes are implemented.
 
 ## Approved skill-search and evidence change — implemented
 

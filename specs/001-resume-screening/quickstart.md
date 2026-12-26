@@ -16,7 +16,8 @@ and Previous/Next navigation are deferred.
 
 The HR dashboard uses `GET /api/dashboard` for personal counts and recent uploads, refreshing
 every 30 seconds only while its tab is visible. The status chart has an equivalent text list.
-Admin access to this endpoint is denied. Other screen refreshes await approval.
+Admin access to this endpoint is denied. Broader screen refreshes remain deferred; the
+separately approved sidebar and in-place review changes are implemented.
 
 Before any database migration, stop the backend and back up the database identified by
 `DATABASE_PATH` using SQLite's backup operation. The user has confirmed an integrity-checked

@@ -226,7 +226,8 @@ ranking. Keep the existing review action and decision-support notice. Provide a 
 with equivalent text, loading skeletons, empty and error states, and retry. Refresh every
 30 seconds only while the dashboard and browser tab are visible; refresh on returning to a
 visible dashboard. Respect reduced-motion preferences. Admin cannot access the HR dashboard
-data. Other screens are unchanged pending separate approval; manual visual review remains.
+data. Broader screen-by-screen refresh is deferred; the separately approved sidebar and
+in-place review changes are implemented. Manual visual review remains.
 
 **Acceptance criteria**:
 
