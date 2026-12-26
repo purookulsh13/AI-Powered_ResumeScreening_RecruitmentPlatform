@@ -336,6 +336,34 @@ describe('App', () => {
     delete document.documentElement.dataset['theme'];
   });
 
+  it('displays notifications and updates their read state', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'admin', login_name: 'admin', role: 'admin' });
+    http.expectOne('/api/admin/hr-users').flush([]);
+    http.expectOne('/api/admin/overview').flush({
+      counts: { active_hr: 0, inactive_hr: 0, jobs: 0, applications: 0 }, recent_activity: [],
+    });
+    const app = fixture.componentInstance;
+    app.navigateAdmin('notifications');
+    const notification = { id: 'n1', kind: 'LOGIN_BACKOFF', event_action: 'LOGIN_FAILED',
+      actor_user_id: null, target_id: null, created_at: '2026-01-01T00:00:00Z', is_read: false };
+    http.expectOne('/api/admin/notifications').flush([notification]);
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Repeated failed sign-ins');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Unread');
+    app.setNotificationRead(app.notifications[0]);
+    const request = http.expectOne('/api/admin/notifications/n1');
+    expect(request.request.body).toEqual({ is_read: true });
+    request.flush({ ...notification, is_read: true });
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Mark unread');
+    app.loadNotifications();
+    http.expectOne('/api/admin/notifications').flush([], { status: 500, statusText: 'Error' });
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Notifications could not be loaded');
+  });
+
   it('uses the platform theme only when no browser preference exists', () => {
     localStorage.removeItem('resume-screening-theme');
     const fixture = TestBed.createComponent(App);

@@ -42,6 +42,9 @@
           <button type="button" [class.active]="adminSection === 'admin-settings'"
             [attr.aria-current]="adminSection === 'admin-settings' ? 'page' : null"
             (click)="navigateAdmin('admin-settings')">⚙ &nbsp; System Settings</button>
+          <button type="button" [class.active]="adminSection === 'notifications'"
+            [attr.aria-current]="adminSection === 'notifications' ? 'page' : null"
+            (click)="navigateAdmin('notifications')">♧ &nbsp; Notifications</button>
           <button type="button" [class.active]="adminSection === 'profile'"
             [attr.aria-current]="adminSection === 'profile' ? 'page' : null"
             (click)="navigateAdmin('profile')">♙ &nbsp; Admin Profile</button>
@@ -137,6 +140,27 @@
                 <button type="button" class="secondary" [disabled]="busy" (click)="setActive(account, !account.is_active)">
                   {{ account.is_active ? 'Deactivate' : 'Activate' }}
                 </button>
+              </li>
+            }
+          </ul>
+        }
+      </section>
+      } @else if (adminSection === 'notifications') {
+      <section class="card">
+        <h2>Notifications</h2>
+        <p>In-app alerts for account changes and repeated failed sign-ins.</p>
+        <button type="button" class="secondary" [disabled]="notificationsLoading" (click)="loadNotifications()">Refresh</button>
+        @if (notificationsLoading) { <p role="status">Loading notifications...</p> }
+        @else if (notificationsFailed) { <p>Notifications could not be loaded.</p> }
+        @else if (!notifications.length) { <p>No notifications yet.</p> }
+        @else {
+          <ul class="list">
+            @for (notification of notifications; track notification.id) {
+              <li><div><strong>{{ notificationLabel(notification) }}</strong>
+                <p>{{ notification.is_read ? 'Read' : 'Unread' }} — {{ notification.created_at | date:'medium' }}</p>
+                <p>Account ID: {{ notification.target_id || 'Unknown' }}</p></div>
+                <button type="button" class="secondary" [disabled]="busy"
+                  (click)="setNotificationRead(notification)">{{ notification.is_read ? 'Mark unread' : 'Mark read' }}</button>
               </li>
             }
           </ul>

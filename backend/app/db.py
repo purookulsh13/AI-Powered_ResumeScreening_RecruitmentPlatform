@@ -27,7 +27,7 @@ AUDIT_STATUSES = {"New", "In Review", "Shortlisted", "Interview", "Offer", "Hire
 
 
 def record_audit(connection: sqlite3.Connection, actor_id: str | None, action: str,
-                 target_id: str | None, changes: dict | None = None) -> None:
+                 target_id: str | None, changes: dict | None = None) -> str:
     changes = changes or {}
     fixed = {
         "HR_CREATED": {"is_active": True}, "HR_ACTIVATED": {"is_active": True},
@@ -53,12 +53,56 @@ def record_audit(connection: sqlite3.Connection, actor_id: str | None, action: s
         valid = not changes
     if not valid:
         raise ValueError("Invalid audit change metadata")
+    event_id = str(uuid.uuid4())
     connection.execute(
         """INSERT INTO audit_events (id, actor_user_id, action, target_type, target_id, changes_json, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?)""",
-        (str(uuid.uuid4()), actor_id, action, AUDIT_TARGETS[action], target_id,
+        (event_id, actor_id, action, AUDIT_TARGETS[action], target_id,
          json.dumps(changes), datetime.now(timezone.utc).isoformat()),
     )
+    if action in {"HR_CREATED", "HR_ACTIVATED", "HR_DEACTIVATED"}:
+        notify_admins(connection, event_id, "ACCOUNT_CHANGED")
+    return event_id
+
+
+def notify_admins(connection: sqlite3.Connection, event_id: str, kind: str) -> None:
+    if kind not in {"ACCOUNT_CHANGED", "LOGIN_BACKOFF"}:
+        raise ValueError("Invalid notification kind")
+    now = datetime.now(timezone.utc).isoformat()
+    admins = connection.execute("SELECT id FROM users WHERE role = 'admin'").fetchall()
+    connection.executemany(
+        """INSERT INTO notifications (id, recipient_user_id, event_id, kind, created_at)
+           VALUES (?, ?, ?, ?, ?)""",
+        [(str(uuid.uuid4()), admin["id"], event_id, kind, now) for admin in admins],
+    )
+
+
+def admin_notifications(connection: sqlite3.Connection, user_id: str,
+                        notification_id: str | None = None) -> list[dict]:
+    rows = connection.execute(
+        """SELECT n.id, n.kind, n.created_at, n.read_at, a.action AS event_action,
+                  a.actor_user_id, a.target_id
+           FROM notifications n JOIN audit_events a ON a.id = n.event_id
+           WHERE n.recipient_user_id = ? AND (? IS NULL OR n.id = ?)
+           ORDER BY n.created_at DESC, n.rowid DESC""",
+        (user_id, notification_id, notification_id),
+    )
+    return [{**{key: row[key] for key in row.keys() if key != "read_at"},
+             "is_read": row["read_at"] is not None} for row in rows]
+
+
+def set_notification_read(connection: sqlite3.Connection, user_id: str, notification_id: str,
+                          is_read: bool) -> dict | None:
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        result = connection.execute(
+            """UPDATE notifications SET read_at = CASE WHEN ? THEN COALESCE(read_at, ?) ELSE NULL END
+               WHERE id = ? AND recipient_user_id = ?""",
+            (int(is_read), datetime.now(timezone.utc).isoformat(), notification_id, user_id),
+        )
+        if not result.rowcount:
+            return None
+        return admin_notifications(connection, user_id, notification_id)[0]
 
 
 def audit_events(connection: sqlite3.Connection, actor_id: str | None, action: str | None,
@@ -261,7 +305,9 @@ def authenticate_login(connection: sqlite3.Connection, name: str, password: str)
                        blocked_until = excluded.blocked_until""",
                 (name, failures, now + 600 if failures >= 5 else None),
             )
-            record_audit(connection, None, "LOGIN_FAILED", user["id"] if user else None)
+            event_id = record_audit(connection, None, "LOGIN_FAILED", user["id"] if user else None)
+            if failures == 5:
+                notify_admins(connection, event_id, "LOGIN_BACKOFF")
             return "invalid", None
         connection.execute("DELETE FROM login_backoff WHERE login_name = ?", (name,))
         return "ok", user

@@ -4,15 +4,29 @@ from datetime import date
 
 from fastapi import APIRouter, Depends
 
-from ..db import (AUDIT_TARGETS, admin_jobs, admin_overview, admin_reports, audit_events,
-                  platform_settings, record_audit, set_job_archived, set_platform_theme)
-from ..schemas import HRCreate, HRUpdate, JobArchiveInput, ThemeSettingInput
+from ..db import (AUDIT_TARGETS, admin_jobs, admin_notifications, admin_overview, admin_reports, audit_events,
+                  platform_settings, record_audit, set_job_archived, set_notification_read, set_platform_theme)
+from ..schemas import HRCreate, HRUpdate, JobArchiveInput, NotificationReadInput, ThemeSettingInput
 from ..core.security import SESSION_SECONDS, password_hash
 from ..services.pdf_processing import MAX_PDF_BYTES
 from .dependencies import get_db, require_admin
 from .errors import api_error
 
 router = APIRouter(prefix="/api/admin")
+
+
+@router.get("/notifications")
+def list_notifications(user=Depends(require_admin), db: sqlite3.Connection = Depends(get_db)):
+    return admin_notifications(db, user["id"])
+
+
+@router.patch("/notifications/{notification_id}")
+def update_notification(notification_id: str, payload: NotificationReadInput, user=Depends(require_admin),
+                        db: sqlite3.Connection = Depends(get_db)):
+    notification = set_notification_read(db, user["id"], notification_id, payload.is_read)
+    if notification is None:
+        raise api_error(404, "NOT_FOUND", "Notification not found.")
+    return notification
 
 
 @router.get("/settings")

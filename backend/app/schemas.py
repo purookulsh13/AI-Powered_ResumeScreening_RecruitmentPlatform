@@ -85,6 +85,10 @@ class ThemeSettingInput(VersionInput):
     default_theme: Literal["light", "dark", "system"]
 
 
+class NotificationReadInput(StrictModel):
+    is_read: bool = Field(strict=True)
+
+
 class StatusUpdate(VersionInput):
     status: ApplicationStatus
 

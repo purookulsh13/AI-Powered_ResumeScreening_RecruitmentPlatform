@@ -42,7 +42,7 @@ before Angular; no placeholders.
   personal dashboard/per-job counts, unknown history and no candidate data.
 - [x] T046 System Settings: Admin-only platform theme and read-only security information;
   test browser-preference precedence and never expose secrets.
-- [ ] T047 Notifications: per-Admin in-app account/backoff alerts, read/unread and isolation tests.
+- [x] T047 Notifications: per-Admin in-app account/backoff alerts, read/unread and isolation tests.
 - [ ] T048 Run backend/frontend suites and build; document actual behavior and limitations,
   including migration, incomplete prior history and anything unbuilt.
 

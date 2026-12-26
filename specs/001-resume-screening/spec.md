@@ -14,7 +14,7 @@ The following is approved and implementation is in progress. Existing behavior r
 until each section is built. The supplied Admin image is a layout reference; do not build
 its unrelated mock data or features. Preserve the existing theme and responsive layout.
 Users & Roles, read-only Admin Profile, Jobs Management, Audit Logs, Overview, Reports and
-System Settings are implemented and tested; Notifications are not yet built.
+System Settings and Notifications are implemented; final full-suite verification remains.
 
 1. **Users & Roles**: Admin creates, activates and deactivates HR accounts; only the fixed
    Admin and HR roles exist. Existing deactivation and session enforcement remain.

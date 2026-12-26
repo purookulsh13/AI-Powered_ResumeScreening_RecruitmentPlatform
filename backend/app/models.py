@@ -24,6 +24,12 @@ CREATE TRIGGER IF NOT EXISTS audit_events_no_update BEFORE UPDATE ON audit_event
 BEGIN SELECT RAISE(ABORT, 'Audit events are append-only'); END;
 CREATE TRIGGER IF NOT EXISTS audit_events_no_delete BEFORE DELETE ON audit_events
 BEGIN SELECT RAISE(ABORT, 'Audit events are append-only'); END;
+CREATE TABLE IF NOT EXISTS notifications (
+    id TEXT PRIMARY KEY, recipient_user_id TEXT NOT NULL REFERENCES users(id),
+    event_id TEXT NOT NULL REFERENCES audit_events(id),
+    kind TEXT NOT NULL CHECK(kind IN ('ACCOUNT_CHANGED', 'LOGIN_BACKOFF')),
+    created_at TEXT NOT NULL, read_at TEXT, UNIQUE(recipient_user_id, event_id)
+);
 CREATE TABLE IF NOT EXISTS platform_settings (
     id INTEGER PRIMARY KEY CHECK(id = 1),
     default_theme TEXT NOT NULL CHECK(default_theme IN ('light', 'dark', 'system')),

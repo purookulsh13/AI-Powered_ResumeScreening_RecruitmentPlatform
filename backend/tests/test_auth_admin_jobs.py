@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.db import initialize
+from app.core.security import password_hash
 from app.main import configure_privacy_logging, create_app
 from app.seed_admin import seed_admin
 
@@ -277,6 +278,40 @@ def test_admin_settings_are_authorized_versioned_and_never_expose_secrets(client
         assert hr.get("/api/admin/settings").status_code == 403
         assert hr.get("/api/auth/me").json()["default_theme"] == "dark"
         assert "password_hash" not in hr.get("/api/auth/me").text
+
+
+def test_admin_notifications_are_private_and_contain_no_candidate_data(client):
+    browser, database = client
+    with sqlite3.connect(database) as db:
+        db.execute("INSERT INTO users (id, login_name, password_hash, role) VALUES (?, ?, ?, 'admin')",
+                   ("second-admin", "second-admin", password_hash.hash("synthetic-second-password")))
+    hr_id, admin_headers = create_hr(browser)
+    with TestClient(browser.app) as other, TestClient(browser.app) as hr:
+        other_headers = login(other, "second-admin", "synthetic-second-password")
+        login(hr, "hr", "synthetic-hr-password")
+        assert hr.get("/api/admin/notifications").status_code == 403
+        for _ in range(5):
+            assert hr.post("/api/auth/login", json={
+                "login_name": "private@example.test", "password": "wrong",
+            }).status_code == 401
+        assert browser.patch(f"/api/admin/hr-users/{hr_id}", headers=admin_headers,
+                             json={"is_active": False}).status_code == 200
+        first = browser.get("/api/admin/notifications").json()
+        second = other.get("/api/admin/notifications").json()
+        assert [item["kind"] for item in first].count("LOGIN_BACKOFF") == 1
+        assert [item["kind"] for item in first].count("ACCOUNT_CHANGED") == 2
+        assert len(second) == len(first)
+        assert "private@example.test" not in str(first)
+        first_id = first[0]["id"]
+        second_id = second[0]["id"]
+        assert other.patch(f"/api/admin/notifications/{first_id}", headers=other_headers,
+                           json={"is_read": True}).status_code == 404
+        assert browser.patch(f"/api/admin/notifications/{first_id}", headers=admin_headers,
+                             json={"is_read": True}).json()["is_read"] is True
+        assert other.get("/api/admin/notifications").json()[0]["is_read"] is False
+        assert browser.patch(f"/api/admin/notifications/{first_id}", headers=admin_headers,
+                             json={"is_read": False}).json()["is_read"] is False
+        assert second_id != first_id
 
 
 def test_login_and_csrf_errors(client):

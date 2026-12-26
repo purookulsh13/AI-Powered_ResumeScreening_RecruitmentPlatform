@@ -57,6 +57,16 @@ interface AdminSettings {
   upload_limit_bytes: number;
 }
 
+interface AdminNotification {
+  id: string;
+  kind: 'ACCOUNT_CHANGED' | 'LOGIN_BACKOFF';
+  event_action: string;
+  actor_user_id: string | null;
+  target_id: string | null;
+  created_at: string;
+  is_read: boolean;
+}
+
 interface PersonalAnalytics {
   jobs: number;
   applications: number;
@@ -183,7 +193,7 @@ interface UploadRow {
 }
 
 type Section = 'dashboard' | 'jobs' | 'saved' | 'upload' | 'applications' | 'status' | 'profile' | 'settings';
-type AdminSection = 'overview' | 'users' | 'jobs' | 'audit' | 'reports' | 'admin-settings' | 'profile';
+type AdminSection = 'overview' | 'users' | 'jobs' | 'audit' | 'reports' | 'admin-settings' | 'notifications' | 'profile';
 type Theme = 'light' | 'dark' | 'system';
 
 @Component({
@@ -224,6 +234,10 @@ export class App implements OnInit {
   settingsLoading = false;
   settingsFailed = false;
   private settingsRequest = 0;
+  notifications: AdminNotification[] = [];
+  notificationsLoading = false;
+  notificationsFailed = false;
+  private notificationsRequest = 0;
   adminJobs: AdminJob[] = [];
   adminJobsLoading = false;
   adminJobsFailed = false;
@@ -349,6 +363,10 @@ export class App implements OnInit {
         this.settingsRequest++;
         this.settingsLoading = false;
         this.settingsFailed = false;
+        this.notifications = [];
+        this.notificationsRequest++;
+        this.notificationsLoading = false;
+        this.notificationsFailed = false;
         this.adminJobs = [];
         this.adminJobsLoading = false;
         this.adminJobsFailed = false;
@@ -416,6 +434,51 @@ export class App implements OnInit {
     if (section === 'audit') this.loadAudit();
     if (section === 'reports') this.loadReports();
     if (section === 'admin-settings') this.loadAdminSettings();
+    if (section === 'notifications') this.loadNotifications();
+  }
+
+  loadNotifications(): void {
+    const requestId = ++this.notificationsRequest;
+    this.error = '';
+    this.notificationsLoading = true;
+    this.notificationsFailed = false;
+    this.http.get<AdminNotification[]>('/api/admin/notifications').subscribe({
+      next: (notifications) => {
+        if (requestId !== this.notificationsRequest) return;
+        this.notifications = notifications;
+        this.notificationsLoading = false;
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => {
+        if (requestId !== this.notificationsRequest) return;
+        this.notificationsLoading = false;
+        this.notificationsFailed = true;
+        this.showError(error);
+      },
+    });
+  }
+
+  setNotificationRead(notification: AdminNotification): void {
+    this.begin();
+    this.http.patch<AdminNotification>(`/api/admin/notifications/${notification.id}`, {
+      is_read: !notification.is_read,
+    }).subscribe({
+      next: (updated) => {
+        this.notifications = this.notifications.map((item) => item.id === updated.id ? updated : item);
+        this.busy = false;
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => this.showError(error),
+    });
+  }
+
+  notificationLabel(notification: AdminNotification): string {
+    if (notification.kind === 'LOGIN_BACKOFF') return 'Repeated failed sign-ins';
+    const labels: Record<string, string> = {
+      HR_CREATED: 'HR account created', HR_ACTIVATED: 'HR account activated',
+      HR_DEACTIVATED: 'HR account deactivated',
+    };
+    return labels[notification.event_action] ?? 'HR account changed';
   }
 
   loadAdminSettings(): void {
