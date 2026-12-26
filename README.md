@@ -18,9 +18,15 @@ HR navigation includes Dashboard, Job Openings, Saved Jobs, Upload Resume, Appli
 Status, My Profile and Settings. Themes are saved in the browser; bookmarks belong to the
 signed-in HR user. Upload queues up to 10 PDFs for one job, processing them sequentially.
 
-Job Openings shows job and application totals, jobs without applications, title and
+Job Openings shows personal job and upload totals, jobs without personal uploads, title and
 required-skill filters, and per-job details with existing edit, delete and bookmark controls.
-Counts use the unfiltered application list; an unavailable response is not shown as zero.
+HR analytics exclude records with unknown historical attribution; an unavailable response is
+not shown as zero. Existing job and application lists remain shared among HR users.
+
+The Admin workspace provides account management, job archiving, audit logs, aggregate
+overview and reports, system theme settings, and in-app account/security notifications.
+Admin cannot access candidate details or perform HR review actions. HR cannot access Admin APIs.
+Archived jobs retain applications but reject new uploads.
 
 | Technology | Reason |
 |---|---|
@@ -68,6 +74,8 @@ deferred entities and fields.
 | `application_status_history` | Application, old and new status, HR actor and change time. |
 | `resumes`, `extraction_results`, `field_corrections` | One resume per application, extraction attempts and verification, and application-specific HR corrections. |
 | `match_results`, `summaries`, `analysis_locks` | Skill results and summaries with evidence and snapshots; one time-limited analysis lock per application. |
+| `audit_events`, `notifications` | Append-only safe audit records and per-Admin read/unread alerts. |
+| `platform_settings` | Versioned platform default theme; browser preferences take precedence. |
 
 ## Prerequisites and setup
 
@@ -97,7 +105,8 @@ Set the values locally; never commit or share credentials.
 
 Relative storage paths are resolved from the project root. SQLite tables and the skill
 catalog are initialized on startup. Back up the existing database before starting this
-version: startup creates the `saved_jobs` table if needed.
+version: startup adds Admin tables and nullable attribution and archive columns if needed.
+The existing database has not been migrated or manually verified for this Admin update.
 
 Install frontend dependencies from the project root:
 
@@ -172,6 +181,9 @@ cd ..\frontend
 - Filters are implemented and covered by component/API tests; browser verification is pending.
 - Sidebar sections use in-page navigation, not separate URLs; mobile layout and theme contrast
   have not been manually verified.
+- Admin screens and the migration on an existing local database have not been manually verified.
+- Audit and per-HR activity history start when auditing is enabled; missing historical attribution
+  is not reconstructed. Deleted jobs cannot be included in historical job totals.
 - The upload queue exists only in the current page. After an uncertain upload, check Applications
   for that job; retry extraction there if it exists, otherwise explicitly confirm another upload.
 
@@ -184,6 +196,8 @@ cd ..\frontend
 - AI output can be inaccurate; HR must review the evidence and summary.
 - SQLite and local PDF storage are for local use. Deployment would need PostgreSQL and
   persistent or object storage for resumes.
+- Startup schema creation and column migration are separate steps, not one atomic transaction.
+  Keep a verified database backup before upgrading.
 
 ## AI tools used
 

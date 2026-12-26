@@ -3,17 +3,17 @@
 **Feature**: [Human-Controlled Resume Screening](../spec.md)  
 **Design**: [plan.md](../plan.md)
 
-**Submission scope**: B3, B4 and profile-editing/theme APIs are deferred and not implemented.
+**Submission scope**: B3, B4 and profile-editing APIs are deferred and not implemented.
 They remain below only as deferred design reference. Matching, summary, status, search and the
 shared analysis lock are implemented; browser verification of search remains pending.
 
-## Admin workspace contracts — implementation in progress
+## Admin workspace contracts — implemented
 
 Approved in [spec.md](../spec.md). All Admin routes require
 an active Admin session and existing XSRF checks; HR receives 403. All existing candidate,
 upload, review, status and resume routes remain HR-only and return 403 to Admin.
 
-| Method / route | Proposed contract |
+| Method / route | Contract |
 |---|---|
 | `GET /admin/overview` | Aggregate active/inactive HR, job and application counts and recent safe audit events only. |
 | `GET /admin/jobs` | Job ID, title, known creator or unknown, archive state, version and application count; no skills or applicants. |

@@ -4,17 +4,14 @@
 
 **Created**: 2026-12-25
 
-**Status**: Amended from the approved UX proposal; implementation is pending.
+**Status**: Admin workspace implemented and automatically tested; manual UI verification remains.
 
 **Input**: Build a local-first recruitment application for HR users to manage job openings, upload PDF resumes, review extracted candidate details, compare skills with evidence, and make all hiring decisions themselves.
 
 ## Admin workspace expansion — approved
 
-The following is approved and implementation is in progress. Existing behavior remains in effect
-until each section is built. The supplied Admin image is a layout reference; do not build
-its unrelated mock data or features. Preserve the existing theme and responsive layout.
-Users & Roles, read-only Admin Profile, Jobs Management, Audit Logs, Overview, Reports and
-System Settings and Notifications are implemented; final full-suite verification remains.
+The approved Admin workspace is implemented. The supplied image is a layout reference; unrelated
+mock data and features are not included. Manual visual verification remains.
 
 1. **Users & Roles**: Admin creates, activates and deactivates HR accounts; only the fixed
    Admin and HR roles exist. Existing deactivation and session enforcement remain.

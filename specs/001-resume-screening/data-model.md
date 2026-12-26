@@ -2,7 +2,7 @@
 
 **Source**: [plan.md](./plan.md), §3
 
-## Admin workspace data changes — implementation in progress
+## Admin workspace data changes — implemented
 
 Approved in [spec.md](./spec.md):
 
@@ -24,7 +24,7 @@ Approved in [spec.md](./spec.md):
   Implemented with versioned updates.
 - `notifications`: opaque ID, recipient Admin ID, allowlisted event type, safe event reference,
   UTC creation time and nullable read time. Each recipient's read state is separate.
-  Not yet implemented.
+  Implemented; each notification references a safe audit event.
 
 The migration must retain all existing job, application, resume and status data and never
 backfill an unverified person. Reports can use retained creation timestamps; deleted or

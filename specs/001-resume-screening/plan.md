@@ -3,14 +3,15 @@
 **Branch**: `001-resume-screening` | **Date**: 2026-12-25  
 **Spec**: [spec.md](./spec.md) | **Research**: [research.md](./research.md)
 
-**Status**: Amended from the approved UX proposal; implementation is pending.
+**Status**: Admin workspace implemented and automatically tested; manual UI verification remains.
 
 ## Admin workspace expansion — approved
 
 Implement the approved scope in [spec.md](./spec.md) in the stated order.
 Keep FastAPI, Angular, SQLite, existing database-layer patterns and local PDF storage; no new
-libraries. Preserve existing records with an idempotent, transactional migration and an
-integrity-checked SQLite backup before migration. The existing backup is not a migration.
+libraries. Preserve existing records with idempotent initialization and an integrity-checked
+SQLite backup before migration. Column alterations are transactional; schema creation runs
+separately. The existing backup is not a migration.
 
 - Add nullable job-creator and application-uploader references for future attribution and an
   archive flag/versioned Admin action. Preserve historical unknown attribution; never invent it.

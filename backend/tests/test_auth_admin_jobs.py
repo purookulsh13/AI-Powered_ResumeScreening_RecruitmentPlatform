@@ -68,6 +68,19 @@ def test_admin_hr_roles_and_deactivation(client):
         assert hr.get("/api/jobs").status_code == 200
 
 
+def test_admin_cannot_access_candidate_workflows(client):
+    browser, _ = client
+    _, headers = create_hr(browser)
+    assert browser.get("/api/applications/example").status_code == 403
+    assert browser.get("/api/applications/example/resume").status_code == 403
+    assert browser.patch("/api/applications/example/status", headers=headers,
+                         json={"status": "In Review", "version": 1}).status_code == 403
+    assert browser.post("/api/applications/example/matching", headers=headers).status_code == 403
+    assert browser.post("/api/applications/example/summary", headers=headers).status_code == 403
+    assert browser.post("/api/jobs/example/applications", headers=headers,
+                        files={"file": ("sample.pdf", b"sample", "application/pdf")}).status_code == 403
+
+
 def test_admin_job_archive_is_authorized_and_hides_skills(client):
     browser, _ = client
     _, admin_headers = create_hr(browser)
