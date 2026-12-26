@@ -100,11 +100,11 @@ cd E:\HR_ResumeScreening\frontend
   email. Total experience is not stated unless the resume explicitly states it or HR enters it.
 - Skill comparison and experience labels are available in candidate review. Matching uses
   Gemini and code-verifies the quoted skill evidence; an input-version check marks stored
-  results Outdated after changes. Automated checks mock Gemini; the new matching call has
-  not been tested against the live service. The shared analysis lock is not implemented,
+  results Outdated after changes. Automated checks mock Gemini; the user reported a successful
+  live synthetic-resume check. The shared analysis lock is not implemented,
   so concurrent matching is not yet safe.
-- A manual status-change API with history is implemented and tested, but its review controls
-  are not. Summaries, search, B3 and B4 are not implemented.
+- HR can change an application status and view its history in candidate review. Summaries,
+  search, B3 and B4 are not implemented.
 - Routed navigation, saved jobs, grouped status, multi-file upload, account profile editing
   and theme selection are deferred and not implemented. B3 and B4 are also deferred.
   The skill picker is not yet integrated with candidate filtering or B3 match overrides.

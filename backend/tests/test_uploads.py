@@ -79,6 +79,8 @@ def test_matching_returns_verified_and_missing_results(workspace, monkeypatch):
     })
     response = client.post(f"/api/applications/{profile['id']}/matching", headers=headers)
     assert response.status_code == 200
+    assert response.json()["status"] == "New"
+    assert response.json()["status_history"] == []
     result = response.json()["matches"][0]
     assert result["status"] == "matched"
     assert result["verification"] == "verified"

@@ -145,6 +145,26 @@
         <section class="card review-card">
           <h2>Review candidate</h2>
           <p>{{ application.job_title }} — {{ application.status }}</p>
+          <h3>Application status</h3>
+          <form (ngSubmit)="saveStatus()">
+            <label>Change status
+              <select name="applicationStatus" [(ngModel)]="statusDraft" [disabled]="busy">
+                @for (status of statuses; track status) { <option [value]="status">{{ status }}</option> }
+              </select>
+            </label>
+            <button type="submit" [disabled]="busy || statusDraft === application.status">Save status</button>
+          </form>
+          <h4>Status history</h4>
+          @if (!application.status_history?.length) {
+            <p>No status changes yet.</p>
+          } @else {
+            <ul>
+              @for (change of application.status_history; track $index) {
+                <li>{{ change.old_status }} → {{ change.new_status }} — {{ change.changed_by_login }}
+                  — {{ change.changed_at | date:'medium' }}</li>
+              }
+            </ul>
+          }
           <p><a [href]="'/api/applications/' + application.id + '/resume'" target="_blank" rel="noopener">Open resume PDF</a></p>
           @if (application.processing_state === 'NO_READABLE_TEXT') {
             <p class="notice error">Cannot extract text from this PDF. It may be scanned; enter the details manually.</p>
