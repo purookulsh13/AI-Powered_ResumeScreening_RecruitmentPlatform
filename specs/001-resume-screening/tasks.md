@@ -24,6 +24,12 @@ been separately estimated and may require additional time.
 
 **Tests**: Journey and security checks are included because the requirements require main-journey testing.
 
+## Approved Dashboard refresh
+
+- [x] T053 Add an HR-only personal dashboard endpoint and authorization/scoping tests.
+- [x] T054 Build the Signals dashboard with visible-tab polling, chart, accessible text and states.
+- [x] T055 Test, build and synchronize documentation; stop for review. Manual visual review remains.
+
 ## Approved skill-search change
 
 - [x] T049 Expand catalog, shared aliases and non-destructive conflict-reporting migration.

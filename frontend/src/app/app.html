@@ -318,33 +318,8 @@
         </section>
       }
       @if (section === 'dashboard') {
-        <section class="card">
-          <h2>Dashboard</h2>
-          @if (personalLoading) { <p role="status">Loading your analytics...</p> }
-          @else if (personalFailed || !personalAnalytics) { <p>Your analytics could not be loaded.</p> }
-          @else {
-            <p>My job openings: {{ personalAnalytics.jobs }}</p>
-            @if (!personalAnalytics.jobs) { <p>No jobs yet.</p> }
-            <h3>My uploaded applications by status</h3>
-            <ul>@for (status of statuses; track status) {
-              <li>{{ status }}: {{ personalAnalytics.applications_by_status[status] }}</li>
-            }</ul>
-          }
-        </section>
-        <section class="card">
-          <h2>My recent uploads</h2>
-          @if (personalLoading || applicationsLoading || overviewLoading) { <p role="status">Loading applications...</p> }
-          @else if (personalFailed || !personalAnalytics || applicationCountsUnavailable) { <p>Applications could not be loaded.</p> }
-          @else if (!myRecentApplications.length) { <p>No applications yet.</p> }
-          @else {
-            <ul class="list">
-              @for (application of myRecentApplications; track application.id) {
-                <li><span>{{ application.effective.name || 'Unnamed candidate' }} — {{ application.job_title }} — {{ application.status }}</span>
-                  <button type="button" class="secondary" (click)="showApplication(application)">Review</button></li>
-              }
-            </ul>
-          }
-        </section>
+        <app-dashboard (review)="reviewDashboardApplication($event)"
+          (sessionExpired)="dashboardSessionExpired($event)"></app-dashboard>
       }
       @if (section === 'jobs') {
       <div class="jobs-page review-card">

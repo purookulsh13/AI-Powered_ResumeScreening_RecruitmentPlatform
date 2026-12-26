@@ -193,6 +193,29 @@ def recruitment_analytics(connection: sqlite3.Connection, user_id: str) -> dict:
             "recent_application_ids": [row["id"] for row in recent]}
 
 
+def dashboard_data(connection: sqlite3.Connection, user_id: str) -> dict:
+    analytics = recruitment_analytics(connection, user_id)
+    rows = connection.execute(
+        """SELECT a.id, a.status, j.title AS job_title, f.corrected_values, e.data_json
+           FROM applications a JOIN jobs j ON j.id = a.job_id
+           LEFT JOIN resumes r ON r.application_id = a.id
+           LEFT JOIN field_corrections f ON f.application_id = a.id
+           LEFT JOIN extraction_results e ON e.id = (
+               SELECT id FROM extraction_results WHERE resume_id = r.id ORDER BY rowid DESC LIMIT 1
+           )
+           WHERE a.uploaded_by = ? ORDER BY a.created_at DESC, a.rowid DESC LIMIT 5""",
+        (user_id,),
+    )
+    recent = []
+    for row in rows:
+        original = json.loads(row["data_json"] or "{}")
+        corrections = json.loads(row["corrected_values"] or "{}")
+        name = {**original, **corrections}.get("name") or "Unnamed candidate"
+        recent.append({"id": row["id"], "name": name, "job_title": row["job_title"], "status": row["status"]})
+    return {"jobs": analytics["jobs"], "applications_by_status": analytics["applications_by_status"],
+            "recent_applications": recent}
+
+
 def database_path() -> Path:
     value = os.getenv("DATABASE_PATH", "backend/data/screening.db")
     path = Path(value)

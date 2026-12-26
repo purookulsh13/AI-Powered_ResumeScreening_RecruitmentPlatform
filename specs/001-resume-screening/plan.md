@@ -5,6 +5,16 @@
 
 **Status**: Admin workspace implemented and automatically tested; manual UI verification remains.
 
+## Approved Dashboard refresh — implemented
+
+On `ui-refresh`, add an HR-authorized `GET /api/dashboard` using existing personal attribution
+and profile data, without changing existing endpoints or the database. Build an Angular
+component and RxJS HTTP service with Signals state, a Chart.js status chart and accessible
+text, visibility-aware 30-second polling, skeletons and retry states. Preserve existing
+review navigation, status behavior, theme and decision-support notice. test authorization,
+personal scoping, state transitions and polling; build and update documentation. Stop for
+review before touching other screens.
+
 ## Approved skill-search and evidence change — implemented
 
 Back up SQLite before changes. Add categories and shared aliases while preserving existing IDs

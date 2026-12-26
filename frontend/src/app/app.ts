@@ -4,6 +4,7 @@ import { ChangeDetectorRef, Component, HostListener, OnInit, ViewChild, inject }
 import { FormsModule } from '@angular/forms';
 
 import { SelectedSkill, SkillPicker } from './skill-picker';
+import { Dashboard } from './dashboard';
 
 interface User {
   id: string;
@@ -199,7 +200,7 @@ type Theme = 'light' | 'dark' | 'system';
 
 @Component({
   selector: 'app-root',
-  imports: [DatePipe, FormsModule, SkillPicker],
+  imports: [DatePipe, FormsModule, SkillPicker, Dashboard],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
@@ -563,11 +564,18 @@ export class App implements OnInit {
     });
   }
 
-  get myRecentApplications(): Application[] {
-    if (!this.personalAnalytics) return [];
-    return this.personalAnalytics.recent_application_ids
-      .map((id) => this.allApplications.find((application) => application.id === id))
-      .filter((application): application is Application => application !== undefined);
+  reviewDashboardApplication(id: string): void {
+    this.http.get<Application>(`/api/applications/${id}`).subscribe({
+      next: (application) => {
+        this.showApplication(application);
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => this.showError(error),
+    });
+  }
+
+  dashboardSessionExpired(error: HttpErrorResponse): void {
+    this.showError(error);
   }
 
   loadAdminOverview(): void {

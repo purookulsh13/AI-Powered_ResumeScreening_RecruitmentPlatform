@@ -11,6 +11,10 @@ and browser-only theme settings. Upload queues up to ten PDFs for one job and se
 one at a time. Manual mobile and contrast checks remain; the seven existing statuses and
 closed-status rules remain unchanged.
 
+The HR dashboard uses `GET /api/dashboard` for personal counts and recent uploads, refreshing
+every 30 seconds only while its tab is visible. The status chart has an equivalent text list.
+Admin access to this endpoint is denied. Other screen refreshes await approval.
+
 Before any database migration, stop the backend and back up the database identified by
 `DATABASE_PATH` using SQLite's backup operation. The user has confirmed an integrity-checked
 backup for the skills milestone. Never share `.env` or commit a backup.

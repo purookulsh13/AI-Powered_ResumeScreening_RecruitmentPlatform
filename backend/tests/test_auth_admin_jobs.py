@@ -81,6 +81,63 @@ def test_admin_cannot_access_candidate_workflows(client):
                         files={"file": ("sample.pdf", b"sample", "application/pdf")}).status_code == 403
 
 
+def test_dashboard_requires_hr_and_scopes_recent_applications(client):
+    browser, database = client
+    _, admin_headers = create_hr(browser)
+    assert browser.get("/api/dashboard").status_code == 403
+    assert browser.post("/api/admin/hr-users", headers=admin_headers, json={
+        "login_name": "other-hr", "password": "synthetic-hr-password",
+    }).status_code == 201
+    with TestClient(browser.app) as first, TestClient(browser.app) as second, TestClient(browser.app) as anonymous:
+        assert anonymous.get("/api/dashboard").status_code == 401
+        login(first, "hr", "synthetic-hr-password")
+        login(second, "other-hr", "synthetic-hr-password")
+        first_id = first.get("/api/auth/me").json()["id"]
+        second_id = second.get("/api/auth/me").json()["id"]
+        with sqlite3.connect(database) as db:
+            for number, uploader in enumerate((first_id, second_id, None)):
+                suffix = str(number)
+                db.execute("INSERT INTO jobs (id, title, min_experience_years, max_experience_years, created_by) "
+                           "VALUES (?, ?, 0, 1, ?)", ("j" + suffix, "Job " + suffix, uploader))
+                db.execute("INSERT INTO candidates (id) VALUES (?)", ("c" + suffix,))
+                db.execute("INSERT INTO applications (id, candidate_id, job_id, status, uploaded_by) "
+                           "VALUES (?, ?, ?, 'In Review', ?)", ("a" + suffix, "c" + suffix, "j" + suffix, uploader))
+                db.execute("INSERT INTO resumes (id, application_id, private_file_path, byte_size, content_type, "
+                           "processing_state, extracted_text) VALUES (?, ?, 'private', 1, 'application/pdf', 'COMPLETED', '')",
+                           ("r" + suffix, "a" + suffix))
+                db.execute("INSERT INTO extraction_results (id, resume_id, data_json, processing_state) "
+                           "VALUES (?, ?, ?, 'COMPLETED')", ("e" + suffix, "r" + suffix, '{"name":"Original"}'))
+                db.execute("INSERT INTO field_corrections (application_id, corrected_values) VALUES (?, ?)",
+                           ("a" + suffix, '{"name":"Corrected"}'))
+        result = first.get("/api/dashboard")
+        assert result.status_code == 200
+        assert result.json()["jobs"] == 1
+        assert result.json()["applications_by_status"]["In Review"] == 1
+        assert result.json()["recent_applications"] == [{
+            "id": "a0", "name": "Corrected", "job_title": "Job 0", "status": "In Review",
+        }]
+        assert second.get("/api/dashboard").json()["recent_applications"][0]["id"] == "a1"
+        assert "a1" not in result.text and "a2" not in result.text
+
+
+def test_dashboard_limits_recent_uploads(client):
+    browser, database = client
+    create_hr(browser)
+    with TestClient(browser.app) as hr:
+        login(hr, "hr", "synthetic-hr-password")
+        user_id = hr.get("/api/auth/me").json()["id"]
+        with sqlite3.connect(database) as db:
+            db.execute("INSERT INTO jobs (id, title, min_experience_years, max_experience_years, created_by) "
+                       "VALUES ('job', 'Job', 0, 1, ?)", (user_id,))
+            for number in range(6):
+                db.execute("INSERT INTO candidates (id) VALUES (?)", (f"c{number}",))
+                db.execute("INSERT INTO applications (id, candidate_id, job_id, uploaded_by) VALUES (?, ?, 'job', ?)",
+                           (f"a{number}", f"c{number}", user_id))
+        dashboard = hr.get("/api/dashboard").json()
+        assert dashboard["applications_by_status"]["New"] == 6
+        assert [row["id"] for row in dashboard["recent_applications"]] == ["a5", "a4", "a3", "a2", "a1"]
+
+
 def test_admin_job_archive_is_authorized_and_hides_skills(client):
     browser, _ = client
     _, admin_headers = create_hr(browser)

@@ -66,6 +66,7 @@ evidence do not satisfy the filter.
 | `POST /auth/login` | Public | Accept `login_name` and `password`. | Establish HttpOnly session and session-bound `XSRF-TOKEN` cookies; invalid/inactive credentials return 401. After five failures per login name, attempts are blocked for ten minutes with 429 `LOGIN_BACKOFF`. |
 | `POST /auth/logout` | Signed in | No additional request fields specified. | Invalidate current session and clear session cookie. |
 | `GET /auth/me` | Signed in | No body. | Current account ID, login name and role; never the password hash. |
+| `GET /dashboard` | HR | No body; scoped to the signed-in HR user. | Personal job count, counts for every approved status, and up to five recent uploads with ID, candidate display name, job title and status. Admin receives 403. Existing endpoints remain unchanged. |
 | `GET /admin/hr-users` | Admin | No body. | HR account list only, including login name and active state. |
 | `POST /admin/hr-users` | Admin | Login name and initial password. | Create HR account; duplicate login name is rejected. |
 | `PATCH /admin/hr-users/{user_id}` | Admin | Activate or deactivate account. | Updated activation state; deactivation is enforced on the next protected request. |

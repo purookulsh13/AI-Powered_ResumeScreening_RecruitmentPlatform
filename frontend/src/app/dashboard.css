@@ -1,0 +1,25 @@
+:host { display: block; grid-column: 1 / -1; min-width: 0; }
+.dashboard { display: grid; gap: 1rem; }
+.heading h2 { margin: 0 0 .25rem; color: var(--heading); font-size: 1.7rem; }
+.heading p, .empty, .recent-list p { margin: 0; color: var(--muted); }
+.panel { min-width: 0; padding: 1.25rem; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.metrics, .content, .skeleton-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.metric { display: grid; gap: .4rem; border-top: 4px solid #c69a1c; }
+.metric span { color: var(--muted); }
+.metric strong { color: var(--heading); font-size: 1.7rem; }
+.panel h3 { margin: 0 0 1rem; color: var(--heading); }
+.chart { position: relative; height: 190px; max-width: 250px; margin: 0 auto 1rem; }
+.status-list, .recent-list { display: grid; gap: .6rem; padding: 0; margin: 0; list-style: none; }
+.status-list li, .recent-list li { display: flex; justify-content: space-between; align-items: center; gap: .75rem; }
+.status-list li { padding: .35rem 0; border-bottom: 1px solid var(--border); }
+.recent-list li { padding: .75rem; border: 1px solid var(--border); border-radius: 8px; background: var(--subtle); }
+.recent-list li div { min-width: 0; overflow-wrap: anywhere; }
+.recent-list p { margin-top: .25rem; }
+.skeleton { height: 90px; border-radius: 12px; background: var(--subtle); border: 1px solid var(--border); }
+.skeleton.large { grid-column: 1 / -1; height: 230px; }
+@media (prefers-reduced-motion: no-preference) {
+  .panel, button { transition: background-color .15s ease, border-color .15s ease; }
+}
+@media (max-width: 720px) {
+  .metrics, .content { grid-template-columns: 1fr; }
+}

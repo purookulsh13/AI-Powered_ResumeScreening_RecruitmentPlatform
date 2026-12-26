@@ -5,9 +5,21 @@ import { of } from 'rxjs';
 import { vi } from 'vitest';
 import { App } from './app';
 
+vi.mock('chart.js', () => ({
+  ArcElement: {}, DoughnutController: {}, Tooltip: {},
+  Chart: class {
+    static register() {}
+    data: unknown;
+    constructor(_context: unknown, config: { data: unknown }) { this.data = config.data; }
+    update() {}
+    destroy() {}
+  },
+}));
+
 describe('App', () => {
   let http: HttpTestingController;
   let stubPersonal: boolean;
+  let dashboardRecent: { id: string; name: string; job_title: string; status: string }[];
   let personalResponse: {
     jobs: number; applications: number; jobs_without_my_uploads: number;
     applications_by_status: Record<string, number>;
@@ -15,17 +27,23 @@ describe('App', () => {
   };
 
   beforeEach(async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     stubPersonal = true;
+    dashboardRecent = [];
     personalResponse = { jobs: 0, applications: 0, jobs_without_my_uploads: 0,
       applications_by_status: { New: 0, 'In Review': 0, Shortlisted: 0, Interview: 0,
         Offer: 0, Hired: 0, 'Not Proceeding': 0 },
       applications_by_job: [], recent_application_ids: [] };
     await TestBed.configureTestingModule({
       imports: [App],
-      providers: [provideHttpClient(withInterceptors([(request, next) =>
-        request.url === '/api/me/recruitment-analytics' && stubPersonal
-          ? of(new HttpResponse({ status: 200, body: personalResponse })) : next(request),
-      ])), provideHttpClientTesting()],
+      providers: [provideHttpClient(withInterceptors([(request, next) => {
+        if (request.url === '/api/dashboard') return of(new HttpResponse({ status: 200, body: {
+          jobs: personalResponse.jobs, applications_by_status: personalResponse.applications_by_status,
+          recent_applications: dashboardRecent,
+        } }));
+        return request.url === '/api/me/recruitment-analytics' && stubPersonal
+          ? of(new HttpResponse({ status: 200, body: personalResponse })) : next(request);
+      }])), provideHttpClientTesting()],
     }).compileComponents();
     http = TestBed.inject(HttpTestingController);
   });
@@ -192,7 +210,10 @@ describe('App', () => {
     });
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    http.verify();
+    vi.restoreAllMocks();
+  });
 
   it('shows real Admin overview counts and an error instead of fabricated values', () => {
     const fixture = TestBed.createComponent(App);
@@ -410,6 +431,24 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('nav')).toBeNull();
   });
 
+  it('opens the selected recent application from the dashboard', () => {
+    dashboardRecent = [{ id: 'one', name: 'Synthetic', job_title: 'Engineer', status: 'New' }];
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'hr', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    fixture.detectChanges();
+    (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.recent-list button')!.click();
+    http.expectOne('/api/applications/one').flush({
+      id: 'one', job_id: 'job', job_title: 'Engineer', status: 'New',
+      effective: { name: 'Synthetic', skills: [] },
+    });
+    expect(fixture.componentInstance.section).toBe('applications');
+    expect(fixture.componentInstance.selectedApplication?.id).toBe('one');
+    fixture.destroy();
+  });
+
   it('navigates the protected sections and groups unfiltered status history', async () => {
     personalResponse = { ...personalResponse, applications: 1,
       applications_by_status: { ...personalResponse.applications_by_status, 'In Review': 1 },
@@ -427,7 +466,7 @@ describe('App', () => {
     };
     http.expectOne('/api/applications').flush([application]);
     fixture.detectChanges();
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('In Review: 1');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('In Review1');
     const nav = fixture.nativeElement.querySelector('nav') as HTMLElement;
     const clickNav = (label: string) => {
       Array.from(nav.querySelectorAll('button')).find((button) => button.textContent?.includes(label))?.click();

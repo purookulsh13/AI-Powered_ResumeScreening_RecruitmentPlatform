@@ -1,0 +1,52 @@
+<section class="dashboard" aria-labelledby="dashboard-title">
+  <div class="heading">
+    <h2 id="dashboard-title">Dashboard</h2>
+    <p>Your recruitment overview</p>
+  </div>
+  @let dashboard = state();
+  @if (dashboard.kind === 'loading') {
+    <div class="skeleton-grid" role="status" aria-label="Loading your dashboard">
+      <div class="skeleton"></div><div class="skeleton"></div><div class="skeleton large"></div>
+    </div>
+  } @else if (dashboard.kind === 'error') {
+    <div class="panel" role="alert">
+      <p>Your dashboard could not be loaded.</p>
+      <button type="button" class="secondary" (click)="retry()">Retry</button>
+    </div>
+  } @else {
+    @let data = dashboard.data;
+    <div class="metrics">
+      <div class="panel metric"><span>My job openings</span><strong>{{ data.jobs }}</strong></div>
+      <div class="panel metric"><span>My uploaded applications</span><strong>{{ total(data) }}</strong></div>
+    </div>
+    @if (!data.jobs) { <p class="empty">No jobs yet.</p> }
+    <div class="content">
+      <section class="panel">
+        <h3>My applications by status</h3>
+        @if (total(data)) {
+          <div class="chart"><canvas #statusCanvas aria-hidden="true"></canvas></div>
+          @if (chartUnavailable()) { <p role="status">Chart unavailable. Status totals are listed below.</p> }
+        } @else { <p class="empty">No applications yet.</p> }
+        <ul class="status-list">
+          @for (status of statuses; track status) {
+            <li><span>{{ status }}</span><strong>{{ data.applications_by_status[status] }}</strong></li>
+          }
+        </ul>
+      </section>
+      <section class="panel">
+        <h3>My recent uploads</h3>
+        @if (!data.recent_applications.length) { <p class="empty">No applications yet.</p> }
+        @else {
+          <ul class="recent-list">
+            @for (application of data.recent_applications; track application.id) {
+              <li><div><strong>{{ application.name }}</strong>
+                <p>{{ application.job_title }} — {{ application.status }}</p></div>
+                <button type="button" class="secondary" (click)="review.emit(application.id)">Review</button>
+              </li>
+            }
+          </ul>
+        }
+      </section>
+    </div>
+  }
+</section>

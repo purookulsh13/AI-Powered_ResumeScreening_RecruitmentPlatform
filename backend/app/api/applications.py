@@ -8,7 +8,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 
-from ..db import (ROOT, acquire_analysis_lock, application_ids, change_application_status, filter_skills,
+from ..db import (ROOT, acquire_analysis_lock, application_ids, change_application_status, dashboard_data, filter_skills,
                   job_archive_state, matching_input, record_audit, recruitment_analytics, release_analysis_lock,
                   save_matches, save_summary, summary_snapshot)
 from ..schemas import ApplicationStatus, DetailsUpdate, ExperienceLabel, StatusUpdate
@@ -20,6 +20,13 @@ from .dependencies import get_db, require_hr
 from .errors import api_error
 
 router = APIRouter(prefix="/api")
+
+
+@router.get("/dashboard")
+def dashboard(user=Depends(require_hr), db: sqlite3.Connection = Depends(get_db)):
+    return dashboard_data(db, user["id"])
+
+
 @router.get("/me/recruitment-analytics")
 def personal_analytics(user=Depends(require_hr), db: sqlite3.Connection = Depends(get_db)):
     return recruitment_analytics(db, user["id"])

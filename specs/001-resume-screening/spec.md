@@ -219,6 +219,14 @@ their skill identities, weights, and versions must not be lost during migration.
 **User story**: As HR, I want clearly labeled navigation to the existing workflows so I can
 find and review work on desktop and mobile.
 
+**Approved Dashboard refresh, implemented**: Show the signed-in HR user's own job
+count, application counts by status, and five most recent uploaded applications, without
+ranking. Keep the existing review action and decision-support notice. Provide a status chart
+with equivalent text, loading skeletons, empty and error states, and retry. Refresh every
+30 seconds only while the dashboard and browser tab are visible; refresh on returning to a
+visible dashboard. Respect reduced-motion preferences. Admin cannot access the HR dashboard
+data. Other screens are unchanged pending separate approval; manual visual review remains.
+
 **Acceptance criteria**:
 
 - **Given** an authenticated HR user, **When** they navigate, **Then** a sidebar and mobile

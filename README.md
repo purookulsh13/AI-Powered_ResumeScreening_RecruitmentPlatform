@@ -18,6 +18,8 @@ typed term is sent for an AI suggestion; nothing is saved until HR confirms it.
 HR navigation includes Dashboard, Job Openings, Saved Jobs, Upload Resume, Applications,
 Status, My Profile and Settings. Themes are saved in the browser; bookmarks belong to the
 signed-in HR user. Upload queues up to 10 PDFs for one job, processing them sequentially.
+The HR dashboard shows personal job and status totals and recent uploads using an authorized
+endpoint. It refreshes every 30 seconds while visible and provides a status chart and text list.
 
 Job Openings shows personal job and upload totals, jobs without personal uploads, title and
 required-skill filters, and per-job details with existing edit, delete and bookmark controls.
@@ -40,6 +42,7 @@ are marked **Unverified - HR to check** rather than treated as proof.
 | SQLite and local PDF files | Persistent local use without a separate database service. |
 | Gemini API | Selected provider for structured extraction and matching. |
 | pypdf | Simple text extraction from text-based PDFs. |
+| Chart.js | Status chart with a separate accessible text equivalent. |
 | pytest / Angular CLI | Existing backend and frontend test runners. |
 
 ## Feature status
@@ -187,6 +190,8 @@ cd ..\frontend
 - Filters are implemented and covered by component/API tests; browser verification is pending.
 - Sidebar sections use in-page navigation, not separate URLs; mobile layout and theme contrast
   have not been manually verified.
+- The refreshed dashboard has automated coverage; manual visual and accessibility review is pending.
+  Refreshes of other screens await approval.
 - Admin screens have not been manually verified; the local migration was checked for database
   integrity and preservation of pre-existing jobs and job skills, not through an end-to-end UI run.
 - Audit and per-HR activity history start when auditing is enabled; missing historical attribution
@@ -215,7 +220,7 @@ cd ..\frontend
 
 ## Screenshots
 
-Capture synthetic-data screenshots of sign-in, job creation, upload/review, evidence and
+Capture synthetic-data screenshots of sign-in, dashboard, job creation, upload/review, evidence and
 summary, status history, and filters. Do not capture credentials or real personal data.
 The intended [docs/screenshots](docs/screenshots) directory does not yet exist; create it
 when saving the screenshots.
