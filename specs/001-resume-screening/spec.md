@@ -229,6 +229,14 @@ data. Other screens are unchanged pending separate approval; manual visual revie
 
 **Acceptance criteria**:
 
+- **Given** an application, **When** HR selects Review, **Then** open
+  `/applications/:id` at the top with profile, skill evidence, experience, summary and
+  manual status history in that order. Provide section links, loading and retry states,
+  accessible focus, responsive wrapping and clear incomplete/outdated/analysis feedback.
+  Preserve the filtered list and scroll on return, and traverse that list with Previous
+  and Next. On a direct link without list context, disable traversal and return to an
+  unfiltered list. Warn before discarding unsaved edits; preserve conflicting input.
+  Requests must not display data for a different application. Existing API permissions apply.
 - **Given** an authenticated HR user, **When** they navigate, **Then** a sidebar and mobile
   drawer provide links only to working sections and identify the active section.
 - **Given** Dashboard, **Then** HR sees job count, counts by status and recent applications,

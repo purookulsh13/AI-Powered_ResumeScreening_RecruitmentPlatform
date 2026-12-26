@@ -215,6 +215,10 @@ exercise create/edit using synthetic jobs. The user backs up SQLite before migra
   Multi-file queue: up to ten PDFs, sequential requests, individual outcomes and retries,
   session/leave handling, and explicit verification before retrying an unknown upload outcome.
   Implemented and component-tested; manual visual verification remains.
+  Approved follow-up (not yet implemented): dedicated `/applications/:id` review with
+  list/filter/scroll restoration, guarded drafts, race-safe loading, ordered sections,
+  keyboard and responsive support; test navigation, restoration and candidate races.
+  Check upload, job editing and feedback visibility; fix only straightforward cases.
 - [x] T036 Implement per-user saved-job storage/API and page in `backend/app/`,
   `backend/tests/`, and `frontend/src/app/`. (Trace: UX3, FR2, AC4, C4; Plan §§3–5, 7;
   Estimate: 60–100m; Check: two HR accounts cannot see or change each other's bookmarks;

@@ -231,7 +231,8 @@ reference, with the supplied website screenshots informing the navy-and-gold acc
 typography. Use `#FFF9E5` for the base background, existing system fonts, and reusable
 Angular styles; no external assets, fonts, or libraries are required. Preserve existing
 content, controls, application behavior, and server-side access. Sidebar sections use
-in-page navigation rather than separate URLs; the mobile menu opens as a drawer.
+in-page navigation except for the Applications list and its `/applications/:id` review
+page; the mobile menu opens as a drawer.
 Job Openings uses the existing jobs and unfiltered applications APIs for real counts, a
 title/required-skill filter and a responsive table. Details reuse the existing versioned
 editing, deletion and bookmark actions. No database or API changes are needed.
@@ -254,7 +255,11 @@ editing, deletion and bookmark actions. No database or API changes are needed.
    The upload queue makes one existing API request at a time, keeps per-file results, and
    uses the existing extraction-retry endpoint for saved applications. An uncertain upload
    outcome requires HR to check the job's applications before confirming a retry.
-3. Applications and review: status/history, application-specific candidate details, extraction
+3. Applications and review: preserve list filters and scroll when navigating to and from
+   the review URL, guard unsaved edits and ignore stale responses. Direct links without list
+   context return to an unfiltered list and disable Previous/Next. Present profile, skills,
+   experience, summary, then manual status/history with quick links and accessible focus.
+   Review includes application-specific candidate details, extraction
    provenance and corrections, each extracted value’s verification state/source line,
    experience label/evidence, canonical skill results/evidence, summary, and secure resume
    access. Show `Outdated` and a re-run action for stale analysis.
