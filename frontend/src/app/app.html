@@ -128,13 +128,50 @@
       </section>
       <section class="card">
         <h2>Applications</h2>
-        @if (applications.length === 0) {
-          <p>No applications yet.</p>
+        <form (ngSubmit)="applyFilters()">
+          <label>Job
+            <select name="filterJob" [(ngModel)]="filterJobId">
+              <option value="">All jobs</option>
+              @for (job of jobs; track job.id) { <option [value]="job.id">{{ job.title }}</option> }
+            </select>
+          </label>
+          <label>Status
+            <select name="filterStatus" [(ngModel)]="filterStatus">
+              <option value="">All statuses</option>
+              @for (status of statuses; track status) { <option [value]="status">{{ status }}</option> }
+            </select>
+          </label>
+          <app-skill-picker #filterSkillsPicker label="Filter by profile skills"
+            [showRequirementControls]="false" [allowNew]="false" [selected]="filterSkillDraft"
+            (selectedChange)="filterSkillDraft = $event"></app-skill-picker>
+          <p>Matches any selected profile skill. Extracted skills may be unverified.</p>
+          <label>Experience comparison
+            <select name="filterExperience" [(ngModel)]="filterExperience">
+              <option value="">All experience levels</option>
+              @for (label of experienceLabels; track label) { <option [value]="label">{{ label }}</option> }
+            </select>
+          </label>
+          <div class="actions">
+            <button type="submit" [disabled]="applicationsLoading">Apply filters</button>
+            <button type="button" class="secondary" [disabled]="applicationsLoading" (click)="clearFilters()">Clear filters</button>
+          </div>
+        </form>
+        @if (applicationsLoading) {
+          <p role="status">Loading applications...</p>
+        } @else if (applicationsFailed) {
+          <p>Applications could not be loaded. Try applying or clearing the filters again.</p>
+        } @else if (applications.length === 0) {
+          <p>{{ filtersActive ? 'No applications match these filters.' : 'No applications yet.' }}</p>
         } @else {
           <ul class="list">
             @for (application of applications; track application.id) {
               <li>
-                <span>{{ application.effective.name || 'Unnamed candidate' }} — {{ application.job_title }} — {{ application.status }}</span>
+                <div>
+                  <span>{{ application.effective.name || 'Unnamed candidate' }} — {{ application.job_title }} — {{ application.status }}</span>
+                  @if (application.filter_skill_matches?.length) {
+                    <p>Selected profile skills: {{ application.filter_skill_matches?.join(', ') }}</p>
+                  }
+                </div>
                 <button type="button" class="secondary" (click)="showApplication(application)">Review</button>
               </li>
             }

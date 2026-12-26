@@ -5,7 +5,8 @@
 
 **Submission scope**: B3, B4, saved jobs, account profile/theme APIs and multi-file
 upload are deferred and not implemented. They remain below only as deferred design
-reference. Matching, summary, status and search are planned mandatory work, not yet complete.
+reference. Matching, summary, status and search endpoints are implemented; the shared
+analysis lock and browser verification of search remain pending.
 
 ## API Conventions
 
@@ -47,7 +48,7 @@ reference. Matching, summary, status and search are planned mandatory work, not 
 | `PATCH /jobs/{job_id}` | HR | Edited title, skills, and/or experience bounds, plus `expected_version` for the job. | Atomically update only if the job version matches, then increment it. A changed existing skill also increments its `JobSkill.version`; a new skill starts at 1. Skill/range changes increment revision and mark associated matches, scores, and summaries `Outdated`. |
 | `DELETE /jobs/{job_id}` | HR | JSON body with `expected_version`; explicit UI confirmation precedes request. | Atomically delete only if the version matches and there are no applications; otherwise return 409. |
 | `POST /jobs/{job_id}/applications` | HR | PDF upload; maximum 20 MB. | Application, extraction state, and missing details, or a conflict explaining why no profile/application was created. Newly created editable Candidate, Application, and correction-state records start at version 1. Stage and process before committing a candidate link so blocked uploads can discard the PDF without stored changes. |
-| `GET /applications` | HR | Optional filters: job, skill, status, experience label, and B4 score sort. Experience filtering is off unless requested. | Matching application list, including each editable `Application.version`; no automatic exclusion or cutoff. |
+| `GET /applications` | HR | Optional `job_id`, `status`, repeated `skill_id` catalog IDs and `experience` label. Skill IDs use OR against effective profile skills and aliases; other supplied categories use AND. Experience filtering is off unless requested. B4 score sort is deferred. | Matching application list, including editable versions and `filter_skill_matches` (selected canonical skill names found in the profile); no automatic exclusion, cutoff or ranking. Unknown skill IDs are rejected. |
 | `GET /applications/{application_id}` | HR | No body. | Application, candidate identity, resume-specific extracted/corrected profile, experience comparison, canonical matches, and summary state; includes `Application.version`, `Candidate.version`, correction-state version, and match versions. |
 | `GET /applications/{application_id}/resume` | HR | No body. | Stream only the authorized application’s PDF; never expose file path or static URL. |
 | `POST /applications/{application_id}/extraction/retry` | HR | No body. | Add an extraction result for the existing resume and preserve saved corrections. Check source-verified email with upload's normalized identity rule; on another candidate's clash, retain application/resume, do not set or merge the conflicting email, mark old matches and summaries `Outdated`, and return 409 with the existing candidate reference. |

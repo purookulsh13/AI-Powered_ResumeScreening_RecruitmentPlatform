@@ -182,6 +182,9 @@ navigation are deferred.
 
 1. Sign in.
 2. Dashboard and job form: shared jobs, single-PDF upload, and job/skill/status filters.
+   The explicit optional experience filter starts off. Candidate skill filtering checks
+   effective profile skills and listed aliases, matches any selected skill, and shows which
+   selected skills matched; job, status and experience criteria combine with it using AND.
    The job form uses the shared skill picker and preserves the deletion rule.
 3. Applications and review: status/history, application-specific candidate details, extraction
    provenance and corrections, each extracted value’s verification state/source line,

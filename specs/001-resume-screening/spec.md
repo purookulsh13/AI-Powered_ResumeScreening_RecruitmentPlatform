@@ -370,6 +370,13 @@ account preference. **Out of scope**: Additional themes or animated transitions.
 **Acceptance criteria**:
 
 - **Given** the shared candidate workspace, **When** HR searches or filters by job, skill, or application status, **Then** results match the selected criteria.
+- **Given** one or more selected skills, **When** HR applies the skill filter, **Then** an
+  application is included if any selected skill appears in its effective extracted/HR-corrected
+  profile skills, including listed aliases. Show which selected skills matched; extracted
+  profile skills may be unverified and are not represented as verified job matches.
+- **Given** job, status, skill, or experience filters are combined, **When** HR applies them,
+  **Then** the selected filter categories are combined with AND; selected skills use OR.
+  Do not rank results or provide a match-all toggle.
 - **Given** experience comparisons are available, **When** HR optionally selects an experience-range filter, **Then** results reflect that filter; it is off by default.
 - **Given** no filter matches, **When** results are displayed, **Then** a clear empty state is shown and HR can clear filters.
 - **Given** any experience comparison or match score, **When** HR views the candidate list, **Then** no candidate is hidden or rejected automatically.

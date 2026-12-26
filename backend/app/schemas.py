@@ -2,6 +2,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+ApplicationStatus = Literal["New", "In Review", "Shortlisted", "Interview", "Offer", "Hired", "Not Proceeding"]
+ExperienceLabel = Literal["Within range", "Below range", "Above range", "Not stated / not comparable"]
+
 
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -75,7 +78,7 @@ class VersionInput(StrictModel):
 
 
 class StatusUpdate(VersionInput):
-    status: Literal["New", "In Review", "Shortlisted", "Interview", "Offer", "Hired", "Not Proceeding"]
+    status: ApplicationStatus
 
 
 class MatchItem(StrictModel):
