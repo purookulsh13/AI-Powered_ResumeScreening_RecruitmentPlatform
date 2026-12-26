@@ -157,4 +157,22 @@ describe('SkillPicker', () => {
     expect(picker.selected).toHaveLength(0);
     expect(picker.hasUnconfirmedInput).toBe(false);
   });
+
+  it('does not create catalog entries when used as a filter', () => {
+    const fixture = TestBed.createComponent(SkillPicker);
+    const picker = fixture.componentInstance;
+    picker.allowNew = false;
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    const input = element.querySelector<HTMLInputElement>('[role="combobox"]')!;
+    input.value = 'UnknownSkill';
+    input.dispatchEvent(new Event('input'));
+    vi.advanceTimersByTime(250);
+    http.expectOne((request) => request.url === '/api/skills').flush([]);
+    fixture.detectChanges();
+    expect(element.querySelector('[role="option"]')).toBeNull();
+    expect(element.textContent).toContain('No matching skills found.');
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    http.expectNone((request) => request.method === 'POST');
+  });
 });

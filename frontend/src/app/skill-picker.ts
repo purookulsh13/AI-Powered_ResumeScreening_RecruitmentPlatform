@@ -86,7 +86,7 @@ let nextPickerId = 0;
       </div>
       @if (open && query.trim() && !loading && !error) {
         @if (!available.length && !canAdd) {
-          <p class="feedback" role="status">This skill is already selected.</p>
+          <p class="feedback" role="status">{{ emptyMessage }}</p>
         }
       }
       <p class="feedback">Select each skill explicitly.@if (showRequirementControls) { Must-have and nice-to-have labels do not make decisions. }</p>
@@ -114,6 +114,7 @@ let nextPickerId = 0;
 export class SkillPicker {
   @Input() label = 'Required skills';
   @Input() showRequirementControls = true;
+  @Input() allowNew = true;
   @Input() selected: SelectedSkill[] = [];
   @Output() readonly selectedChange = new EventEmitter<SelectedSkill[]>();
 
@@ -160,10 +161,15 @@ export class SkillPicker {
 
   get canAdd(): boolean {
     const query = this.query.trim().toLowerCase();
-    return !!query && this.searchedQuery === this.query.trim() && !this.loading && !this.error
+    return this.allowNew && !!query && this.searchedQuery === this.query.trim() && !this.loading && !this.error
       && !this.selected.some((skill) => skill.displayName.trim().toLowerCase() === query)
       && !this.results.some((skill) =>
         [skill.display_name, ...skill.aliases].some((name) => name.toLowerCase() === query));
+  }
+
+  get emptyMessage(): string {
+    return !this.allowNew && !this.results.length
+      ? 'No matching skills found.' : 'This skill is already selected.';
   }
 
   get hasUnconfirmedInput(): boolean {

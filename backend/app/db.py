@@ -72,6 +72,36 @@ def application_status_history(connection: sqlite3.Connection, application_id: s
     )]
 
 
+def application_ids(connection: sqlite3.Connection, job_id: str | None, status: str | None) -> list[str]:
+    clauses = []
+    values = []
+    if job_id:
+        clauses.append("job_id = ?")
+        values.append(job_id)
+    if status:
+        clauses.append("status = ?")
+        values.append(status)
+    where = " WHERE " + " AND ".join(clauses) if clauses else ""
+    return [row["id"] for row in connection.execute(
+        "SELECT id FROM applications" + where + " ORDER BY rowid DESC", values
+    )]
+
+
+def filter_skills(connection: sqlite3.Connection, skill_ids: list[str]) -> list[dict] | None:
+    results = []
+    for skill_id in dict.fromkeys(skill_ids):
+        skill = connection.execute(
+            "SELECT id, display_name FROM skill_catalog WHERE id = ?", (skill_id,)
+        ).fetchone()
+        if not skill:
+            return None
+        aliases = [row["display_alias"] for row in connection.execute(
+            "SELECT display_alias FROM skill_aliases WHERE skill_id = ?", (skill_id,)
+        )]
+        results.append({"name": skill["display_name"], "variants": [skill["display_name"], *aliases]})
+    return results
+
+
 def matching_input(connection: sqlite3.Connection, application_id: str) -> tuple[dict, list[dict], str]:
     row = connection.execute(
         """SELECT a.job_id, j.requirements_revision, c.version AS candidate_version,

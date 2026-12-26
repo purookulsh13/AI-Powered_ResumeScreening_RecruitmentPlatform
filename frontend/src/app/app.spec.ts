@@ -288,4 +288,98 @@ describe('App', () => {
     const buttons = Array.from(fixture.nativeElement.querySelectorAll('button')) as HTMLButtonElement[];
     expect(buttons.find((button) => button.textContent?.includes('Generate summary'))?.disabled).toBe(true);
   });
+
+  it('applies combined filters, shows selected profile skills and clears filters', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    const app = fixture.componentInstance;
+    app.filterJobId = 'job-one';
+    app.filterStatus = 'In Review';
+    app.filterExperience = 'Within range';
+    app.filterSkillDraft = [
+      { catalogSkillId: 'js', displayName: 'JavaScript', requirementType: 'must_have', weight: 1 },
+      { catalogSkillId: 'sql', displayName: 'SQL', requirementType: 'must_have', weight: 1 },
+    ];
+    app.applyFilters();
+    const request = http.expectOne((req) => req.url === '/api/applications');
+    expect(request.request.params.get('job_id')).toBe('job-one');
+    expect(request.request.params.get('status')).toBe('In Review');
+    expect(request.request.params.get('experience')).toBe('Within range');
+    expect(request.request.params.getAll('skill_id')).toEqual(['js', 'sql']);
+    request.flush([{
+      id: 'application', job_id: 'job-one', job_title: 'Engineer', status: 'In Review', version: 1,
+      effective: { name: 'Synthetic' }, filter_skill_matches: ['JavaScript'],
+    }]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Selected profile skills: JavaScript');
+    app.clearFilters();
+    const unfiltered = http.expectOne('/api/applications');
+    expect(unfiltered.request.params.keys()).toHaveLength(0);
+    unfiltered.flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(app.filterSkillDraft).toHaveLength(0);
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('No applications yet.');
+  });
+
+  it('shows an explicit empty state for active filters', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    const app = fixture.componentInstance;
+    app.filterStatus = 'Hired';
+    app.applyFilters();
+    http.expectOne((req) => req.url === '/api/applications' && req.params.get('status') === 'Hired').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('No applications match these filters.');
+  });
+
+  it('does not present old results or a no-match message when filtering fails', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([{
+      id: 'application', job_id: 'job', job_title: 'Engineer', status: 'New',
+      effective: { name: 'Synthetic' },
+    }]);
+    const app = fixture.componentInstance;
+    app.filterStatus = 'Hired';
+    app.applyFilters();
+    http.expectOne((req) => req.url === '/api/applications' && req.params.get('status') === 'Hired')
+      .flush({}, { status: 500, statusText: 'Server Error' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const content = (fixture.nativeElement as HTMLElement).textContent;
+    expect(content).toContain('Applications could not be loaded');
+    expect(content).not.toContain('Synthetic');
+    expect(content).not.toContain('No applications match these filters.');
+  });
+
+  it('ignores a filter response that arrives after a newer request', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    const app = fixture.componentInstance;
+    app.filterStatus = 'New';
+    app.applyFilters();
+    const oldRequest = http.expectOne((req) => req.params.get('status') === 'New');
+    app.filterStatus = 'Hired';
+    app.applyFilters();
+    http.expectOne((req) => req.params.get('status') === 'Hired').flush([]);
+    oldRequest.flush([{ id: 'old', effective: { name: 'Old result' } }]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).not.toContain('Old result');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('No applications match these filters.');
+  });
 });

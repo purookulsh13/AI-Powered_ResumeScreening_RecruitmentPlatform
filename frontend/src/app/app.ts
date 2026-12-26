@@ -1,4 +1,4 @@
-import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { DatePipe } from '@angular/common';
 import { ChangeDetectorRef, Component, OnInit, ViewChild, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -96,6 +96,7 @@ interface Application {
   experience?: { label: string; source_line: string | null };
   matches?: SkillMatch[];
   summary?: CandidateSummary | null;
+  filter_skill_matches?: string[];
   status_history?: {
     old_status: string;
     new_status: string;
@@ -113,6 +114,13 @@ interface ProfileDraft {
   skills: SelectedSkill[];
 }
 
+interface ApplicationFilters {
+  jobId: string;
+  status: string;
+  experience: string;
+  skillIds: string[];
+}
+
 @Component({
   selector: 'app-root',
   imports: [DatePipe, FormsModule, SkillPicker],
@@ -122,6 +130,7 @@ interface ProfileDraft {
 export class App implements OnInit {
   @ViewChild('jobSkillsPicker') private jobSkillsPicker?: SkillPicker;
   @ViewChild('profileSkillsPicker') private profileSkillsPicker?: SkillPicker;
+  @ViewChild('filterSkillsPicker') private filterSkillsPicker?: SkillPicker;
   private readonly http = inject(HttpClient);
   private readonly changeDetector = inject(ChangeDetectorRef);
 
@@ -142,12 +151,21 @@ export class App implements OnInit {
   editingVersion = 0;
   draft: JobDraft = this.emptyDraft();
   applications: Application[] = [];
+  applicationsLoading = false;
+  applicationsFailed = false;
+  private applicationsRequest = 0;
+  private appliedFilters: ApplicationFilters = this.emptyFilters();
+  filterJobId = '';
+  filterStatus = '';
+  filterExperience = '';
+  filterSkillDraft: SelectedSkill[] = [];
   selectedApplication: Application | null = null;
   selectedFile: File | null = null;
   uploadJobId = '';
   profileDraft: ProfileDraft = this.emptyProfileDraft();
   staleProfile = false;
   readonly statuses = ['New', 'In Review', 'Shortlisted', 'Interview', 'Offer', 'Hired', 'Not Proceeding'];
+  readonly experienceLabels = ['Within range', 'Below range', 'Above range', 'Not stated / not comparable'];
   statusDraft = 'New';
 
   ngOnInit(): void {
@@ -192,6 +210,10 @@ export class App implements OnInit {
         this.hrUsers = [];
         this.jobs = [];
         this.applications = [];
+        this.applicationsRequest++;
+        this.applicationsLoading = false;
+        this.applicationsFailed = false;
+        this.resetFilters();
         this.selectedApplication = null;
         this.cancelEdit();
         this.busy = false;
@@ -387,10 +409,58 @@ export class App implements OnInit {
   }
 
   loadApplications(): void {
-    this.http.get<Application[]>('/api/applications').subscribe({
-      next: (applications) => { this.changeDetector.markForCheck(); this.applications = applications; },
-      error: (error: HttpErrorResponse) => this.showError(error),
+    let params = new HttpParams();
+    if (this.appliedFilters.jobId) params = params.set('job_id', this.appliedFilters.jobId);
+    if (this.appliedFilters.status) params = params.set('status', this.appliedFilters.status);
+    if (this.appliedFilters.experience) params = params.set('experience', this.appliedFilters.experience);
+    for (const id of this.appliedFilters.skillIds) params = params.append('skill_id', id);
+    const requestId = ++this.applicationsRequest;
+    this.applicationsLoading = true;
+    this.applicationsFailed = false;
+    this.http.get<Application[]>('/api/applications', { params }).subscribe({
+      next: (applications) => {
+        if (requestId !== this.applicationsRequest) return;
+        this.changeDetector.markForCheck();
+        this.applications = applications;
+        this.applicationsLoading = false;
+      },
+      error: (error: HttpErrorResponse) => {
+        if (requestId !== this.applicationsRequest) return;
+        this.applicationsLoading = false;
+        this.applicationsFailed = true;
+        this.showError(error);
+      },
     });
+  }
+
+  get filtersActive(): boolean {
+    const filters = this.appliedFilters;
+    return !!(filters.jobId || filters.status || filters.experience || filters.skillIds.length);
+  }
+
+  applyFilters(): void {
+    if (this.filterSkillsPicker?.hasUnconfirmedInput) {
+      this.error = 'Select or clear the typed skill before filtering.';
+      return;
+    }
+    if (this.filterSkillDraft.some((skill) => !skill.catalogSkillId)) {
+      this.error = 'Select filter skills from the catalog.';
+      return;
+    }
+    this.error = '';
+    this.appliedFilters = {
+      jobId: this.filterJobId,
+      status: this.filterStatus,
+      experience: this.filterExperience,
+      skillIds: this.filterSkillDraft.flatMap((skill) => skill.catalogSkillId ? [skill.catalogSkillId] : []),
+    };
+    this.loadApplications();
+  }
+
+  clearFilters(): void {
+    this.resetFilters();
+    this.error = '';
+    this.loadApplications();
   }
 
   showApplication(application: Application): void {
@@ -573,6 +643,19 @@ export class App implements OnInit {
 
   private emptyDraft(): JobDraft {
     return { title: '', skills: [], minimum: null, maximum: null };
+  }
+
+  private emptyFilters(): ApplicationFilters {
+    return { jobId: '', status: '', experience: '', skillIds: [] };
+  }
+
+  private resetFilters(): void {
+    this.filterJobId = '';
+    this.filterStatus = '';
+    this.filterExperience = '';
+    this.filterSkillDraft = [];
+    this.appliedFilters = this.emptyFilters();
+    this.filterSkillsPicker?.resetSearch();
   }
 
   private emptyProfileDraft(): ProfileDraft {

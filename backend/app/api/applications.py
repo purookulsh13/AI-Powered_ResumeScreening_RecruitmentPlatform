@@ -4,14 +4,16 @@ import sqlite3
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 
-from ..db import ROOT, change_application_status, matching_input, save_matches, save_summary, summary_snapshot
-from ..schemas import DetailsUpdate, StatusUpdate
+from ..db import (ROOT, application_ids, change_application_status, filter_skills, matching_input,
+                  save_matches, save_summary, summary_snapshot)
+from ..schemas import ApplicationStatus, DetailsUpdate, ExperienceLabel, StatusUpdate
 from ..services import extraction, matching, summary
 from ..services.pdf_processing import read_pdf
 from ..services.profile import candidate_reference, get_profile
+from ..services.skills import normalize_skill
 from .dependencies import get_db, require_hr
 from .errors import api_error
 
@@ -103,9 +105,27 @@ def upload_application(job_id: str, file: UploadFile = File(...),
 
 
 @router.get("/applications")
-def list_applications(user=Depends(require_hr), db: sqlite3.Connection = Depends(get_db)):
-    ids = db.execute("SELECT id FROM applications ORDER BY rowid DESC").fetchall()
-    return [get_profile(db, row["id"]) for row in ids]
+def list_applications(job_id: str | None = None, status: ApplicationStatus | None = None,
+                      experience: ExperienceLabel | None = None, skill_id: list[str] = Query(default=[]),
+                      user=Depends(require_hr), db: sqlite3.Connection = Depends(get_db)):
+    selected = filter_skills(db, skill_id)
+    if selected is None:
+        raise api_error(422, "VALIDATION_ERROR", "Select existing skills from the catalog.")
+    results = []
+    for application_id in application_ids(db, job_id, status):
+        profile = get_profile(db, application_id)
+        if experience and profile["experience"]["label"] != experience:
+            continue
+        candidate_skills = {normalize_skill(skill) for skill in profile["effective"].get("skills") or []}
+        matched = [
+            skill["name"] for skill in selected
+            if any(normalize_skill(variant) in candidate_skills for variant in skill["variants"])
+        ]
+        if selected and not matched:
+            continue
+        profile["filter_skill_matches"] = matched
+        results.append(profile)
+    return results
 
 
 @router.get("/applications/{application_id}")

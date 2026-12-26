@@ -85,7 +85,7 @@ implemented or tested until those records exist in T017.
 - [ ] T017 [US3] Implement job requirement revisions, input-version snapshots, the per-application analysis lock, `Outdated` state for matches/scores/summaries, and explicit re-run behavior in `backend/app/services/analysis.py` and `backend/app/api/jobs.py`, following [data-model.md](./data-model.md) for `Job.requirements_revision`, `AnalysisLock.application_id`, `AnalysisLock.owner_token`, `AnalysisLock.expires_at`, `MatchResult.job_requirements_revision`, `MatchResult.input_version_snapshot`, `MatchResult.freshness_state`, `Summary.job_revision`, `Summary.input_version_snapshot`, and `Summary.state`. (Trace: FR2, FR5, FR8, B4, C2; Plan §§6, 8; Estimate: 15m; Check: changed inputs make analysis Outdated; simultaneous matching or summary requests return 409 `ANALYSIS_IN_PROGRESS`; locks release on success/failure/timeout and expired owners cannot publish.)
 - [ ] T018 [US3] Build Angular application review, status/history, evidence, summary, and Outdated/re-run states in `frontend/src/app/features/applications/`. (Trace: FR5, FR6, FR8, AC3, AC5, C2; Plan §§5–6, 8; Estimate: 20m; Check: browser test confirms the same canonical results appear in profile/summary/score, stale analysis is labeled until rerun, and stale saves retain input with the conflict message and Reload action.)
   Matching, status/history controls and the summary are implemented in the existing review
-  screen; live summary and full analysis-lock verification remain open.
+  screen; the user reported a successful live summary check. Full analysis-lock verification remains open.
 - [ ] T019 [US3] Add mandatory assessment, concurrency, and decision-control tests in `backend/tests/test_matching.py`, `backend/tests/test_experience_status_summary.py`, and `backend/tests/test_analysis_freshness.py`. (Trace: FR5, FR6, FR8, AC3–AC5, C2; Plan §§3–8; Estimate: 15m; Check: verify stale edits, cross-endpoint analysis lock exclusion, release on success/failure/timeout, expired-owner write rejection, input-change Outdated state, C/C++/C#/.NET/Node.js boundaries, unreadable-text message/no percentage, unauthorized resume denial, and decision control.)
 
 **Milestone 3 — mandatory assessment ready**: Run `python -m pytest tests` from `backend/`, `npm test -- --watch=false` from `frontend/`, and manually complete upload → correction → matching → evidence review → summary → HR status change. Test direct unauthorized and deactivated-user requests. Confirm all mandatory checks pass before starting B3.
@@ -96,8 +96,13 @@ implemented or tested until those records exist in T017.
 
 **Independent test**: Search synthetic applications using job, skill, status, and optional experience filters; clear filters and verify all unfiltered candidates return.
 
-- [ ] T020 [US4] Implement application search/filter parameters in `backend/app/api/applications.py` and `backend/app/services/search.py`. (Trace: FR7, AC5; Plan §5; Estimate: 15m; Check: API tests cover combined filters, no-result behavior, and experience filtering off by default.)
-- [ ] T021 [US4] Build Angular search/filter controls using the shared skill picker and empty/clear-filter states in `frontend/src/app/features/applications/`. (Trace: FR7, AC5, UX1; Plan §5; Estimate: 10m plus picker integration; Check: browser test verifies all filters and confirms no candidate is hidden unless HR explicitly filters.)
+Skill filtering uses OR across selected effective profile skills, including aliases and HR
+corrections, and displays which selections matched. Job, status, skill and optional experience
+categories combine with AND; no ranking or match-all toggle.
+
+- [X] T020 [US4] Implement application search/filter parameters in `backend/app/api/applications.py` and `backend/app/db.py`. (Trace: FR7, AC5; Plan §5; Estimate: 15m; Check: API tests cover combined filters, no-result behavior, and experience filtering off by default.)
+- [ ] T021 [US4] Build Angular search/filter controls using the shared skill picker and empty/clear-filter states in `frontend/src/app/app.ts` and `frontend/src/app/app.html`. (Trace: FR7, AC5, UX1; Plan §5; Estimate: 10m plus picker integration; Check: browser test verifies all filters and confirms no candidate is hidden unless HR explicitly filters.)
+  Filter controls and component tests are implemented; synthetic-data browser verification is pending.
 
 ## Phase 7: Bonus B3 — Deferred; not implemented
 

@@ -1,7 +1,7 @@
-# Resume Screening — Milestone 2
+# Resume Screening
 
 Local, decision-support-only HR application. Sign-in, jobs, a searchable skill catalog,
-PDF upload and candidate detail review are implemented. Use synthetic data only.
+PDF upload, candidate review and application filters are implemented. Use synthetic data only.
 
 ## Prerequisites
 
@@ -105,13 +105,17 @@ cd E:\HR_ResumeScreening\frontend
   so concurrent matching is not yet safe.
 - HR can change an application status and view its history in candidate review. Summary
   generation and cited verified skill evidence are available; automated tests mock Gemini,
-  and live summary generation has not yet been checked. AI wording may still be inaccurate;
-  HR must review it against the evidence. Search, B3 and B4 are not implemented.
+  and the user reported a successful live summary check. AI wording may still be inaccurate;
+  HR must review it against the evidence.
+- The application list can be filtered by job, status, profile skills and experience label.
+  Any selected skill can match, including aliases and HR corrections; different filter
+  categories are combined. Extracted profile skills may be unverified. Browser verification
+  of these filters remains pending.
 - Routed navigation, saved jobs, grouped status, multi-file upload, account profile editing
   and theme selection are deferred and not implemented. B3 and B4 are also deferred.
-  The skill picker is not yet integrated with candidate filtering or B3 match overrides.
+  The skill picker is not yet integrated with B3 match overrides.
   Their planned behavior and dependencies are in [tasks.md](specs/001-resume-screening/tasks.md).
-- A GitHub repository and submission deliverables are still pending.
+- Some submission deliverables and final verification are still pending.
 - AI tool used for development: GitHub Copilot, for specification and implementation work.
 
 ## Screenshots to capture
