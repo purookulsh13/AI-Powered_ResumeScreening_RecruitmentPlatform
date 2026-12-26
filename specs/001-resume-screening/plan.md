@@ -127,11 +127,12 @@ applications and correction history. Initialize existing requirement types as mu
 Use an idempotent, transactional migration after the user backs up SQLite; do not silently
 merge legacy skills if normalized identities or aliases conflict.
 
-T035–T039 are deferred and not implemented: routed navigation, multi-file upload, saved jobs,
-the separate status board, account profile and theme preferences. Do not migrate, rename, or
-add application statuses: `Hired` and `Not Proceeding` remain the only closed values.
-Status changes remain explicit HR actions on the application review.
-T022–T029 (B3/B4) and the extra-UX-specific T040 are also deferred and not implemented.
+T035–T039 are approved and pending: protected responsive section navigation, dashboard,
+status board, read-only profile, browser-only theme and per-HR saved jobs. Reuse existing
+APIs and single-file upload. Saved jobs require an authorized SQLite relationship between
+user and job; deleting a job removes its bookmarks. Do not change application statuses:
+`Hired` and `Not Proceeding` remain the closed values. Status changes remain explicit HR
+actions. T022–T029 (B3/B4) remain deferred.
 
 The shared Angular picker debounces authenticated catalog prefix searches, including aliases;
 preserves the first-entered casing of explicitly added names; and provides keyboard/ARIA

@@ -166,32 +166,22 @@ a task done until its verification passes.
 **Skills milestone**: Complete T033–T034; run backend tests, frontend tests and build, then
 exercise create/edit using synthetic jobs. The user backs up SQLite before migration.
 
-- [ ] T035 [Deferred] Build protected routed shell, desktop sidebar/mobile drawer, Dashboard, Job
-  Openings, Applications and dedicated multi-file Upload Resume using the existing endpoint
-  per file in `frontend/src/app/`; add Saved Jobs and Status navigation only with their real
-  pages in T036/T037, not as placeholders. (Trace: UX2, FR1–FR3, FR6, AC4; Plan §§4–5, 7–8;
-  Estimate: 90–150m; Check: route protection, active navigation, keyboard/mobile layout,
-  independent file outcomes and existing upload behavior.)
-  **Actual UI**: single-file upload and a single dashboard are present. Multi-file upload,
-  the new routed navigation, sidebar and mobile drawer are deferred and not built.
-- [ ] T036 [Deferred] Implement per-user saved-job storage/API and page in `backend/app/`,
+- [ ] T035 Build protected desktop sidebar/mobile drawer, dashboard counts and recent
+  applications, job management, single-file upload and application search/review using existing
+  APIs. Add links only when each section works. Check active navigation and mobile layout.
+  Implemented; component tests pass. Manual mobile verification remains.
+- [ ] T036 Implement per-user saved-job storage/API and page in `backend/app/`,
   `backend/tests/`, and `frontend/src/app/`. (Trace: UX3, FR2, AC4, C4; Plan §§3–5, 7;
   Estimate: 60–100m; Check: two HR accounts cannot see or change each other's bookmarks;
   shared job visibility and deletion behavior remain unchanged.)
-- [ ] T037 [Deferred] Implement the Status page on top of T016's manual versioned status/history API
+- [ ] T037 Implement the Status page on top of T016's manual versioned status/history API
   in `frontend/src/app/`. (Trace: UX2, FR6, AC5; Plan §§4–5, 7; Estimate: 45–75m
   after T016; Check: exactly the existing seven groups, explicit HR changes, stale conflicts,
   actor/history and no scoring-based ordering or automatic moves.)
-- [ ] T038 [Deferred] Implement own-profile, current-password-verified password change with all-session
-  invalidation, and server-side sign-out in `backend/app/` and `frontend/src/app/`.
-  (Trace: UX4, FR1, AC4, C2–C3; Plan §§3–5, 7; Estimate: 90–150m;
-  Check: optional fields, profile ownership, invalid password, all-session invalidation,
-  no exposed hash and login redirect.)
-- [ ] T039 [Deferred] Implement per-account and browser-cached light/dark/system themes using CSS
-  tokens and authenticated pre-render preference resolution in `backend/app/` and
-  `frontend/src/`. (Trace: UX5, FR1, AC4, C2; Plan §§3–5, 7–8;
-  Estimate: 60–120m; Check: persistence, stale cache, system changes, desktop/mobile contrast,
-  visible decision notice and labeled match states.)
+  Implemented and component-tested; manual verification remains.
+- [ ] T038 Implement read-only own login name and role; retain existing server-side sign-out.
+- [ ] T039 Implement light/dark/system themes persisted in this browser only. Check system changes,
+  desktop/mobile contrast, visible decision notice and labeled match states.
 - [ ] T040 [Deferred] Sync `spec.md`, `plan.md`, `data-model.md`, `contracts/api.md`, `tasks.md`,
   `quickstart.md`, and `README.md`; run a cross-artifact consistency review and full
   relevant tests. (Trace: UX1–UX5, C5–C6, D1–D7; Plan §§3–9;

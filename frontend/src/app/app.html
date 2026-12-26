@@ -2,7 +2,18 @@
   <header class="app-rail">
     <div>
       <h1>Resume Screening</h1>
-      <p>Decision support only. This is not a hiring decision.</p>
+      @if (user?.role === 'hr') {
+        <button type="button" class="menu-toggle" [attr.aria-expanded]="menuOpen"
+          aria-controls="main-navigation" (click)="menuOpen = !menuOpen">☰ Menu</button>
+        <nav id="main-navigation" [class.open]="menuOpen" aria-label="Main navigation">
+          <span class="nav-heading">Main menu</span>
+          <button type="button" [class.active]="section === 'dashboard'" [attr.aria-current]="section === 'dashboard' ? 'page' : null" (click)="navigate('dashboard')">▦ &nbsp; Dashboard</button>
+          <button type="button" [class.active]="section === 'jobs'" [attr.aria-current]="section === 'jobs' ? 'page' : null" (click)="navigate('jobs')">▣ &nbsp; Job Openings</button>
+          <button type="button" [class.active]="section === 'upload'" [attr.aria-current]="section === 'upload' ? 'page' : null" (click)="navigate('upload')">⇧ &nbsp; Upload Resume</button>
+          <button type="button" [class.active]="section === 'applications'" [attr.aria-current]="section === 'applications' ? 'page' : null" (click)="navigate('applications')">♙ &nbsp; Applications</button>
+          <button type="button" [class.active]="section === 'status'" [attr.aria-current]="section === 'status' ? 'page' : null" (click)="navigate('status')">☷ &nbsp; Status</button>
+        </nav>
+      }
     </div>
     @if (user) {
       <div class="session">
@@ -10,6 +21,7 @@
         <button type="button" class="secondary" [disabled]="busy" (click)="signOut()">Sign out</button>
       </div>
     }
+    <p>Decision support only. This is not a hiring decision.</p>
   </header>
 
   <div class="workspace">
@@ -67,6 +79,37 @@
       </section>
     } @else {
       <div class="dashboard-grid">
+      @if (section === 'dashboard') {
+        <section class="card">
+          <h2>Dashboard</h2>
+          @if (workspaceLoading) { <p role="status">Loading jobs...</p> }
+          @else { <p>Job openings: {{ jobs.length }}</p> }
+          @if (!workspaceLoading && !jobs.length) { <p>No jobs yet.</p> }
+          @if (applicationsLoading || overviewLoading) { <p role="status">Loading applications...</p> }
+          @else if (overviewFailed || (applicationsFailed && !filtersActive)) { <p>Applications could not be loaded.</p> }
+          @else {
+            <h3>Applications by status</h3>
+            <ul>@for (status of statuses; track status) {
+              <li>{{ status }}: {{ applicationsForStatus(status).length }}</li>
+            }</ul>
+          }
+        </section>
+        <section class="card">
+          <h2>Recent applications</h2>
+          @if (applicationsLoading || overviewLoading) { <p role="status">Loading applications...</p> }
+          @else if (overviewFailed || (applicationsFailed && !filtersActive)) { <p>Applications could not be loaded.</p> }
+          @else if (!allApplications.length) { <p>No applications yet.</p> }
+          @else {
+            <ul class="list">
+              @for (application of allApplications.slice(0, 5); track application.id) {
+                <li><span>{{ application.effective.name || 'Unnamed candidate' }} — {{ application.job_title }} — {{ application.status }}</span>
+                  <button type="button" class="secondary" (click)="showApplication(application)">Review</button></li>
+              }
+            </ul>
+          }
+        </section>
+      }
+      @if (section === 'jobs') {
       <section class="card">
         <h2>Job openings</h2>
         <p>Create a job opening, then upload a synthetic resume for review.</p>
@@ -112,6 +155,8 @@
           </ul>
         }
       </section>
+      }
+      @if (section === 'upload') {
       <section class="card">
         <h2>Upload a resume</h2>
         <p>PDF only, up to 20 MB. Use synthetic data only.</p>
@@ -126,6 +171,8 @@
           <button type="submit" [disabled]="busy">{{ busy ? 'Processing...' : 'Upload and extract' }}</button>
         </form>
       </section>
+      }
+      @if (section === 'applications') {
       <section class="card">
         <h2>Applications</h2>
         <form (ngSubmit)="applyFilters()">
@@ -178,6 +225,38 @@
           </ul>
         }
       </section>
+      }
+      @if (section === 'status') {
+        <section class="card review-card">
+          <h2>Status</h2>
+          <p>Only HR changes application status. Open an application to review or change it.</p>
+          @if (applicationsLoading || overviewLoading) { <p role="status">Loading applications...</p> }
+          @else if (overviewFailed || (applicationsFailed && !filtersActive)) { <p>Applications could not be loaded.</p> }
+          @else {
+            @for (status of statuses; track status) {
+              <h3>{{ status }}</h3>
+              @if (!applicationsForStatus(status).length) { <p>No applications.</p> }
+              @else {
+                <ul class="list">
+                  @for (application of applicationsForStatus(status); track application.id) {
+                    <li><div>
+                      <strong>{{ application.effective.name || 'Unnamed candidate' }} — {{ application.job_title }}</strong>
+                      @if (!application.status_history?.length) { <p>No status changes yet.</p> }
+                      @else {
+                        @for (change of application.status_history; track $index) {
+                          <p>{{ change.old_status }} → {{ change.new_status }} — {{ change.changed_by_login }} — {{ change.changed_at | date:'medium' }}</p>
+                        }
+                      }
+                    </div>
+                    <button type="button" class="secondary" (click)="showApplication(application)">Review and change status</button></li>
+                  }
+                </ul>
+              }
+            }
+          }
+        </section>
+      }
+      @if (section === 'applications') {
       @if (selectedApplication; as application) {
         <section class="card review-card">
           <h2>Review candidate</h2>
@@ -314,6 +393,7 @@
             <button type="submit" [disabled]="busy">Save corrections</button>
           </form>
         </section>
+      }
       }
       </div>
     }

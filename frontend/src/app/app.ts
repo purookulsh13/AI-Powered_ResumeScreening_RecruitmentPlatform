@@ -122,6 +122,8 @@ interface ApplicationFilters {
   skillIds: string[];
 }
 
+type Section = 'dashboard' | 'jobs' | 'upload' | 'applications' | 'status';
+
 @Component({
   selector: 'app-root',
   imports: [DatePipe, FormsModule, SkillPicker],
@@ -152,6 +154,12 @@ export class App implements OnInit {
   editingVersion = 0;
   draft: JobDraft = this.emptyDraft();
   applications: Application[] = [];
+  allApplications: Application[] = [];
+  section: Section = 'dashboard';
+  menuOpen = false;
+  overviewLoading = false;
+  overviewFailed = false;
+  private overviewRequest = 0;
   applicationsLoading = false;
   applicationsFailed = false;
   private applicationsRequest = 0;
@@ -211,6 +219,12 @@ export class App implements OnInit {
         this.hrUsers = [];
         this.jobs = [];
         this.applications = [];
+        this.allApplications = [];
+        this.section = 'dashboard';
+        this.menuOpen = false;
+        this.overviewRequest++;
+        this.overviewLoading = false;
+        this.overviewFailed = false;
         this.applicationsRequest++;
         this.applicationsLoading = false;
         this.applicationsFailed = false;
@@ -423,6 +437,12 @@ export class App implements OnInit {
         if (requestId !== this.applicationsRequest) return;
         this.changeDetector.markForCheck();
         this.applications = applications;
+        if (!this.filtersActive) {
+          this.overviewRequest++;
+          this.allApplications = applications;
+          this.overviewLoading = false;
+          this.overviewFailed = false;
+        }
         this.applicationsLoading = false;
       },
       error: (error: HttpErrorResponse) => {
@@ -437,6 +457,35 @@ export class App implements OnInit {
   get filtersActive(): boolean {
     const filters = this.appliedFilters;
     return !!(filters.jobId || filters.status || filters.experience || filters.skillIds.length);
+  }
+
+  navigate(section: Section): void {
+    if (this.section === 'upload' && section !== 'upload') this.selectedFile = null;
+    this.section = section;
+    this.menuOpen = false;
+    if ((section === 'dashboard' || section === 'status') && this.filtersActive) {
+      const requestId = ++this.overviewRequest;
+      this.overviewLoading = true;
+      this.overviewFailed = false;
+      this.http.get<Application[]>('/api/applications').subscribe({
+        next: (applications) => {
+          if (requestId !== this.overviewRequest) return;
+          this.allApplications = applications;
+          this.overviewLoading = false;
+          this.changeDetector.markForCheck();
+        },
+        error: (error: HttpErrorResponse) => {
+          if (requestId !== this.overviewRequest) return;
+          this.overviewLoading = false;
+          this.overviewFailed = true;
+          this.showError(error);
+        },
+      });
+    }
+  }
+
+  applicationsForStatus(status: string): Application[] {
+    return this.allApplications.filter((application) => application.status === status);
   }
 
   applyFilters(): void {
@@ -465,6 +514,7 @@ export class App implements OnInit {
   }
 
   showApplication(application: Application): void {
+    this.section = 'applications';
     this.profileSkillsPicker?.resetSearch();
     this.selectedApplication = application;
     this.statusDraft = application.status;

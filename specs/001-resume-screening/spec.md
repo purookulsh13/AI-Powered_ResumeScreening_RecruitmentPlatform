@@ -109,13 +109,10 @@ An HR user searches and filters shared candidates and applications so they can f
 
 ## Approved workflow and interface changes
 
-The existing skill picker remains in place. The additional navigation, multi-file upload,
-saved jobs, separate status board, account profile and themes are **Deferred; not
-implemented**. B3 and B4 are **Deferred; not implemented**. Status remains visible and
-manually changeable in the mandatory application review. The seven approved statuses and
-the multi-job rule are unchanged.
-
-Tasks T022–T029 (B3/B4) and T035–T040 (remaining extra UX) are deferred and not implemented.
+The existing skill picker remains in place. T035–T039 cover the newly approved sidebar,
+status view, read-only profile, browser-only themes and per-HR saved jobs. They are pending
+until implemented and tested. B3 and B4 (T022–T029) remain deferred. Upload stays single-file;
+the seven approved statuses and multi-job rule are unchanged.
 
 ### UX1 — Skill selection
 
@@ -154,31 +151,28 @@ their skill identities, weights, and versions must not be lost during migration.
 
 **Out of scope**: Automatic qualification, rejection, or a separate catalog-approval system.
 
-### UX2 — Navigation, multi-file upload, and separate status board (Deferred)
+### UX2 — Navigation and status board (Pending)
 
 **User story**: As HR, I want clearly labeled navigation to the existing workflows so I can
 find and review work on desktop and mobile.
 
 **Acceptance criteria**:
 
-- **Given** an authenticated HR user, **When** they navigate, **Then** a responsive,
-  collapsible desktop sidebar or mobile drawer provides Dashboard, Job Openings, Saved
-  Jobs, Upload Resume, Applications, and Status, with the active route identified.
-- **Given** several selected PDFs and a job, **When** HR uploads them, **Then** each file
-  receives its own processing result and existing upload, duplicate, privacy, and error rules
-  apply independently; one failure does not silently discard the others.
+- **Given** an authenticated HR user, **When** they navigate, **Then** a sidebar and mobile
+  drawer provide links only to working sections and identify the active section.
+- **Given** Dashboard, **Then** HR sees job count, counts by status and recent applications,
+  without ranking. Existing job, single-file upload and application review workflows remain.
 - **Given** applications in any approved status, **When** HR opens Status, **Then** they
   are grouped by the seven allowed statuses without ranking or score-based ordering.
   Only an explicit HR action changes status and records its history.
 - **Given** an unauthenticated or unauthorized user, **When** a protected route or API is
   requested, **Then** access is denied by the server.
 
-**Edge cases**: No jobs, no applications, mixed upload success and failure, small screens,
-and stale status edits.
+**Edge cases**: No jobs, no applications, small screens, and stale status edits.
 
 **Out of scope**: New statuses, status changes by drag-and-drop, and automatic decisions.
 
-### UX3 — Saved jobs (Deferred)
+### UX3 — Saved jobs (Pending)
 
 **User story**: As HR, I want to save jobs for myself so I can find them again.
 
@@ -192,46 +186,35 @@ and stale status edits.
 **Edge cases**: An empty saved list, repeated bookmark requests, and a deleted job.
 **Out of scope**: Shared bookmarks or candidate bookmarking.
 
-### UX4 — Account profile (Deferred)
+### UX4 — Account profile (Pending)
 
-**User story**: As HR, I want to view and maintain my own profile and sign out securely.
+**User story**: As HR, I want to view my account information and sign out securely.
 
 **Acceptance criteria**:
 
-- **Given** an HR session, **When** the profile menu opens, **Then** it shows the account
-  name, email and role, with profile and sign-out actions. Missing name or email is clearly
-  identified rather than invented.
-- **Given** the profile page, **When** HR saves a valid name or optional email, **Then**
-  only that account is updated; creation date and role are visible and the password hash
-  is never exposed.
-- **Given** the correct current password and a valid new password, **When** HR changes it,
-  **Then** all sessions for that account are invalidated and the user signs in again.
-  An incorrect current password saves nothing.
+- **Given** an HR session, **When** HR opens My Profile, **Then** the login name and role
+  are read-only and no password hash is exposed.
 - **Given** sign-out, **When** HR chooses the action, **Then** the server invalidates the
   current session and the browser returns to sign-in.
 
-**Edge cases**: Accounts without name/email, invalid fields, incorrect current password, and
-expired sessions. **Out of scope**: Viewing another user's private profile.
+**Edge cases**: Expired sessions. **Out of scope**: Profile editing and password changes.
 
-### UX5 — Light, dark, and system theme (Deferred)
+### UX5 — Light, dark, and system theme (Pending)
 
 **User story**: As a user, I want a readable theme preference so the application is
 comfortable in different environments.
 
 **Acceptance criteria**:
 
-- **Given** light, dark, or system selection, **When** the user returns, **Then** the
-  preference is restored from local storage and, when signed in, from that account.
-- **Given** a signed-in account whose stored preference differs from the browser cache,
-  **When** the application loads, **Then** the account preference wins and content is not
-  displayed in an incorrect theme first.
+- **Given** light, dark, or system selection, **When** the user returns in the same browser,
+  **Then** the preference is restored from browser storage only.
 - **Given** any theme or supported screen width, **When** the user reads controls, feedback,
   chips, tables, dialogs, or status indicators, **Then** text meets WCAG AA contrast,
   match states have text or icons as well as color, and the decision-support notice remains
   visible.
 
-**Edge cases**: System preference changes, shared browsers, signed-out use, and unavailable
-account preference. **Out of scope**: Additional themes or animated transitions.
+**Edge cases**: System preference changes and shared browsers. **Out of scope**: Server-side
+theme preferences, additional themes or animated transitions.
 
 ## Requirements *(mandatory)*
 

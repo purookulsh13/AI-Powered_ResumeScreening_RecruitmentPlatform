@@ -23,6 +23,44 @@ describe('App', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Sign in');
+    expect(fixture.nativeElement.querySelector('nav')).toBeNull();
+  });
+
+  it('navigates the protected sections and groups unfiltered status history', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/jobs').flush([]);
+    const application = {
+      id: 'one', job_id: 'job', job_title: 'Engineer', status: 'In Review', version: 1,
+      effective: { name: 'Synthetic' }, original: {}, corrections: {}, verification: {}, missing: [],
+      candidate_version: 1, correction_version: 1, processing_state: 'COMPLETED', failure_code: null,
+      status_history: [{ old_status: 'New', new_status: 'In Review', changed_by: 'hr',
+        changed_by_login: 'hr', changed_at: '2026-12-26T00:00:00Z' }],
+    };
+    http.expectOne('/api/applications').flush([application]);
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('In Review: 1');
+    const nav = fixture.nativeElement.querySelector('nav') as HTMLElement;
+    const clickNav = (label: string) => {
+      Array.from(nav.querySelectorAll('button')).find((button) => button.textContent?.includes(label))?.click();
+    };
+    clickNav('Job Openings');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Existing job openings');
+    clickNav('Upload Resume');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Upload and extract');
+    clickNav('Status');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('New → In Review');
+    (fixture.nativeElement.querySelector('.workspace button.secondary') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Change status');
   });
 
   it('shows HR jobs after sign in', async () => {
@@ -356,6 +394,7 @@ describe('App', () => {
     http.expectOne('/api/jobs').flush([]);
     http.expectOne('/api/applications').flush([]);
     const app = fixture.componentInstance;
+    app.navigate('applications');
     app.filterJobId = 'job-one';
     app.filterStatus = 'In Review';
     app.filterExperience = 'Within range';
@@ -393,6 +432,7 @@ describe('App', () => {
     http.expectOne('/api/jobs').flush([]);
     http.expectOne('/api/applications').flush([]);
     const app = fixture.componentInstance;
+    app.navigate('applications');
     app.filterStatus = 'Hired';
     app.applyFilters();
     http.expectOne((req) => req.url === '/api/applications' && req.params.get('status') === 'Hired').flush([]);
@@ -411,6 +451,7 @@ describe('App', () => {
       effective: { name: 'Synthetic' },
     }]);
     const app = fixture.componentInstance;
+    app.navigate('applications');
     app.filterStatus = 'Hired';
     app.applyFilters();
     http.expectOne((req) => req.url === '/api/applications' && req.params.get('status') === 'Hired')
@@ -430,6 +471,7 @@ describe('App', () => {
     http.expectOne('/api/jobs').flush([]);
     http.expectOne('/api/applications').flush([]);
     const app = fixture.componentInstance;
+    app.navigate('applications');
     app.filterStatus = 'New';
     app.applyFilters();
     const oldRequest = http.expectOne((req) => req.params.get('status') === 'New');

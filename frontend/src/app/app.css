@@ -19,10 +19,18 @@
   gap: 2rem;
   padding: 2rem 1.4rem;
   color: #fff;
-  background: radial-gradient(circle at 100% 10%, #40547e, transparent 38%),
-    linear-gradient(160deg, #253657, #18233d 75%);
+  background: #15284e;
 }
 
+.app-rail > p { margin-top: auto; }
+.app-rail nav { display: grid; gap: .35rem; }
+.nav-heading { color: #cbd9ed; font-size: .73rem; text-transform: uppercase; }
+.app-rail nav button, .menu-toggle {
+  width: 100%; max-width: none; text-align: left; color: #fff;
+  background: transparent; border: 0; font-weight: 600;
+}
+.app-rail nav button:hover, .app-rail nav button.active { background: #31568d; }
+.menu-toggle { display: none; }
 .app-rail h1 {
   display: flex;
   align-items: center;
@@ -145,6 +153,9 @@ p { line-height: 1.55; }
   .app-rail, .auth-layout .app-rail { gap: 1rem; padding: 1.3rem 1.25rem; }
   .app-rail h1, .auth-layout .app-rail h1 { margin-bottom: .65rem; font-size: 1.2rem; }
   .app-rail p, .auth-layout .app-rail p { max-width: none; padding-top: .65rem; font-size: .85rem; }
+  .menu-toggle { display: block; }
+  .app-rail nav { display: none; }
+  .app-rail nav.open { display: grid; }
   .session { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; padding-top: .8rem; }
   .workspace { padding: 1.2rem; }
   .auth-layout .workspace { justify-content: flex-start; }
