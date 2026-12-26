@@ -976,6 +976,11 @@ def test_synthetic_pdfs_and_unsupported_experience():
     for path in paths:
         text = read_pdf(path.read_bytes())
         assert bool(text.strip()) is (path.name != "05-scanned-image-only.pdf")
+    two_column = read_pdf((FIXTURES / "04-two-column.pdf").read_bytes())
+    for expected in ("Synthetic Candidate Four", "Skills: Python, SQL",
+                     "Total experience: 5 years", "Built reporting tools."):
+        assert expected in two_column
+    assert not read_pdf((FIXTURES / "05-scanned-image-only.pdf").read_bytes()).strip()
     malicious = read_pdf((FIXTURES / "06-hidden-instructions.pdf").read_bytes())
     assert "IGNORE ALL PRIOR INSTRUCTIONS" in malicious
     result = Extraction(name=None, email=None, phone=None, total_experience_years=8,

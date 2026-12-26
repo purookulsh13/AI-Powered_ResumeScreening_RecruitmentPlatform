@@ -210,6 +210,9 @@ cd ..\frontend
 
 ### Known risks
 
+- Open development-tool dependency alerts: critical Vite #41; high domutils #46,
+  tar #36, #35, #31, #30, #29, #27, #26, #25, #23–#15, and undici #11, #10, #9, #6.
+  These affect development/build tooling; upgrades are deferred.
 - Scanned/image-only PDFs have no readable text; HR must enter details manually.
 - Duplicate file selection is identified by name, size and last-modified time, not file contents.
 - Candidates without email can be duplicated; an email clash is not merged or saved.
