@@ -128,7 +128,7 @@ merge legacy skills if normalized identities or aliases conflict.
 
 T035–T039 implement protected responsive section navigation, dashboard,
 status board, read-only profile, browser-only theme and per-HR saved jobs. Reuse existing
-APIs and single-file upload. Saved jobs require an authorized SQLite relationship between
+APIs and a frontend-only sequential multi-PDF queue. Saved jobs require an authorized SQLite relationship between
 user and job; deleting a job removes its bookmarks. Do not change application statuses:
 `Hired` and `Not Proceeding` remain the closed values. Status changes remain explicit HR
 actions. T022–T029 (B3/B4) remain deferred.
@@ -184,11 +184,14 @@ editing, deletion and bookmark actions. No database or API changes are needed.
 ### HR screens
 
 1. Sign in.
-2. Dashboard and job form: shared jobs, single-PDF upload, and job/skill/status filters.
+2. Dashboard and job form: shared jobs, sequential multi-PDF upload, and job/skill/status filters.
    The explicit optional experience filter starts off. Candidate skill filtering checks
    effective profile skills and listed aliases, matches any selected skill, and shows which
    selected skills matched; job, status and experience criteria combine with it using AND.
    The job form uses the shared skill picker and preserves the deletion rule.
+   The upload queue makes one existing API request at a time, keeps per-file results, and
+   uses the existing extraction-retry endpoint for saved applications. An uncertain upload
+   outcome requires HR to check the job's applications before confirming a retry.
 3. Applications and review: status/history, application-specific candidate details, extraction
    provenance and corrections, each extracted value’s verification state/source line,
    experience label/evidence, canonical skill results/evidence, summary, and secure resume

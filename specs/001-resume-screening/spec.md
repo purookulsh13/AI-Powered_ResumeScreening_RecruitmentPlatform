@@ -111,7 +111,8 @@ An HR user searches and filters shared candidates and applications so they can f
 
 The existing skill picker remains in place. T035–T039 cover the sidebar, status view,
 read-only profile, browser-only themes and per-HR saved jobs. Automated tests pass; manual
-mobile and contrast checks remain. B3 and B4 (T022–T029) remain deferred. Upload stays single-file;
+mobile and contrast checks remain. B3 and B4 (T022–T029) remain deferred. Upload uses a
+frontend-only sequential queue of up to ten PDFs for one job;
 the seven approved statuses and multi-job rule are unchanged.
 
 ### UX1 — Skill selection
@@ -161,7 +162,7 @@ find and review work on desktop and mobile.
 - **Given** an authenticated HR user, **When** they navigate, **Then** a sidebar and mobile
   drawer provide links only to working sections and identify the active section.
 - **Given** Dashboard, **Then** HR sees job count, counts by status and recent applications,
-  without ranking. Existing job, single-file upload and application review workflows remain.
+  without ranking. Existing job, upload and application review workflows remain.
 - **Given** Job Openings, **Then** show real totals for jobs, applications and jobs without
   applications; support title search, required-skill filter, clear and empty states, and a
   table with title, skills, experience, application count and View Details.
@@ -277,6 +278,16 @@ theme preferences, additional themes or animated transitions.
 - **Given** the matching candidate already has an application for the target job, or cannot be linked under the multi-job rule, **When** processing completes, **Then** no profile or application is created, the newly uploaded PDF is discarded, the existing candidate and applications remain unchanged, and HR sees why the upload was blocked.
 - **Given** linking to an existing candidate is allowed, **When** the new application is created, **Then** it retains its own uploaded resume and does not overwrite any earlier resume or HR corrections.
 - **Given** a non-PDF file or a PDF larger than 20 MB, **When** upload is attempted, **Then** the file is rejected with a clear reason and no successful application is implied.
+- **Given** up to ten selected or dropped PDFs for one job, **When** HR starts uploading, **Then**
+  send one file at a time and display each file's size, status, reason and review action when an
+  application exists. Invalid files do not stop other files; duplicate selections are not added twice.
+- **Given** extraction fails for a saved application, **When** HR retries, **Then** retry that
+  application's extraction rather than upload it again. Show progress and final status counts.
+- **Given** an upload response is lost, **When** HR wants to retry, **Then** require them to check
+  the job's applications first and explicitly confirm that no application was created before
+  sending the file again. If one exists, HR reviews it and retries its extraction instead.
+- **Given** a session expires, **When** a queue is running, **Then** pause it and ask HR to sign
+  in. Disable job changes while processing and warn before leaving.
 - **Given** an empty, corrupt, or encrypted PDF, **When** processing is attempted, **Then** HR sees a specific, understandable error and can continue through manual entry where possible.
 - **Given** an image-only/scanned PDF, **When** processing is attempted, **Then** the user is told that text extraction is unavailable and can manually enter candidate details.
 - **Given** an unauthorized or deactivated user, **When** they request a stored resume, **Then** access is denied by the protected data operation, not merely by hiding a screen.

@@ -77,3 +77,14 @@ button:disabled { opacity: .6; cursor: not-allowed; }
 .secondary:hover { background: var(--hover); }
 :is(button, input, textarea, select, a):focus-visible { outline: 3px solid #bd8f00; outline-offset: 3px; }
 a { color: var(--accent-text); font-weight: 650; }
+
+.upload-page .upload-drop {
+  display: grid; gap: .5rem; justify-items: center; padding: 1.8rem;
+  border: 2px dashed var(--border); border-radius: 10px; background: var(--subtle);
+  text-align: center;
+}
+.upload-page .upload-drop p { margin: 0; color: var(--muted); }
+.upload-page .upload-drop label { width: min(100%, 360px); text-align: left; }
+.upload-page > p[role='status'] { margin-top: 1.25rem; }
+.upload-page .upload-list { margin-bottom: 1rem; }
+.upload-page .upload-list li > div:first-child { overflow-wrap: anywhere; }

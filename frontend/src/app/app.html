@@ -23,7 +23,7 @@
     @if (user) {
       <div class="session">
         <span>{{ user.login_name }} ({{ user.role }})</span>
-        <button type="button" class="secondary" [disabled]="busy" (click)="signOut()">Sign out</button>
+        <button type="button" class="secondary" [disabled]="busy || queueRunning" (click)="signOut()">Sign out</button>
       </div>
     }
     <p>Decision support only. All hiring decisions are made by humans.</p>
@@ -272,19 +272,67 @@
       </div>
       }
       @if (section === 'upload') {
-      <section class="card">
-        <h2>Upload a resume</h2>
-        <p>PDF only, up to 20 MB. Use synthetic data only.</p>
+      <section class="card upload-page review-card">
+        <h2>Upload Resumes</h2>
+        <p>Select up to 10 synthetic PDF resumes for one job. Each file is uploaded separately.</p>
         <form (ngSubmit)="uploadResume()">
           <label>Job
-            <select name="uploadJob" [(ngModel)]="uploadJobId" required>
+            <select name="uploadJob" [(ngModel)]="uploadJobId" [disabled]="queueRunning || !!queueJobId" required>
               <option value="">Select a job</option>
               @for (job of jobs; track job.id) { <option [value]="job.id">{{ job.title }}</option> }
             </select>
           </label>
-          <label>PDF resume <input type="file" accept="application/pdf,.pdf" (change)="selectFile($event)" required></label>
-          <button type="submit" [disabled]="busy">{{ busy ? 'Processing...' : 'Upload and extract' }}</button>
+          <div class="upload-drop" (dragover)="$event.preventDefault()" (drop)="dropFiles($event)">
+            <strong>Drop PDF resumes here</strong>
+            <p>PDF only, up to 20 MB each.</p>
+            <label>Choose PDFs
+              <input type="file" accept="application/pdf,.pdf" multiple [disabled]="queueRunning"
+                (change)="selectFiles($event)">
+            </label>
+          </div>
+          <div class="actions">
+            <button type="submit" [disabled]="busy || queueRunning || !uploadJobId || !uploadCount('Waiting')">
+              {{ queueRunning ? 'Uploading...' : 'Upload and extract' }}
+            </button>
+            <button type="button" class="secondary" [disabled]="queueRunning || !uploadQueue.length"
+              (click)="clearUploadQueue()">Clear files</button>
+          </div>
         </form>
+        @if (uploadQueue.length) {
+          <p role="status">{{ processedUploads }} of {{ uploadQueue.length }} processed</p>
+          <ul class="list upload-list">
+            @for (row of uploadQueue; track row) {
+              <li>
+                <div>
+                  <strong>{{ row.file.name }}</strong> — {{ fileSize(row.file.size) }}
+                  <p><strong>{{ row.status }}</strong>@if (row.reason) { — {{ row.reason }} }</p>
+                </div>
+                <div class="actions">
+                  @if (row.application) {
+                    <button type="button" class="secondary" [disabled]="queueRunning" (click)="reviewUpload(row)">Review</button>
+                  }
+                  @if (row.retry === 'unknown' && !row.checked) {
+                    <button type="button" class="secondary" [disabled]="queueRunning" (click)="checkUploadApplications(row)">Check Applications</button>
+                  }
+                  @if (row.retry === 'extraction' || (row.retry === 'unknown' && row.checked)) {
+                    <button type="button" class="secondary" [disabled]="queueRunning" (click)="retryUpload(row)">
+                      {{ row.retry === 'extraction' ? 'Retry extraction' : 'Confirm and retry upload' }}
+                    </button>
+                  }
+                </div>
+              </li>
+            }
+          </ul>
+          @if (!queueRunning && !uploadCount('Waiting')) {
+            <p>Final counts:
+              @for (status of uploadStatuses; track status; let last = $last) {
+                {{ status }}: {{ uploadCount(status) }}{{ last ? '' : ' · ' }}
+              }
+            </p>
+          }
+        } @else {
+          <p>No files selected.</p>
+        }
       </section>
       }
       @if (section === 'applications') {

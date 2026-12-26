@@ -16,7 +16,7 @@ sent to Gemini for extraction and matching.
 
 HR navigation includes Dashboard, Job Openings, Saved Jobs, Upload Resume, Applications,
 Status, My Profile and Settings. Themes are saved in the browser; bookmarks belong to the
-signed-in HR user. Upload accepts one PDF at a time.
+signed-in HR user. Upload queues up to 10 PDFs for one job, processing them sequentially.
 
 Job Openings shows job and application totals, jobs without applications, title and
 required-skill filters, and per-job details with existing edit, delete and bookmark controls.
@@ -132,7 +132,7 @@ Use only [synthetic PDFs](test-data/synthetic) and ensure Gemini is configured.
 
 1. Sign in as Admin, create an HR account if needed, sign out, then sign in as HR.
 2. Create a job with required skills and an experience range.
-3. Upload a synthetic PDF to that job and open **Review**.
+3. Select or drop up to 10 synthetic PDFs for that job, upload them, and open **Review**.
 4. Review the extracted values and source lines; correct a field and save.
 5. Run matching; inspect matched and missing skills and verify the evidence against the PDF.
 6. Generate the summary and review its evidence. Manually change the status and check its history.
@@ -164,7 +164,7 @@ cd ..\frontend
 ### Not implemented
 
 - Candidate/application deletion; scanned-PDF OCR; B3 match overrides; B4 score and retrieval.
-- Multi-file upload and profile editing or password changes.
+- Profile editing or password changes.
 
 ### Partly implemented
 
@@ -172,10 +172,13 @@ cd ..\frontend
 - Filters are implemented and covered by component/API tests; browser verification is pending.
 - Sidebar sections use in-page navigation, not separate URLs; mobile layout and theme contrast
   have not been manually verified.
+- The upload queue exists only in the current page. After an uncertain upload, check Applications
+  for that job; retry extraction there if it exists, otherwise explicitly confirm another upload.
 
 ### Known risks
 
 - Scanned/image-only PDFs have no readable text; HR must enter details manually.
+- Duplicate file selection is identified by name, size and last-modified time, not file contents.
 - Candidates without email can be duplicated; an email clash is not merged or saved.
 - Total experience is not stated unless the resume explicitly states it or HR enters it.
 - AI output can be inaccurate; HR must review the evidence and summary.

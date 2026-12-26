@@ -166,11 +166,14 @@ and end-to-end checks remain. T030–T032 cover submission documentation and ver
 exercise create/edit using synthetic jobs. The user backs up SQLite before migration.
 
 - [ ] T035 Build protected desktop sidebar/mobile drawer, dashboard counts and recent
-  applications, job management, single-file upload and application search/review using existing
+  applications, job management, sequential multi-file upload and application search/review using existing
   APIs. Add links only when each section works. Check active navigation and mobile layout.
   Implemented; component tests pass. Manual mobile verification remains.
   Job Openings redesign: real job/application counts, title and required-skill filtering,
   table/details with existing edit/delete/bookmark rules, working quick links and theme toggle.
+  Implemented and component-tested; manual visual verification remains.
+  Multi-file queue: up to ten PDFs, sequential requests, individual outcomes and retries,
+  session/leave handling, and explicit verification before retrying an unknown upload outcome.
   Implemented and component-tested; manual visual verification remains.
 - [x] T036 Implement per-user saved-job storage/API and page in `backend/app/`,
   `backend/tests/`, and `frontend/src/app/`. (Trace: UX3, FR2, AC4, C4; Plan §§3–5, 7;
@@ -199,7 +202,7 @@ feature freeze. Manual visual and submission checks remain.
 | Requirement | Plan | Task(s) | Verification |
 |---|---|---|---|
 | UX1 | §§3–5, 7–8 | T015, T021, T023, T027–T028, T033–T034 | Migration, alias/catalog API, keyboard picker, validation and shared result tests |
-| UX2 | §§3–5, 7–8 | T016, T020–T021, T035, T037 | Protected navigation, single-file upload, seven status groups, explicit status changes |
+| UX2 | §§3–5, 7–8 | T016, T020–T021, T035, T037 | Protected navigation, sequential uploads, seven status groups, explicit status changes |
 | UX3 | §§3–5, 7 | T036 | Per-user bookmark isolation and job deletion tests |
 | UX4 | §§3–5, 7 | T038 | Read-only login and role; existing sign-out |
 | UX5 | §§3–5, 7–8 | T039 | Browser preference persistence; manual responsive contrast and system-theme checks |

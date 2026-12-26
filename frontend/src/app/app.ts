@@ -1,6 +1,6 @@
 import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { DatePipe } from '@angular/common';
-import { ChangeDetectorRef, Component, OnInit, ViewChild, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, HostListener, OnInit, ViewChild, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { SelectedSkill, SkillPicker } from './skill-picker';
@@ -122,6 +122,16 @@ interface ApplicationFilters {
   skillIds: string[];
 }
 
+type UploadStatus = 'Waiting' | 'Uploading' | 'Done' | 'Needs details' | 'Extraction failed' | 'Blocked' | 'Rejected';
+interface UploadRow {
+  file: File;
+  status: UploadStatus;
+  reason: string;
+  application: Application | null;
+  retry: 'extraction' | 'unknown' | null;
+  checked: boolean;
+}
+
 type Section = 'dashboard' | 'jobs' | 'saved' | 'upload' | 'applications' | 'status' | 'profile' | 'settings';
 type Theme = 'light' | 'dark' | 'system';
 
@@ -181,13 +191,25 @@ export class App implements OnInit {
   filterExperience = '';
   filterSkillDraft: SelectedSkill[] = [];
   selectedApplication: Application | null = null;
-  selectedFile: File | null = null;
+  uploadQueue: UploadRow[] = [];
+  queueRunning = false;
+  private queueStopRequested = false;
+  queueJobId = '';
   uploadJobId = '';
   profileDraft: ProfileDraft = this.emptyProfileDraft();
   staleProfile = false;
   readonly statuses = ['New', 'In Review', 'Shortlisted', 'Interview', 'Offer', 'Hired', 'Not Proceeding'];
   readonly experienceLabels = ['Within range', 'Below range', 'Above range', 'Not stated / not comparable'];
   statusDraft = 'New';
+  readonly uploadStatuses: UploadStatus[] = ['Waiting', 'Uploading', 'Done', 'Needs details', 'Extraction failed', 'Blocked', 'Rejected'];
+
+  @HostListener('window:beforeunload', ['$event'])
+  warnBeforeUnload(event: BeforeUnloadEvent): void {
+    if (this.queueRunning) {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+  }
 
   ngOnInit(): void {
     this.http.get<User>('/api/auth/me').subscribe({
@@ -223,6 +245,7 @@ export class App implements OnInit {
   }
 
   signOut(): void {
+    if (this.queueRunning) return;
     this.begin();
     this.http.post('/api/auth/logout', {}).subscribe({
       next: () => {
@@ -251,6 +274,7 @@ export class App implements OnInit {
         this.applicationsFailed = false;
         this.resetFilters();
         this.selectedApplication = null;
+        this.clearUploadQueue();
         this.cancelEdit();
         this.busy = false;
         this.success = 'Signed out.';
@@ -476,32 +500,188 @@ export class App implements OnInit {
     });
   }
 
-  selectFile(event: Event): void {
+  selectFiles(event: Event): void {
     const input = event.target;
-    this.selectedFile = input instanceof HTMLInputElement ? input.files?.[0] ?? null : null;
+    if (input instanceof HTMLInputElement) {
+      this.addFiles(Array.from(input.files ?? []));
+      input.value = '';
+    }
+  }
+
+  dropFiles(event: DragEvent): void {
+    event.preventDefault();
+    if (!this.queueRunning) this.addFiles(Array.from(event.dataTransfer?.files ?? []));
+  }
+
+  addFiles(files: File[]): void {
+    if (this.queueRunning) return;
+    this.error = '';
+    let omitted = 0;
+    for (const file of files) {
+      if (this.uploadQueue.some((row) => row.file.name === file.name && row.file.size === file.size
+          && row.file.lastModified === file.lastModified)) continue;
+      if (this.uploadQueue.length >= 10) { omitted++; continue; }
+      let reason = '';
+      if (!file.name.toLowerCase().endsWith('.pdf') || (file.type && file.type !== 'application/pdf')) {
+        reason = 'Choose a PDF file.';
+      } else if (file.size === 0) {
+        reason = 'The PDF is empty.';
+      } else if (file.size > 20 * 1024 * 1024) {
+        reason = 'The PDF must be no larger than 20 MB.';
+      }
+      this.uploadQueue.push({ file, status: reason ? 'Rejected' : 'Waiting', reason,
+        application: null, retry: null, checked: false });
+    }
+    if (omitted) this.error = `Up to 10 files are allowed. ${omitted} file(s) were not added.`;
+  }
+
+  get processedUploads(): number {
+    return this.uploadQueue.filter((row) => row.status !== 'Waiting' && row.status !== 'Uploading').length;
+  }
+
+  uploadCount(status: UploadStatus): number {
+    return this.uploadQueue.filter((row) => row.status === status).length;
+  }
+
+  fileSize(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  clearUploadQueue(): void {
+    if (this.queueRunning) return;
+    this.uploadQueue = [];
+    this.queueJobId = '';
+    this.queueStopRequested = false;
   }
 
   uploadResume(): void {
-    if (!this.selectedFile || !this.uploadJobId) {
-      this.error = 'Choose a job and a PDF file.';
+    if (this.queueRunning) return;
+    if (!this.uploadJobId || !this.uploadQueue.some((row) => row.status === 'Waiting')) {
+      this.error = 'Choose a job and at least one valid PDF file.';
       return;
     }
-    this.begin();
+    this.queueJobId = this.uploadJobId;
+    this.queueRunning = true;
+    this.queueStopRequested = false;
+    this.error = '';
+    this.success = '';
+    this.processNextUpload();
+  }
+
+  private processNextUpload(): void {
+    const row = this.queueStopRequested ? undefined : this.uploadQueue.find((item) => item.status === 'Waiting');
+    if (!row) {
+      this.queueRunning = false;
+      this.queueStopRequested = false;
+      this.changeDetector.markForCheck();
+      if (this.user && this.uploadQueue.some((item) => item.application)) this.loadApplications();
+      return;
+    }
+    row.status = 'Uploading';
+    row.reason = '';
+    const applicationId = row.application?.id;
     const form = new FormData();
-    form.append('file', this.selectedFile);
-    this.http.post<Application>(`/api/jobs/${this.uploadJobId}/applications`, form).subscribe({
+    const file = row.file.type ? row.file : new File([row.file], row.file.name, {
+      type: 'application/pdf', lastModified: row.file.lastModified,
+    });
+    form.append('file', file);
+    const request = applicationId
+      ? this.http.post<Application>(`/api/applications/${applicationId}/extraction/retry`, {})
+      : this.http.post<Application>(`/api/jobs/${this.queueJobId}/applications`, form);
+    request.subscribe({
       next: (application) => {
         this.changeDetector.markForCheck();
-        this.busy = false;
-        this.success = 'Resume saved. Review the extracted details below.';
-        this.showApplication(application);
-        this.loadApplications();
+        row.application = application;
+        row.retry = null;
+        if (application.processing_state === 'COMPLETED') {
+          row.status = application.missing.length ? 'Needs details' : 'Done';
+          row.reason = application.missing.length ? `Missing: ${application.missing.join(', ')}.` : '';
+        } else if (application.processing_state === 'NO_READABLE_TEXT') {
+          row.status = 'Needs details';
+          row.reason = 'No readable text; the PDF may be scanned. Enter details manually.';
+        } else {
+          row.status = 'Extraction failed';
+          row.retry = 'extraction';
+          const reasons: Record<string, string> = {
+            AI_QUOTA: 'The AI service quota or rate limit was reached. Retry extraction later.',
+            AI_ACCESS: 'AI access failed. Check Gemini configuration and retry extraction.',
+            AI_NOT_CONFIGURED: 'Gemini is not configured. Configure it and retry extraction.',
+            EXTRACTION_FAILED: 'Extraction failed. Retry extraction or enter details manually.',
+          };
+          row.reason = reasons[application.failure_code ?? application.processing_state]
+            ?? `Extraction could not complete (${application.processing_state}). Review or retry.`;
+        }
+        this.processNextUpload();
       },
+      error: (error: HttpErrorResponse) => {
+        this.changeDetector.markForCheck();
+        if (error.status === 401) {
+          row.status = applicationId ? 'Extraction failed' : 'Waiting';
+          row.retry = applicationId ? 'extraction' : null;
+          row.reason = 'Session expired. Sign in to continue.';
+          this.queueRunning = false;
+          this.queueStopRequested = false;
+          this.showError(error);
+          return;
+        }
+        const detail: unknown = error.error?.error;
+        const code = typeof detail === 'object' && detail !== null && 'code' in detail ? detail.code : null;
+        const message = typeof detail === 'object' && detail !== null && 'message' in detail
+          && typeof detail.message === 'string' ? detail.message : 'The request could not be completed.';
+        if (error.status === 409 && (code === 'DUPLICATE_APPLICATION' || code === 'ACTIVE_APPLICATION'
+            || code === 'EMAIL_ALREADY_IN_USE')) {
+          row.status = 'Blocked';
+          row.reason = message;
+          row.retry = null;
+        } else if (error.status === 0 || error.status === 429 || error.status >= 500) {
+          row.status = applicationId ? 'Extraction failed' : 'Blocked';
+          row.retry = applicationId ? 'extraction' : 'unknown';
+          row.checked = false;
+          row.reason = applicationId
+            ? 'The extraction request did not complete. Review or retry the saved application.'
+            : 'Upload outcome unknown. Check Applications for this job before retrying.';
+        } else {
+          row.status = 'Rejected';
+          row.reason = message;
+          row.retry = applicationId ? 'extraction' : null;
+        }
+        this.processNextUpload();
+      },
+    });
+  }
+
+  checkUploadApplications(row: UploadRow): void {
+    if (this.queueRunning) return;
+    this.navigate('applications');
+    this.resetFilters();
+    this.filterJobId = this.queueJobId;
+    this.appliedFilters = { ...this.emptyFilters(), jobId: this.queueJobId };
+    this.success = 'Check all applications for this job. If the application exists, review it and retry extraction there.';
+    this.loadApplications(() => { row.checked = true; });
+  }
+
+  retryUpload(row: UploadRow): void {
+    if (this.queueRunning || !row.retry) return;
+    if (row.retry === 'unknown') {
+      if (!row.checked || !window.confirm('Have you checked Applications and confirmed no application was created?')) return;
+    }
+    row.status = 'Waiting';
+    row.reason = '';
+    row.retry = null;
+    this.uploadResume();
+  }
+
+  reviewUpload(row: UploadRow): void {
+    if (!row.application || this.queueRunning) return;
+    this.http.get<Application>(`/api/applications/${row.application.id}`).subscribe({
+      next: (application) => { this.changeDetector.markForCheck(); this.showApplication(application); },
       error: (error: HttpErrorResponse) => this.showError(error),
     });
   }
 
-  loadApplications(): void {
+  loadApplications(onSuccess?: () => void): void {
     let params = new HttpParams();
     if (this.appliedFilters.jobId) params = params.set('job_id', this.appliedFilters.jobId);
     if (this.appliedFilters.status) params = params.set('status', this.appliedFilters.status);
@@ -523,6 +703,7 @@ export class App implements OnInit {
           this.overviewLoaded = true;
         }
         this.applicationsLoading = false;
+        onSuccess?.();
       },
       error: (error: HttpErrorResponse) => {
         if (requestId !== this.applicationsRequest) return;
@@ -540,7 +721,10 @@ export class App implements OnInit {
   }
 
   navigate(section: Section): void {
-    if (this.section === 'upload' && section !== 'upload') this.selectedFile = null;
+    if (this.section === 'upload' && section !== 'upload' && this.queueRunning) {
+      if (!window.confirm('Leave upload? The queue will stop after the current file finishes.')) return;
+      this.queueStopRequested = true;
+    }
     this.section = section;
     this.menuOpen = false;
     if (section === 'jobs' || section === 'saved') this.loadSavedJobs();

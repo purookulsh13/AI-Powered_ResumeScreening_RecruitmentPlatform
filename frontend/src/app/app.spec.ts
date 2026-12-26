@@ -15,6 +15,156 @@ describe('App', () => {
     http = TestBed.inject(HttpTestingController);
   });
 
+  describe('resume upload queue', () => {
+    function setup() {
+      const fixture = TestBed.createComponent(App);
+      fixture.detectChanges();
+      http.expectOne('/api/auth/me').flush({ id: 'hr', login_name: 'hr', role: 'hr' });
+      http.expectOne('/api/jobs').flush([]);
+      http.expectOne('/api/applications').flush([]);
+      const app = fixture.componentInstance;
+      app.navigate('upload');
+      app.uploadJobId = 'job';
+      return app;
+    }
+
+    function pdf(name: string): File {
+      return new File(['pdf'], name, { type: 'application/pdf', lastModified: 1 });
+    }
+
+    function result(id: string, state: string, missing: string[] = []) {
+      return { id, job_id: 'job', job_title: 'Engineer', status: 'New', version: 1,
+        candidate_version: 1, correction_version: 1, processing_state: state,
+        failure_code: state === 'COMPLETED' ? null : state, original: {}, effective: {},
+        corrections: {}, verification: {}, missing };
+    }
+
+    it('deduplicates selections, rejects invalid files and limits the queue to ten', () => {
+      const app = setup();
+      const first = pdf('one.pdf');
+      app.addFiles([first, pdf('one.pdf'), new File(['x'], 'bad.txt', { type: 'text/plain' }),
+        new File([], 'empty.pdf', { type: 'application/pdf' }),
+        new File([new Uint8Array(20 * 1024 * 1024 + 1)], 'large.pdf', { type: 'application/pdf' })]);
+      expect(app.uploadQueue.map((row) => row.status)).toEqual(['Waiting', 'Rejected', 'Rejected', 'Rejected']);
+      app.addFiles(Array.from({ length: 8 }, (_, index) => pdf(`extra-${index}.pdf`)));
+      expect(app.uploadQueue).toHaveLength(10);
+      expect(app.error).toContain('2 file(s) were not added');
+      expect(app.fileSize(1024 * 1024)).toBe('1.0 MB');
+    });
+
+    it('uploads sequentially despite blocked and rejected files and retries saved extraction', () => {
+      const app = setup();
+      app.addFiles([pdf('blocked.pdf'), pdf('scan.pdf'), pdf('encrypted.pdf'), pdf('quota.pdf')]);
+      app.uploadResume();
+      expect(app.uploadQueue[0].status).toBe('Uploading');
+      expect(app.uploadQueue[1].status).toBe('Waiting');
+      http.expectOne('/api/jobs/job/applications').flush(
+        { error: { code: 'DUPLICATE_APPLICATION', message: 'Already applied.' } },
+        { status: 409, statusText: 'Conflict' },
+      );
+      expect(app.uploadQueue[0].reason).toBe('Already applied.');
+      http.expectOne('/api/jobs/job/applications').flush(result('scan', 'NO_READABLE_TEXT', ['name']));
+      expect(app.uploadQueue[1].status).toBe('Needs details');
+      http.expectOne('/api/jobs/job/applications').flush(
+        { error: { code: 'ENCRYPTED_PDF', message: 'This PDF is encrypted.' } },
+        { status: 422, statusText: 'Unprocessable Entity' },
+      );
+      expect(app.uploadQueue[2].reason).toBe('This PDF is encrypted.');
+      http.expectOne('/api/jobs/job/applications').flush(result('quota', 'AI_QUOTA'));
+      http.expectOne('/api/applications').flush([]);
+      expect(app.uploadQueue[3].status).toBe('Extraction failed');
+      expect(app.processedUploads).toBe(4);
+      expect(app.uploadCount('Blocked')).toBe(1);
+      expect(app.uploadCount('Needs details')).toBe(1);
+      expect(app.uploadCount('Rejected')).toBe(1);
+      expect(app.uploadCount('Extraction failed')).toBe(1);
+      expect(app.queueRunning).toBe(false);
+      app.retryUpload(app.uploadQueue[3]);
+      http.expectOne('/api/applications/quota/extraction/retry').error(new ProgressEvent('error'));
+      http.expectOne('/api/applications').flush([]);
+      expect(app.uploadQueue[3].retry).toBe('extraction');
+      app.retryUpload(app.uploadQueue[3]);
+      http.expectOne('/api/applications/quota/extraction/retry').flush(result('quota', 'COMPLETED'));
+      http.expectOne('/api/applications').flush([]);
+      expect(app.uploadQueue[3].status).toBe('Done');
+      app.reviewUpload(app.uploadQueue[1]);
+      http.expectOne('/api/applications/scan').flush(result('scan', 'NO_READABLE_TEXT', ['name']));
+      expect(app.selectedApplication?.id).toBe('scan');
+    });
+
+    it('requires an applications check and confirmation before retrying an unknown upload', () => {
+      const app = setup();
+      app.addFiles([pdf('unknown.pdf')]);
+      app.uploadResume();
+      http.expectOne('/api/jobs/job/applications').error(new ProgressEvent('error'));
+      const row = app.uploadQueue[0];
+      expect(row.status).toBe('Blocked');
+      expect(row.retry).toBe('unknown');
+      app.retryUpload(row);
+      http.expectNone('/api/jobs/job/applications');
+      app.checkUploadApplications(row);
+      const requestForJob = (request: { url: string; params: { get(name: string): string | null } }) =>
+        request.url === '/api/applications' && request.params.get('job_id') === 'job';
+      http.expectOne(requestForJob).flush({}, { status: 500, statusText: 'Server Error' });
+      expect(row.checked).toBe(false);
+      app.retryUpload(row);
+      http.expectNone('/api/jobs/job/applications');
+      app.checkUploadApplications(row);
+      http.expectOne(requestForJob).flush([]);
+      expect(row.checked).toBe(true);
+      app.navigate('upload');
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+      app.retryUpload(row);
+      http.expectOne('/api/jobs/job/applications').flush(result('new', 'COMPLETED'));
+      http.expectOne(requestForJob).flush([]);
+      confirm.mockRestore();
+      expect(row.status).toBe('Done');
+    });
+
+    it('pauses on session expiry and resumes sequentially after sign-in', () => {
+      const app = setup();
+      app.addFiles([pdf('one.pdf'), pdf('two.pdf')]);
+      app.uploadResume();
+      http.expectOne('/api/jobs/job/applications').flush({}, { status: 401, statusText: 'Unauthorized' });
+      expect(app.queueRunning).toBe(false);
+      expect(app.user).toBeNull();
+      expect(app.uploadQueue.map((row) => row.status)).toEqual(['Waiting', 'Waiting']);
+      expect(app.error).toContain('sign in');
+      app.signIn();
+      http.expectOne('/api/auth/login').flush({ id: 'hr', login_name: 'hr', role: 'hr' });
+      http.expectOne('/api/jobs').flush([]);
+      http.expectOne('/api/applications').flush([]);
+      app.uploadResume();
+      http.expectOne('/api/jobs/job/applications').flush(result('one', 'COMPLETED'));
+      http.expectOne('/api/jobs/job/applications').flush(
+        { error: { code: 'CORRUPT_PDF', message: 'This PDF could not be read.' } },
+        { status: 422, statusText: 'Unprocessable Entity' },
+      );
+      http.expectOne('/api/applications').flush([]);
+      expect(app.uploadQueue.map((row) => row.status)).toEqual(['Done', 'Rejected']);
+    });
+
+    it('warns before navigation and stops after the in-flight file when leaving', () => {
+      const app = setup();
+      app.addFiles([pdf('one.pdf'), pdf('two.pdf')]);
+      app.uploadResume();
+      const request = http.expectOne('/api/jobs/job/applications');
+      const event = new Event('beforeunload', { cancelable: true }) as BeforeUnloadEvent;
+      app.warnBeforeUnload(event);
+      expect(event.defaultPrevented).toBe(true);
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+      app.navigate('dashboard');
+      expect(app.section).toBe('upload');
+      app.navigate('dashboard');
+      expect(app.section).toBe('dashboard');
+      request.flush({ error: { code: 'INVALID_PDF', message: 'Choose a PDF.' } },
+        { status: 415, statusText: 'Unsupported Media Type' });
+      expect(app.queueRunning).toBe(false);
+      expect(app.uploadQueue[1].status).toBe('Waiting');
+      confirm.mockRestore();
+    });
+  });
+
   afterEach(() => http.verify());
 
   it('shows sign in after an unauthenticated session check', async () => {
