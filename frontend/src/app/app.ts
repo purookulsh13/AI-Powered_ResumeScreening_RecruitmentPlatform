@@ -133,6 +133,7 @@ interface UploadRow {
 }
 
 type Section = 'dashboard' | 'jobs' | 'saved' | 'upload' | 'applications' | 'status' | 'profile' | 'settings';
+type AdminSection = 'users' | 'profile';
 type Theme = 'light' | 'dark' | 'system';
 
 @Component({
@@ -176,6 +177,7 @@ export class App implements OnInit {
   applications: Application[] = [];
   allApplications: Application[] = [];
   section: Section = 'dashboard';
+  adminSection: AdminSection = 'users';
   menuOpen = false;
   theme: Theme = this.readTheme();
   overviewLoading = false;
@@ -264,6 +266,7 @@ export class App implements OnInit {
         this.applications = [];
         this.allApplications = [];
         this.section = 'dashboard';
+        this.adminSection = 'users';
         this.menuOpen = false;
         this.overviewRequest++;
         this.overviewLoading = false;

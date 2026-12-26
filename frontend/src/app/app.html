@@ -18,6 +18,19 @@
           <button type="button" [class.active]="section === 'profile'" [attr.aria-current]="section === 'profile' ? 'page' : null" (click)="navigate('profile')">♙ &nbsp; My Profile</button>
           <button type="button" [class.active]="section === 'settings'" [attr.aria-current]="section === 'settings' ? 'page' : null" (click)="navigate('settings')">⚙ &nbsp; Settings</button>
         </nav>
+      } @else if (user?.role === 'admin') {
+        <button type="button" class="menu-toggle" [attr.aria-expanded]="menuOpen"
+          aria-controls="admin-navigation" (click)="menuOpen = !menuOpen">☰ Menu</button>
+        <nav id="admin-navigation" [class.open]="menuOpen" aria-label="Admin navigation" (keydown.escape)="menuOpen = false">
+          <button type="button" class="drawer-close" (click)="menuOpen = false">Close menu</button>
+          <span class="nav-heading">Administration</span>
+          <button type="button" [class.active]="adminSection === 'users'"
+            [attr.aria-current]="adminSection === 'users' ? 'page' : null"
+            (click)="adminSection = 'users'; menuOpen = false">♙ &nbsp; Users &amp; Roles</button>
+          <button type="button" [class.active]="adminSection === 'profile'"
+            [attr.aria-current]="adminSection === 'profile' ? 'page' : null"
+            (click)="adminSection = 'profile'; menuOpen = false">♙ &nbsp; Admin Profile</button>
+        </nav>
       }
     </div>
     @if (user) {
@@ -57,8 +70,10 @@
         </form>
       </section>
     } @else if (user.role === 'admin') {
+      @if (adminSection === 'users') {
       <section class="card">
-        <h2>HR accounts</h2>
+        <h2>Users &amp; Roles</h2>
+        <p>Roles are fixed: Admin and HR.</p>
         <p>Add an HR account, or activate or deactivate an existing account.</p>
         <form (ngSubmit)="addHR()" class="account-form">
           <label>Login name <input name="newLogin" [(ngModel)]="newLoginName" required></label>
@@ -82,6 +97,13 @@
           </ul>
         }
       </section>
+      } @else {
+      <section class="card">
+        <h2>Admin Profile</h2>
+        <p>Login name: {{ user.login_name }}</p>
+        <p>Role: {{ user.role }}</p>
+      </section>
+      }
     } @else {
       <div class="dashboard-grid">
       @if (section === 'saved') {

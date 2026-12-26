@@ -5,6 +5,37 @@
 
 **Status**: Amended from the approved UX proposal; implementation is pending.
 
+## Admin workspace expansion — approved
+
+Implement the approved scope in [spec.md](./spec.md) in the stated order.
+Keep FastAPI, Angular, SQLite, existing database-layer patterns and local PDF storage; no new
+libraries. Preserve existing records with an idempotent, transactional migration and an
+integrity-checked SQLite backup before migration. The existing backup is not a migration.
+
+- Add nullable job-creator and application-uploader references for future attribution and an
+  archive flag/versioned Admin action. Preserve historical unknown attribution; never invent it.
+  Check archive state again inside the upload commit transaction to handle concurrent archiving.
+- Add append-only audit events with allowlisted, structured non-personal changes, opaque target
+  IDs, nullable unknown actor and UTC time. Record relevant successful mutations atomically
+  with their audit entries. Failed-login audit writes must persist with the backoff update;
+  never store submitted login text for an unknown account. Audit coverage starts when built.
+- Add platform theme configuration and per-Admin in-app notifications/read state. Return only
+  safe settings and strictly scoped aggregates. Apply the default theme only when a browser has
+  no personal preference, without exposing Admin settings to HR.
+- Scope HR dashboard and per-job aggregate counts to the signed-in creator/uploader and label
+  them as personal. Leave the existing shared job and application lists available; unknown
+  historical attribution is excluded from personal counts, not assigned to a user.
+- Implement Admin-only response schemas and queries that whitelist permitted job fields,
+  aggregate counts and safe events. Never serialize applicant/profile/resume data or job skill
+  names to Admin. Candidate routes remain HR-only; Admin routes and settings remain Admin-only.
+- Build and commit in order: Users & Roles; Jobs Management; Audit Logs; Overview; Reports;
+  System Settings; Notifications. For each, implement backend first, then Angular, with focused
+  tests before its commit. Earlier steps have no audit coverage until Audit Logs is built;
+  do not imply otherwise. Finish with full tests, build and an honest limitations report.
+- Test unauthorized routes, redaction including free-text injection, archive/upload races,
+  idempotent migration, existing data retention, correct aggregates and per-Admin read state.
+  Show no placeholder sidebar sections or fabricated data.
+
 ## 1. Summary
 
 Deliver a local application in which HR users create job openings, upload and review PDF
@@ -153,8 +184,9 @@ remain in use; PostgreSQL and persistent/object storage are deployment work, not
   Angular sends the header for mutating requests; FastAPI validates it against the session.
 - Check the account’s current `is_active` state on every protected request, so deactivation
   denies access on the next request.
-- Admin can list, create, activate, and deactivate HR accounts only. Admin routes must not
-  join or return candidate, application, or resume data.
+- Currently Admin manages HR accounts only. The proposed workspace additionally permits
+  safe job administration and aggregate application counts; it must never return candidate,
+  application-level profile or resume data.
 - Active HR users share jobs and candidate/application data. Backend role checks protect
   every job, candidate, application, and resume operation; UI hiding is not authorization.
 - Do not implement candidate deletion.
@@ -178,8 +210,9 @@ editing, deletion and bookmark actions. No database or API changes are needed.
 ### Admin screens
 
 1. Sign in.
-2. HR account list with Add, Activate, and Deactivate actions. Do not show candidate counts,
-   candidate details, jobs, or resume links.
+2. Currently: HR account list with Add, Activate, and Deactivate actions.
+   Proposed: the approved workspace sections above, safe aggregate application counts and
+   job information, but no candidate details or resume links.
 
 ### HR screens
 

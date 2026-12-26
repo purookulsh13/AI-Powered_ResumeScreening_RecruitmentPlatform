@@ -167,6 +167,26 @@ describe('App', () => {
 
   afterEach(() => http.verify());
 
+  it('lets Admin manage HR accounts and view a read-only profile', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'admin', login_name: 'admin', role: 'admin' });
+    http.expectOne('/api/admin/hr-users').flush([{ id: 'hr', login_name: 'hr', is_active: true }]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.textContent).toContain('Users & Roles');
+    expect(page.textContent).toContain('hr — Active');
+    const profile = Array.from(page.querySelectorAll<HTMLButtonElement>('nav button')).find((button) =>
+      button.textContent?.includes('Admin Profile'));
+    expect(profile).toBeDefined();
+    profile!.click();
+    fixture.detectChanges();
+    expect(page.textContent).toContain('Login name: admin');
+    expect(page.textContent).toContain('Role: admin');
+    expect(page.textContent).not.toContain('Initial password');
+  });
+
   it('shows sign in after an unauthenticated session check', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();

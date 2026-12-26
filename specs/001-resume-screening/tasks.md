@@ -24,6 +24,28 @@ been separately estimated and may require additional time.
 
 **Tests**: Journey and security checks are included because the requirements require main-journey testing.
 
+## Admin workspace — approved, implementation in progress
+
+The SQLite backup was created and integrity-checked; do not commit it. Back up again immediately
+before migration if the database has changed. Execute and commit each section in order, backend
+before Angular; no placeholders.
+
+- [x] T041 Users & Roles: preserve fixed roles and HR create/activate/deactivate; test access.
+  Existing backend role/deactivation tests pass; the Admin sidebar and read-only profile are
+  component-tested.
+- [ ] T042 Jobs Management: transactional migration for attribution/archive, safe Admin job
+  list, versioned archive/restore and archive/upload race tests; retain existing records.
+- [ ] T043 Audit Logs: append-only allowlisted events for required actions, filters, atomic
+  writes and privacy/role tests. Historical events before implementation are unavailable.
+- [ ] T044 Overview: safe real aggregate counts and recent audit activity; test empty/error states.
+- [ ] T045 Reports: aggregate daily totals and per-HR activity; test personal attribution,
+  personal dashboard/per-job counts, unknown history and no candidate data.
+- [ ] T046 System Settings: Admin-only platform theme and read-only security information;
+  test browser-preference precedence and never expose secrets.
+- [ ] T047 Notifications: per-Admin in-app account/backoff alerts, read/unread and isolation tests.
+- [ ] T048 Run backend/frontend suites and build; document actual behavior and limitations,
+  including migration, incomplete prior history and anything unbuilt.
+
 ## Phase 1: Setup
 
 **Purpose**: Create the agreed Angular and FastAPI local project skeleton.

@@ -8,6 +8,60 @@
 
 **Input**: Build a local-first recruitment application for HR users to manage job openings, upload PDF resumes, review extracted candidate details, compare skills with evidence, and make all hiring decisions themselves.
 
+## Admin workspace expansion — approved
+
+The following is approved and implementation is in progress. Existing behavior remains in effect
+until each section is built. The supplied Admin image is a layout reference; do not build
+its unrelated mock data or features. Preserve the existing theme and responsive layout.
+Users & Roles and read-only Admin Profile are implemented and component-tested; the other
+workspace sections are not yet built.
+
+1. **Users & Roles**: Admin creates, activates and deactivates HR accounts; only the fixed
+   Admin and HR roles exist. Existing deactivation and session enforcement remain.
+2. **Jobs Management**: Admin sees job title, creator, archive state and application count,
+   but no job skills or applicant information. Admin may archive or restore, not create or
+   edit jobs. Archiving prevents new uploads while preserving existing applications.
+3. **Audit Logs**: Append-only entries capture actor where known, action, opaque target ID,
+   safe change information and UTC time for logins, failed logins, account/job changes,
+   uploads and manual status changes. Filter by user, action and date. Do not record arbitrary
+   submitted text, candidate details, filenames, resume content, secrets or stack traces.
+   An unknown failed-login actor is unidentified rather than guessed.
+4. **Overview**: Show real active/inactive HR, job and application counts and recent safe
+   audit activity; unavailable data is an error, not a fabricated zero.
+5. **Reports**: Show aggregate jobs created and applications per day and activity per HR user;
+   never return applicant records or candidate attributes to Admin. Historical data that cannot
+   be reconstructed must be identified, not invented.
+6. **System Settings**: Admin can set a default theme and see read-only session duration and
+   upload limit; never show or change secrets. HR retains personal browser preferences.
+7. **Notifications**: Admin receives in-app alerts for account changes and repeated failed
+   logins, with per-Admin read/unread state. No email or external notifications.
+8. **Admin Profile and Sign Out**: Show the signed-in Admin's existing login name and role
+   read-only; sign-out invalidates the server session.
+
+All Admin endpoints are server-authorized. Admin cannot access candidate profiles, upload,
+review, change application status or obtain candidate names, contacts, skills, resume content,
+files, summaries or evidence through any endpoint, audit, report or notification. HR cannot
+access Admin routes, audit logs or platform settings. Status decisions remain exclusively manual.
+HR keeps access to the existing shared recruitment workflows.
+
+**Acceptance and edge cases**: Check role denials with direct requests; archive and restore with
+existing applications; reject an upload even if archiving races with processing; preserve data
+through migration; verify safe audit contents and append-only behavior; test filters and per-user
+notification reads; show meaningful empty and error states. Audit/report history before event
+recording begins may be incomplete and must not be presented as complete.
+
+**Clarified behavior**:
+
+1. HR-facing recruitment counts, including dashboard and per-job counts, are personal and
+   clearly labeled. Jobs count their creator's jobs; applications count those uploaded by that
+   HR user. Status totals use the current status of that user's uploads. Shared job and
+   application lists remain available for the existing HR workflows.
+2. Existing jobs and applications without recorded creator/uploader show unknown attribution
+   and are excluded from personal totals. Platform-wide totals retain them.
+3. The platform default theme applies when HR has no browser preference; an effective theme
+   can be supplied on sign-in without giving HR access to Admin settings. An existing personal
+   preference takes precedence.
+
 ## Visual presentation
 
 Use the supplied product reference for layout and hierarchy, and the supplied website
@@ -177,8 +231,9 @@ find and review work on desktop and mobile.
 
 **Edge cases**: No jobs, no applications, small screens, and stale status edits.
 
-**Out of scope**: Job statuses or status filters, mock-up notification counts, candidate
+**Out of scope**: HR job-status filters, mock-up notification counts, candidate
 ranking, new statuses, status changes by drag-and-drop, and automatic decisions.
+The proposed Admin archive flag is distinct from application status.
 
 ### UX3 — Saved jobs
 
@@ -222,7 +277,8 @@ comfortable in different environments.
   visible.
 
 **Edge cases**: System preference changes and shared browsers. **Out of scope**: Server-side
-theme preferences, additional themes or animated transitions.
+personal theme preferences, additional themes or animated transitions. A platform default
+is proposed above and is not yet implemented.
 
 ## Requirements *(mandatory)*
 
@@ -239,7 +295,7 @@ theme preferences, additional themes or animated transitions.
 - **Given** five failed sign-ins for the same login name, **When** another sign-in is attempted
   within ten minutes, **Then** return HTTP 429; the same rule applies to unknown login names.
   Reset the failure count on successful sign-in or expiry.
-- **Given** an Admin account, **When** the Admin signs in, **Then** only HR-account administration is available; candidate information and resume content are inaccessible.
+- **Given** an Admin account, **When** the Admin signs in, **Then** the current app provides HR-account administration; the broader Admin workspace above is proposed. Candidate information and resume content remain inaccessible.
 - **Given** an active HR user is deactivated, **When** the user next makes a request, **Then** access is denied immediately, including to previously available candidate and resume data.
 - **Given** no Admin account exists, **When** the initial setup is performed, **Then** the first Admin can be provisioned through the agreed seed process using credentials supplied outside the application source.
 
@@ -528,8 +584,8 @@ theme preferences, additional themes or animated transitions.
 | **C7 — Time target and deadline** | **Given** the approved schedule, **When** implementation is planned, **Then** mandatory work targets 4–6 hours; B3/B4 may exceed that target; coding ends by 26 December 2026, 8:00 AM IST, before the fixed 12:00 PM IST deadline. | If B4 retrieval is not functional within its approved three-hour window, use and disclose the full-resume fallback. | Extending or changing the fixed deadline. |
 
 Authorization, account roles, shared HR visibility, and private resume access are specified in
-FR1, FR3, and AC4. The first Admin is seeded; Admin manages HR accounts only; there is no public
-signup. Inputs are validated, job deletion requires confirmation, and candidate deletion is
+FR1, FR3, and AC4. The first Admin is seeded; the expanded Admin workspace is proposed above;
+there is no public signup. Inputs are validated, job deletion requires confirmation, and candidate deletion is
 excluded and listed as a known limitation.
 
 - Application logs must not contain resume text or personal data, and API error responses

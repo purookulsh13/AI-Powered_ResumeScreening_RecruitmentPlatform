@@ -7,6 +7,32 @@
 They remain below only as deferred design reference. Matching, summary, status, search and the
 shared analysis lock are implemented; browser verification of search remains pending.
 
+## Admin workspace contracts — approved, not yet implemented
+
+Approved in [spec.md](../spec.md). All Admin routes require
+an active Admin session and existing XSRF checks; HR receives 403. All existing candidate,
+upload, review, status and resume routes remain HR-only and return 403 to Admin.
+
+| Method / route | Proposed contract |
+|---|---|
+| `GET /admin/overview` | Aggregate active/inactive HR, job and application counts and recent safe audit events only. |
+| `GET /admin/jobs` | Job ID, title, known creator or unknown, archive state, version and application count; no skills or applicants. |
+| `PATCH /admin/jobs/{job_id}/archive` | Set archive state with `expected_version`; return safe job data or 409 `STALE_VERSION`. |
+| `GET /admin/audit` | Filter append-only safe events by user, action and date; no mutation endpoints. |
+| `GET /admin/reports` | Aggregate jobs and applications per day and activity by HR user; disclose incomplete historical attribution. |
+| `GET /admin/settings` | Default theme plus read-only session duration and upload limit; no secrets. |
+| `PATCH /admin/settings` | Update validated default theme only; never edit security values or secrets. |
+| `GET /admin/notifications` | Current Admin's safe notifications and read state only. |
+| `PATCH /admin/notifications/{id}` | Mark only the current Admin's notification read or unread. |
+| `GET /me/recruitment-analytics` | HR only; counts scoped to the signed-in creator/uploader, excluding unknown historical attribution. |
+
+`POST /jobs/{job_id}/applications` must reject an archived job with 409 `JOB_ARCHIVED`
+and no saved application, including an archive/upload race. Existing applications remain.
+Existing `/admin/hr-users` endpoints continue to manage only HR accounts. Authentication
+responses provide an effective default theme without exposing Admin settings; browser-stored
+personal preferences take precedence. All responses and audit changes use explicit allowlists; never return
+candidate details, resume text, filenames, job skill names, credentials or arbitrary log input.
+
 ## API Conventions
 
 - Routes are under `/api`.
