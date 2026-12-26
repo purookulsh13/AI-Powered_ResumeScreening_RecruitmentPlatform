@@ -122,7 +122,7 @@ interface ApplicationFilters {
   skillIds: string[];
 }
 
-type Section = 'dashboard' | 'jobs' | 'upload' | 'applications' | 'status' | 'profile' | 'settings';
+type Section = 'dashboard' | 'jobs' | 'saved' | 'upload' | 'applications' | 'status' | 'profile' | 'settings';
 type Theme = 'light' | 'dark' | 'system';
 
 @Component({
@@ -151,6 +151,10 @@ export class App implements OnInit {
   newPassword = '';
   hrUsers: HRUser[] = [];
   jobs: Job[] = [];
+  savedJobs: Job[] = [];
+  savedLoading = false;
+  savedFailed = false;
+  private savedRequest = 0;
   editingId: string | null = null;
   editingVersion = 0;
   draft: JobDraft = this.emptyDraft();
@@ -220,6 +224,10 @@ export class App implements OnInit {
         this.user = null;
         this.hrUsers = [];
         this.jobs = [];
+        this.savedJobs = [];
+        this.savedRequest++;
+        this.savedLoading = false;
+        this.savedFailed = false;
         this.applications = [];
         this.allApplications = [];
         this.section = 'dashboard';
@@ -393,6 +401,7 @@ export class App implements OnInit {
         this.changeDetector.markForCheck();
         this.busy = false;
         this.success = 'Job deleted.';
+        this.savedJobs = this.savedJobs.filter((saved) => saved.id !== job.id);
         if (this.editingId === job.id) this.cancelEdit();
         this.loadJobs();
       },
@@ -465,6 +474,7 @@ export class App implements OnInit {
     if (this.section === 'upload' && section !== 'upload') this.selectedFile = null;
     this.section = section;
     this.menuOpen = false;
+    if (section === 'jobs' || section === 'saved') this.loadSavedJobs();
     if ((section === 'dashboard' || section === 'status') && this.filtersActive) {
       const requestId = ++this.overviewRequest;
       this.overviewLoading = true;
@@ -484,6 +494,49 @@ export class App implements OnInit {
         },
       });
     }
+  }
+
+  loadSavedJobs(): void {
+    const requestId = ++this.savedRequest;
+    this.savedLoading = true;
+    this.savedFailed = false;
+    this.http.get<Job[]>('/api/jobs/saved').subscribe({
+      next: (jobs) => {
+        if (requestId !== this.savedRequest) return;
+        this.savedJobs = jobs;
+        this.savedLoading = false;
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => {
+        if (requestId !== this.savedRequest) return;
+        this.savedLoading = false;
+        this.savedFailed = true;
+        this.showError(error);
+      },
+    });
+  }
+
+  isSaved(job: Job): boolean {
+    return this.savedJobs.some((saved) => saved.id === job.id);
+  }
+
+  toggleSaved(job: Job): void {
+    const saved = this.isSaved(job);
+    this.begin();
+    const url = `/api/jobs/${job.id}/saved`;
+    const request = saved ? this.http.delete(url) : this.http.put(url, {});
+    request.subscribe({
+      next: () => {
+        this.busy = false;
+        this.savedRequest++;
+        this.savedLoading = false;
+        this.savedFailed = false;
+        this.savedJobs = saved ? this.savedJobs.filter((item) => item.id !== job.id) : [job, ...this.savedJobs];
+        this.success = saved ? 'Job removed from saved jobs.' : 'Job saved.';
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => this.showError(error),
+    });
   }
 
   applicationsForStatus(status: string): Application[] {

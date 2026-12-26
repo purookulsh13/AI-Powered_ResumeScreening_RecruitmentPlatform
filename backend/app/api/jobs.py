@@ -3,6 +3,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, Response
 
+from ..db import saved_job_ids, set_saved_job
 from ..schemas import JobInput, JobUpdate, VersionInput
 from .dependencies import get_db, require_hr
 from .errors import api_error
@@ -38,6 +39,25 @@ def resolve_skills(db: sqlite3.Connection, skills):
 def list_jobs(user=Depends(require_hr), db: sqlite3.Connection = Depends(get_db)):
     ids = db.execute("SELECT id FROM jobs ORDER BY created_at DESC, rowid DESC").fetchall()
     return [get_job(db, row["id"]) for row in ids]
+
+
+@router.get("/saved")
+def list_saved_jobs(user=Depends(require_hr), db: sqlite3.Connection = Depends(get_db)):
+    return [get_job(db, job_id) for job_id in saved_job_ids(db, user["id"])]
+
+
+@router.put("/{job_id}/saved", status_code=204)
+def save_job(job_id: str, user=Depends(require_hr), db: sqlite3.Connection = Depends(get_db)):
+    if not set_saved_job(db, user["id"], job_id, True):
+        raise api_error(404, "NOT_FOUND", "Job not found.")
+    return Response(status_code=204)
+
+
+@router.delete("/{job_id}/saved", status_code=204)
+def unsave_job(job_id: str, user=Depends(require_hr), db: sqlite3.Connection = Depends(get_db)):
+    if not set_saved_job(db, user["id"], job_id, False):
+        raise api_error(404, "NOT_FOUND", "Job not found.")
+    return Response(status_code=204)
 
 
 @router.post("", status_code=201)

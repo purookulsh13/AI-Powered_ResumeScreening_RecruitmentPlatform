@@ -9,6 +9,7 @@
           <span class="nav-heading">Main menu</span>
           <button type="button" [class.active]="section === 'dashboard'" [attr.aria-current]="section === 'dashboard' ? 'page' : null" (click)="navigate('dashboard')">▦ &nbsp; Dashboard</button>
           <button type="button" [class.active]="section === 'jobs'" [attr.aria-current]="section === 'jobs' ? 'page' : null" (click)="navigate('jobs')">▣ &nbsp; Job Openings</button>
+          <button type="button" [class.active]="section === 'saved'" [attr.aria-current]="section === 'saved' ? 'page' : null" (click)="navigate('saved')">♧ &nbsp; Saved Jobs</button>
           <button type="button" [class.active]="section === 'upload'" [attr.aria-current]="section === 'upload' ? 'page' : null" (click)="navigate('upload')">⇧ &nbsp; Upload Resume</button>
           <button type="button" [class.active]="section === 'applications'" [attr.aria-current]="section === 'applications' ? 'page' : null" (click)="navigate('applications')">♙ &nbsp; Applications</button>
           <button type="button" [class.active]="section === 'status'" [attr.aria-current]="section === 'status' ? 'page' : null" (click)="navigate('status')">☷ &nbsp; Status</button>
@@ -82,6 +83,22 @@
       </section>
     } @else {
       <div class="dashboard-grid">
+      @if (section === 'saved') {
+        <section class="card">
+          <h2>Saved Jobs</h2>
+          @if (savedLoading) { <p role="status">Loading saved jobs...</p> }
+          @else if (savedFailed) { <p>Saved jobs could not be loaded.</p> }
+          @else if (!savedJobs.length) { <p>No saved jobs yet.</p> }
+          @else {
+            <ul class="list">
+              @for (job of savedJobs; track job.id) {
+                <li><span>{{ job.title }} — {{ job.min_experience_years }}–{{ job.max_experience_years }} years</span>
+                  <button type="button" class="secondary" [disabled]="busy" (click)="toggleSaved(job)">Remove bookmark</button></li>
+              }
+            </ul>
+          }
+        </section>
+      }
       @if (section === 'settings') {
         <section class="card">
           <h2>Settings</h2>
@@ -172,6 +189,8 @@
                 <div class="actions">
                   <button type="button" class="secondary" (click)="edit(job)">Edit</button>
                   <button type="button" class="secondary" [disabled]="busy" (click)="deleteJob(job)">Delete</button>
+                  <button type="button" class="secondary" [disabled]="busy || savedLoading || savedFailed"
+                    (click)="toggleSaved(job)">{{ isSaved(job) ? 'Remove bookmark' : 'Save job' }}</button>
                 </div>
               </li>
             }

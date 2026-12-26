@@ -46,6 +46,7 @@ describe('App', () => {
       Array.from(nav.querySelectorAll('button')).find((button) => button.textContent?.includes(label))?.click();
     };
     clickNav('Job Openings');
+    http.expectOne('/api/jobs/saved').flush([]);
     await fixture.whenStable();
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Existing job openings');
@@ -117,6 +118,32 @@ describe('App', () => {
     expect(restored.componentInstance.theme).toBe('dark');
     localStorage.removeItem('resume-screening-theme');
     delete document.documentElement.dataset['theme'];
+  });
+
+  it('saves and removes a job using the signed-in user endpoint', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
+    const job = { id: 'job', title: 'Engineer', skills: [], min_experience_years: 0, max_experience_years: 3, version: 1 };
+    http.expectOne('/api/jobs').flush([job]);
+    http.expectOne('/api/applications').flush([]);
+    fixture.detectChanges();
+    const nav = fixture.nativeElement.querySelector('nav') as HTMLElement;
+    Array.from(nav.querySelectorAll('button')).find((button) => button.textContent?.includes('Job Openings'))?.click();
+    http.expectOne('/api/jobs/saved').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const app = fixture.componentInstance;
+    app.toggleSaved(job);
+    const save = http.expectOne('/api/jobs/job/saved');
+    expect(save.request.method).toBe('PUT');
+    save.flush(null);
+    expect(app.isSaved(job)).toBe(true);
+    app.toggleSaved(job);
+    const remove = http.expectOne('/api/jobs/job/saved');
+    expect(remove.request.method).toBe('DELETE');
+    remove.flush(null);
+    expect(app.isSaved(job)).toBe(false);
   });
 
   it('keeps unsaved job edits on a version conflict and reloads the latest version', async () => {

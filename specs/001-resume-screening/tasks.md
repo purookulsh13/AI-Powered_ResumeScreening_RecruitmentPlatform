@@ -170,7 +170,7 @@ exercise create/edit using synthetic jobs. The user backs up SQLite before migra
   applications, job management, single-file upload and application search/review using existing
   APIs. Add links only when each section works. Check active navigation and mobile layout.
   Implemented; component tests pass. Manual mobile verification remains.
-- [ ] T036 Implement per-user saved-job storage/API and page in `backend/app/`,
+- [x] T036 Implement per-user saved-job storage/API and page in `backend/app/`,
   `backend/tests/`, and `frontend/src/app/`. (Trace: UX3, FR2, AC4, C4; Plan §§3–5, 7;
   Estimate: 60–100m; Check: two HR accounts cannot see or change each other's bookmarks;
   shared job visibility and deletion behavior remain unchanged.)
