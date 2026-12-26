@@ -13,16 +13,13 @@ from ..db import (ROOT, acquire_analysis_lock, application_ids, change_applicati
                   save_matches, save_summary, summary_snapshot)
 from ..schemas import ApplicationStatus, DetailsUpdate, ExperienceLabel, StatusUpdate
 from ..services import extraction, matching, summary
-from ..services.pdf_processing import read_pdf
+from ..services.pdf_processing import MAX_PDF_BYTES, read_pdf
 from ..services.profile import candidate_reference, get_profile
 from ..services.skills import normalize_skill
 from .dependencies import get_db, require_hr
 from .errors import api_error
 
 router = APIRouter(prefix="/api")
-MAX_PDF_BYTES = 20 * 1024 * 1024
-
-
 @router.get("/me/recruitment-analytics")
 def personal_analytics(user=Depends(require_hr), db: sqlite3.Connection = Depends(get_db)):
     return recruitment_analytics(db, user["id"])

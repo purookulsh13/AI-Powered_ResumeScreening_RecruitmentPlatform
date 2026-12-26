@@ -81,6 +81,10 @@ class JobArchiveInput(VersionInput):
     is_archived: bool = Field(strict=True)
 
 
+class ThemeSettingInput(VersionInput):
+    default_theme: Literal["light", "dark", "system"]
+
+
 class StatusUpdate(VersionInput):
     status: ApplicationStatus
 

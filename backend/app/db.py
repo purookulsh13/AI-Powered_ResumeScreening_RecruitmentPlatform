@@ -21,6 +21,7 @@ AUDIT_TARGETS = {
     "JOB_CREATED": "job", "JOB_UPDATED": "job", "JOB_DELETED": "job",
     "JOB_ARCHIVED": "job", "JOB_RESTORED": "job",
     "RESUME_UPLOADED": "application", "STATUS_CHANGED": "application",
+    "SETTINGS_UPDATED": "settings",
 }
 AUDIT_STATUSES = {"New", "In Review", "Shortlisted", "Interview", "Offer", "Hired", "Not Proceeding"}
 
@@ -46,6 +47,8 @@ def record_audit(connection: sqlite3.Connection, actor_id: str | None, action: s
     elif action == "STATUS_CHANGED":
         valid = (set(changes) == {"old_status", "new_status"}
                  and changes["old_status"] in AUDIT_STATUSES and changes["new_status"] in AUDIT_STATUSES)
+    elif action == "SETTINGS_UPDATED":
+        valid = set(changes) == {"default_theme"} and changes["default_theme"] in {"light", "dark", "system"}
     else:
         valid = not changes
     if not valid:
@@ -165,6 +168,7 @@ def initialize(path: Path) -> None:
         connection.executescript(SCHEMA)
         connection.execute("BEGIN IMMEDIATE")
         migrate_skills(connection)
+        connection.execute("INSERT OR IGNORE INTO platform_settings (id, default_theme) VALUES (1, 'system')")
         job_columns = {row["name"] for row in connection.execute("PRAGMA table_info(jobs)")}
         if "created_by" not in job_columns:
             connection.execute("ALTER TABLE jobs ADD COLUMN created_by TEXT REFERENCES users(id)")
@@ -175,6 +179,28 @@ def initialize(path: Path) -> None:
             connection.execute("ALTER TABLE applications ADD COLUMN uploaded_by TEXT REFERENCES users(id)")
         if "format" not in {row["name"] for row in connection.execute("PRAGMA table_info(summaries)")}:
             connection.execute("ALTER TABLE summaries ADD COLUMN format TEXT NOT NULL DEFAULT 'legacy_ai'")
+
+
+def platform_settings(connection: sqlite3.Connection) -> dict:
+    row = connection.execute("SELECT default_theme, version FROM platform_settings WHERE id = 1").fetchone()
+    if not row:
+        raise RuntimeError("Platform settings missing")
+    return dict(row)
+
+
+def set_platform_theme(connection: sqlite3.Connection, theme: str, expected_version: int,
+                       actor_id: str) -> tuple[str, dict | None]:
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        settings = platform_settings(connection)
+        if settings["version"] != expected_version:
+            return "stale", None
+        if settings["default_theme"] != theme:
+            connection.execute(
+                "UPDATE platform_settings SET default_theme = ?, version = version + 1 WHERE id = 1", (theme,)
+            )
+            record_audit(connection, actor_id, "SETTINGS_UPDATED", None, {"default_theme": theme})
+        return "updated", platform_settings(connection)
 
 
 def admin_jobs(connection: sqlite3.Connection, job_id: str | None = None) -> list[dict]:

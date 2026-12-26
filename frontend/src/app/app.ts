@@ -9,6 +9,7 @@ interface User {
   id: string;
   login_name: string;
   role: 'admin' | 'hr';
+  default_theme?: Theme;
 }
 
 interface HRUser {
@@ -47,6 +48,13 @@ interface AdminReports {
   applications_per_day: { day: string; count: number }[];
   hr_activity: { user_id: string; login_name: string; count: number }[];
   unknown_attribution: { jobs: number; applications: number };
+}
+
+interface AdminSettings {
+  default_theme: Theme;
+  version: number;
+  session_seconds: number;
+  upload_limit_bytes: number;
 }
 
 interface PersonalAnalytics {
@@ -175,7 +183,7 @@ interface UploadRow {
 }
 
 type Section = 'dashboard' | 'jobs' | 'saved' | 'upload' | 'applications' | 'status' | 'profile' | 'settings';
-type AdminSection = 'overview' | 'users' | 'jobs' | 'audit' | 'reports' | 'profile';
+type AdminSection = 'overview' | 'users' | 'jobs' | 'audit' | 'reports' | 'admin-settings' | 'profile';
 type Theme = 'light' | 'dark' | 'system';
 
 @Component({
@@ -211,6 +219,11 @@ export class App implements OnInit {
   reportsLoading = false;
   reportsFailed = false;
   private reportsRequest = 0;
+  adminSettings: AdminSettings | null = null;
+  settingsDraft: Theme = 'system';
+  settingsLoading = false;
+  settingsFailed = false;
+  private settingsRequest = 0;
   adminJobs: AdminJob[] = [];
   adminJobsLoading = false;
   adminJobsFailed = false;
@@ -224,7 +237,7 @@ export class App implements OnInit {
   auditTo = '';
   readonly auditActions = ['LOGIN_SUCCESS', 'LOGIN_FAILED', 'LOGIN_BLOCKED', 'HR_CREATED',
     'HR_ACTIVATED', 'HR_DEACTIVATED', 'JOB_CREATED', 'JOB_UPDATED', 'JOB_DELETED',
-    'JOB_ARCHIVED', 'JOB_RESTORED', 'RESUME_UPLOADED', 'STATUS_CHANGED'];
+    'JOB_ARCHIVED', 'JOB_RESTORED', 'RESUME_UPLOADED', 'STATUS_CHANGED', 'SETTINGS_UPDATED'];
   jobs: Job[] = [];
   jobsFailed = false;
   jobSearch = '';
@@ -286,6 +299,7 @@ export class App implements OnInit {
       next: (user) => {
         this.changeDetector.markForCheck();
         this.user = user;
+        this.applyDefaultTheme(user.default_theme);
         this.loading = false;
         this.loadWorkspace();
       },
@@ -306,6 +320,7 @@ export class App implements OnInit {
       next: (user) => {
         this.changeDetector.markForCheck();
         this.user = user;
+        this.applyDefaultTheme(user.default_theme);
         this.loginPassword = '';
         this.busy = false;
         this.loadWorkspace();
@@ -330,6 +345,10 @@ export class App implements OnInit {
         this.reportsRequest++;
         this.reportsLoading = false;
         this.reportsFailed = false;
+        this.adminSettings = null;
+        this.settingsRequest++;
+        this.settingsLoading = false;
+        this.settingsFailed = false;
         this.adminJobs = [];
         this.adminJobsLoading = false;
         this.adminJobsFailed = false;
@@ -396,6 +415,48 @@ export class App implements OnInit {
     if (section === 'jobs') this.loadAdminJobs();
     if (section === 'audit') this.loadAudit();
     if (section === 'reports') this.loadReports();
+    if (section === 'admin-settings') this.loadAdminSettings();
+  }
+
+  loadAdminSettings(): void {
+    const requestId = ++this.settingsRequest;
+    this.error = '';
+    this.stale = false;
+    this.settingsLoading = true;
+    this.settingsFailed = false;
+    this.http.get<AdminSettings>('/api/admin/settings').subscribe({
+      next: (settings) => {
+        if (requestId !== this.settingsRequest) return;
+        this.adminSettings = settings;
+        this.settingsDraft = settings.default_theme;
+        this.settingsLoading = false;
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => {
+        if (requestId !== this.settingsRequest) return;
+        this.settingsLoading = false;
+        this.settingsFailed = true;
+        this.showError(error);
+      },
+    });
+  }
+
+  saveAdminSettings(): void {
+    if (!this.adminSettings || this.busy) return;
+    this.begin();
+    this.http.patch<AdminSettings>('/api/admin/settings', {
+      default_theme: this.settingsDraft, expected_version: this.adminSettings.version,
+    }).subscribe({
+      next: (settings) => {
+        this.adminSettings = settings;
+        this.settingsDraft = settings.default_theme;
+        this.busy = false;
+        this.success = 'Default theme saved.';
+        this.applyDefaultTheme(settings.default_theme);
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => this.showError(error),
+    });
   }
 
   loadReports(): void {
@@ -1049,6 +1110,18 @@ export class App implements OnInit {
   private readTheme(): Theme {
     const theme = document.documentElement.dataset['theme'];
     return theme === 'light' || theme === 'dark' ? theme : 'system';
+  }
+
+  private applyDefaultTheme(theme: Theme | undefined): void {
+    if (!theme) return;
+    try {
+      const saved = localStorage.getItem('resume-screening-theme');
+      if (saved === 'light' || saved === 'dark' || saved === 'system') return;
+      this.theme = theme;
+      document.documentElement.dataset['theme'] = theme;
+    } catch {
+      this.error = 'Could not load the theme preference in this browser.';
+    }
   }
 
   setTheme(theme: Theme): void {

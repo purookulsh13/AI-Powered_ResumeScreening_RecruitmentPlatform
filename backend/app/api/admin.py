@@ -4,13 +4,30 @@ from datetime import date
 
 from fastapi import APIRouter, Depends
 
-from ..db import AUDIT_TARGETS, admin_jobs, admin_overview, admin_reports, audit_events, record_audit, set_job_archived
-from ..schemas import HRCreate, HRUpdate, JobArchiveInput
-from ..core.security import password_hash
+from ..db import (AUDIT_TARGETS, admin_jobs, admin_overview, admin_reports, audit_events,
+                  platform_settings, record_audit, set_job_archived, set_platform_theme)
+from ..schemas import HRCreate, HRUpdate, JobArchiveInput, ThemeSettingInput
+from ..core.security import SESSION_SECONDS, password_hash
+from ..services.pdf_processing import MAX_PDF_BYTES
 from .dependencies import get_db, require_admin
 from .errors import api_error
 
 router = APIRouter(prefix="/api/admin")
+
+
+@router.get("/settings")
+def read_settings(user=Depends(require_admin), db: sqlite3.Connection = Depends(get_db)):
+    return {**platform_settings(db), "session_seconds": SESSION_SECONDS, "upload_limit_bytes": MAX_PDF_BYTES}
+
+
+@router.patch("/settings")
+def update_settings(payload: ThemeSettingInput, user=Depends(require_admin), db: sqlite3.Connection = Depends(get_db)):
+    result, settings = set_platform_theme(db, payload.default_theme, payload.expected_version, user["id"])
+    if result == "stale":
+        raise api_error(409, "STALE_VERSION", "Someone else updated this record. Reload and try again.")
+    if settings is None:
+        raise RuntimeError("Platform settings update failed")
+    return {**settings, "session_seconds": SESSION_SECONDS, "upload_limit_bytes": MAX_PDF_BYTES}
 
 
 @router.get("/overview")

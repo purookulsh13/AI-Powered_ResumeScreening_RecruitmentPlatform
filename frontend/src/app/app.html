@@ -39,6 +39,9 @@
           <button type="button" [class.active]="adminSection === 'reports'"
             [attr.aria-current]="adminSection === 'reports' ? 'page' : null"
             (click)="navigateAdmin('reports')">▤ &nbsp; Reports &amp; Analytics</button>
+          <button type="button" [class.active]="adminSection === 'admin-settings'"
+            [attr.aria-current]="adminSection === 'admin-settings' ? 'page' : null"
+            (click)="navigateAdmin('admin-settings')">⚙ &nbsp; System Settings</button>
           <button type="button" [class.active]="adminSection === 'profile'"
             [attr.aria-current]="adminSection === 'profile' ? 'page' : null"
             (click)="navigateAdmin('profile')">♙ &nbsp; Admin Profile</button>
@@ -63,7 +66,11 @@
         {{ error }}
         @if (stale) {
           @if (user?.role === 'admin') {
-            <button type="button" class="secondary" (click)="loadAdminJobs()">Reload</button>
+            @if (adminSection === 'admin-settings') {
+              <button type="button" class="secondary" (click)="loadAdminSettings()">Reload</button>
+            } @else {
+              <button type="button" class="secondary" (click)="loadAdminJobs()">Reload</button>
+            }
           } @else if (staleProfile) {
             <button type="button" class="secondary" (click)="reloadProfile()">Reload</button>
           } @else {
@@ -133,6 +140,27 @@
               </li>
             }
           </ul>
+        }
+      </section>
+      } @else if (adminSection === 'admin-settings') {
+      <section class="card">
+        <h2>System Settings</h2>
+        @if (settingsLoading) { <p role="status">Loading settings...</p> }
+        @else if (settingsFailed || !adminSettings) {
+          <p>Settings could not be loaded. <button type="button" class="secondary" (click)="loadAdminSettings()">Retry</button></p>
+        } @else {
+          <form (ngSubmit)="saveAdminSettings()">
+            <label>Default theme
+              <select name="defaultTheme" [(ngModel)]="settingsDraft">
+                <option value="light">Light</option><option value="dark">Dark</option><option value="system">System</option>
+              </select>
+            </label>
+            <p>Used when a browser has no personal theme preference.</p>
+            <button type="submit" [disabled]="busy">Save default</button>
+          </form>
+          <h3>Security information</h3>
+          <p>Session length: {{ adminSettings.session_seconds / 3600 }} hours</p>
+          <p>Upload limit: {{ adminSettings.upload_limit_bytes / 1048576 }} MB per PDF</p>
         }
       </section>
       } @else if (adminSection === 'reports') {

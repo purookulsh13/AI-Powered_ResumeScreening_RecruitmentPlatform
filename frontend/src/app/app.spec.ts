@@ -312,6 +312,51 @@ describe('App', () => {
     expect(text).toContain('Unknown historical attribution: 1 jobs');
   });
 
+  it('saves the platform theme without exposing editable security settings', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'admin', login_name: 'admin', role: 'admin' });
+    http.expectOne('/api/admin/hr-users').flush([]);
+    http.expectOne('/api/admin/overview').flush({
+      counts: { active_hr: 0, inactive_hr: 0, jobs: 0, applications: 0 }, recent_activity: [],
+    });
+    const app = fixture.componentInstance;
+    app.navigateAdmin('admin-settings');
+    http.expectOne('/api/admin/settings').flush({
+      default_theme: 'system', version: 1, session_seconds: 43200, upload_limit_bytes: 20971520,
+    });
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Session length: 12 hours');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Upload limit: 20 MB');
+    app.settingsDraft = 'dark';
+    app.saveAdminSettings();
+    const request = http.expectOne('/api/admin/settings');
+    expect(request.request.body).toEqual({ default_theme: 'dark', expected_version: 1 });
+    request.flush({ default_theme: 'dark', version: 2, session_seconds: 43200, upload_limit_bytes: 20971520 });
+    delete document.documentElement.dataset['theme'];
+  });
+
+  it('uses the platform theme only when no browser preference exists', () => {
+    localStorage.removeItem('resume-screening-theme');
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'hr', login_name: 'hr', role: 'hr', default_theme: 'dark' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    expect(document.documentElement.dataset['theme']).toBe('dark');
+    expect(localStorage.getItem('resume-screening-theme')).toBeNull();
+    localStorage.setItem('resume-screening-theme', 'light');
+    document.documentElement.dataset['theme'] = 'light';
+    const another = TestBed.createComponent(App);
+    another.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'hr', login_name: 'hr', role: 'hr', default_theme: 'dark' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    expect(document.documentElement.dataset['theme']).toBe('light');
+    localStorage.removeItem('resume-screening-theme');
+    delete document.documentElement.dataset['theme'];
+  });
+
   it('disables archived jobs in the HR upload selector', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();

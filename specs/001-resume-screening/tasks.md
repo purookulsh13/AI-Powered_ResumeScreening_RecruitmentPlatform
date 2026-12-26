@@ -40,7 +40,7 @@ before Angular; no placeholders.
 - [x] T044 Overview: safe real aggregate counts and recent audit activity; test empty/error states.
 - [x] T045 Reports: aggregate daily totals and per-HR activity; test personal attribution,
   personal dashboard/per-job counts, unknown history and no candidate data.
-- [ ] T046 System Settings: Admin-only platform theme and read-only security information;
+- [x] T046 System Settings: Admin-only platform theme and read-only security information;
   test browser-preference precedence and never expose secrets.
 - [ ] T047 Notifications: per-Admin in-app account/backoff alerts, read/unread and isolation tests.
 - [ ] T048 Run backend/frontend suites and build; document actual behavior and limitations,

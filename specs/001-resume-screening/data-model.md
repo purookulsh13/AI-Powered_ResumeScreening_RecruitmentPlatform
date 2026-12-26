@@ -21,7 +21,7 @@ Approved in [spec.md](./spec.md):
   action-specific metadata. Failed-login actors are unknown.
 - `platform_settings`: one platform default theme used only when no browser preference exists;
   session duration and upload limit are read-only existing configuration, not stored secrets.
-  Not yet implemented.
+  Implemented with versioned updates.
 - `notifications`: opaque ID, recipient Admin ID, allowlisted event type, safe event reference,
   UTC creation time and nullable read time. Each recipient's read state is separate.
   Not yet implemented.

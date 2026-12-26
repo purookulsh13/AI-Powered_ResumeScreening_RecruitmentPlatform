@@ -255,6 +255,30 @@ def test_reports_are_aggregate_and_hr_analytics_are_personal(client):
         assert "candidate" not in reports.text
 
 
+def test_admin_settings_are_authorized_versioned_and_never_expose_secrets(client):
+    browser, _ = client
+    _, admin_headers = create_hr(browser)
+    settings = browser.get("/api/admin/settings")
+    assert settings.status_code == 200
+    assert settings.json() == {"default_theme": "system", "version": 1,
+                               "session_seconds": 43200, "upload_limit_bytes": 20 * 1024 * 1024}
+    assert browser.patch("/api/admin/settings", headers=admin_headers, json={
+        "default_theme": "dark", "expected_version": 1, "session_seconds": 10,
+    }).status_code == 422
+    updated = browser.patch("/api/admin/settings", headers=admin_headers, json={
+        "default_theme": "dark", "expected_version": 1,
+    })
+    assert updated.json()["version"] == 2
+    assert browser.patch("/api/admin/settings", headers=admin_headers, json={
+        "default_theme": "light", "expected_version": 1,
+    }).status_code == 409
+    with TestClient(browser.app) as hr:
+        login(hr, "hr", "synthetic-hr-password")
+        assert hr.get("/api/admin/settings").status_code == 403
+        assert hr.get("/api/auth/me").json()["default_theme"] == "dark"
+        assert "password_hash" not in hr.get("/api/auth/me").text
+
+
 def test_login_and_csrf_errors(client):
     browser, _ = client
     assert browser.get("/api/jobs").status_code == 401
