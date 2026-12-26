@@ -12,6 +12,10 @@ Follow-up TODOs: none.
 
 **Status**: Approved
 
+Implementation and verification status is tracked separately in
+[tasks.md](../../specs/001-resume-screening/tasks.md) and [README.md](../../README.md);
+this constitution states governing requirements, not proof of completion.
+
 ## Core Principles
 
 ### I. Approved Scope and Approval

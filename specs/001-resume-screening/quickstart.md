@@ -10,6 +10,9 @@ The sidebar uses in-page sections for jobs, saved jobs, upload, applications and
 profile and browser-only theme controls. Upload queues up to ten PDFs for one job and sends them
 one at a time. Manual mobile and contrast checks remain; the seven existing statuses and
 closed-status rules remain unchanged.
+Review replaces the Applications list while loading and viewing a candidate. Back restores
+the list filters and scroll, after confirmation if edits are unsaved. Dedicated review URLs
+and Previous/Next navigation are deferred.
 
 The HR dashboard uses `GET /api/dashboard` for personal counts and recent uploads, refreshing
 every 30 seconds only while its tab is visible. The status chart has an equivalent text list.

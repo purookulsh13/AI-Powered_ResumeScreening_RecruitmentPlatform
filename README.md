@@ -21,6 +21,8 @@ are saved in the browser; bookmarks belong to the
 signed-in HR user. Upload queues up to 10 PDFs for one job, processing them sequentially.
 The HR dashboard shows personal job and status totals and recent uploads using an authorized
 endpoint. It refreshes every 30 seconds while visible and provides a status chart and text list.
+Application Review replaces the list in place, loads the candidate and restores list filters
+and scroll on Back, with a warning for unsaved edits. There is no separate review URL.
 
 Job Openings shows personal job and upload totals, jobs without personal uploads, title and
 required-skill filters, and per-job details with existing edit, delete and bookmark controls.
@@ -53,14 +55,14 @@ are marked **Unverified - HR to check** rather than treated as proof.
 | FR1 Login and dashboard | Complete | Roles, sessions and login backoff. |
 | FR2 Job openings | Complete | Versioned jobs, required skills and experience. |
 | FR3 PDF upload | Complete | PDF validation and private storage; no OCR. |
-| FR4 Extraction | Complete | Schema validation, source checks and HR corrections. |
-| FR5 Skill comparison | Complete | Evidence is checked; changed in-flight results are saved as Outdated. |
+| FR4 Extraction | Partial | Schema validation, source checks and HR corrections are tested with mocks; live extraction and full journey not verified in this run. |
+| FR5 Skill comparison | Partial | Evidence and Outdated handling are tested with mocks; live matching and the full journey not verified in this run. |
 | FR6 Profiles and status | Complete | Versioned manual status and history. |
-| FR7 Search and filters | Partial | Backend filters tested; browser verification pending. |
+| FR7 Search and filters | Partial | Backend and Angular component filters tested; manual browser verification pending. |
 | FR8 Summary | Complete | Deterministic summary uses skill results, experience and verified evidence. |
-| AC1 Job and upload | Complete | Job and upload APIs tested. |
-| AC2 Review and correction | Complete | Original values and HR corrections retained. |
-| AC3 Evidence and missing skills | Complete | Evidence checked against resume text. |
+| AC1 Job and upload | Partial | Job/upload APIs and UI components tested; full browser journey not verified. |
+| AC2 Review and correction | Partial | Corrections tested; full browser journey and live extraction not verified. |
+| AC3 Evidence and missing skills | Partial | Evidence checks tested with mocked matching; live end-to-end review not verified. |
 | AC4 Authorized access | Complete | Server-side role checks include PDF access. |
 | AC5 Human decisions | Complete | Status changes and decisions are manual. |
 
@@ -157,9 +159,13 @@ Use only [synthetic PDFs](test-data/synthetic) and ensure Gemini is configured.
 6. Generate the summary and review its evidence. Manually change the status and check its history.
 7. Filter applications by job, skill and status; check the results, then clear the filters.
 
-Live matching was manually checked with synthetic data. Automated tests mock Gemini.
-The new deterministic summary, complete end-to-end journey and browser filter check
-remain to be manually verified.
+Automated extraction, matching and suggestion tests mock Gemini. A successful live Gemini call,
+the complete end-to-end journey and browser filter check were not independently verified in
+this documentation run.
+
+Verification on 27 December 2026: backend **101 passed**, frontend **58 passed**, build
+**passed** with initial-bundle and component-CSS budget warnings. No manual browser journey
+or clean-install check was run.
 
 Automated checks, starting at the project root:
 
@@ -191,10 +197,12 @@ cd ..\frontend
 - Filters are implemented and covered by component/API tests; browser verification is pending.
 - Sidebar sections use in-page navigation, not separate URLs; mobile layout and theme contrast
   have not been manually verified.
+- The larger review-flow request is deferred: no dedicated review URL, Previous/Next or browser
+  Back restoration. The in-place Back button is component-tested, not manually verified.
 - The refreshed dashboard has automated coverage; manual visual and accessibility review is pending.
   Refreshes of other screens await approval.
-- Admin screens have not been manually verified; the local migration was checked for database
-  integrity and preservation of pre-existing jobs and job skills, not through an end-to-end UI run.
+- Admin screens and migration of the current local database were not manually verified in this
+  run. Automated tests cover legacy migration and retained job/skill records.
 - Audit and per-HR activity history start when auditing is enabled; missing historical attribution
   is not reconstructed. Deleted jobs cannot be included in historical job totals.
 - The upload queue exists only in the current page. After an uncertain upload, check Applications
@@ -208,7 +216,7 @@ cd ..\frontend
 - Total experience is not stated unless the resume explicitly states it or HR enters it.
 - AI output can be inaccurate; HR must review the evidence and summary.
 - AI skill suggestions and the catalog can be incomplete or wrong; review every suggestion and
-  ambiguous abbreviation. Automated suggestion tests mock Gemini; a live suggestion is unverified.
+  ambiguous abbreviation. Automated tests mock Gemini; live calls were not verified in this run.
 - SQLite and local PDF storage are for local use. Deployment would need PostgreSQL and
   persistent or object storage for resumes.
 - Startup schema creation and column migration are separate steps, not one atomic transaction.

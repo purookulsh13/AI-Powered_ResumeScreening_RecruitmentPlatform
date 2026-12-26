@@ -4,7 +4,8 @@
 
 **Created**: 2026-12-25
 
-**Status**: Admin workspace implemented and automatically tested; manual UI verification remains.
+**Status**: Core workflows and Admin workspace implemented with automated tests;
+the complete synthetic browser journey and live AI behavior are not verified in this run.
 
 **Input**: Build a local-first recruitment application for HR users to manage job openings, upload PDF resumes, review extracted candidate details, compare skills with evidence, and make all hiring decisions themselves.
 
@@ -230,13 +231,10 @@ data. Other screens are unchanged pending separate approval; manual visual revie
 **Acceptance criteria**:
 
 - **Given** an application, **When** HR selects Review, **Then** open
-  `/applications/:id` at the top with profile, skill evidence, experience, summary and
-  manual status history in that order. Provide section links, loading and retry states,
-  accessible focus, responsive wrapping and clear incomplete/outdated/analysis feedback.
-  Preserve the filtered list and scroll on return, and traverse that list with Previous
-  and Next. On a direct link without list context, disable traversal and return to an
-  unfiltered list. Warn before discarding unsaved edits; preserve conflicting input.
-  Requests must not display data for a different application. Existing API permissions apply.
+  the review in place of the list and scroll to the top. Show “Loading candidate” while
+  fetching, ignore stale responses, and provide Back to Applications, restoring filters and
+  scroll. Confirm before discarding unsaved profile or status edits. Existing API permissions
+  apply. The dedicated URL, Previous/Next and other larger review-flow changes are deferred.
 - **Given** an authenticated HR user, **When** they navigate, **Then** a sidebar and mobile
   drawer provide links only to working sections and identify the active section.
 - **Given** Dashboard, **Then** HR sees job count, counts by status and recent applications,
@@ -257,7 +255,7 @@ data. Other screens are unchanged pending separate approval; manual visual revie
 
 **Out of scope**: HR job-status filters, mock-up notification counts, candidate
 ranking, new statuses, status changes by drag-and-drop, and automatic decisions.
-The proposed Admin archive flag is distinct from application status.
+The implemented Admin archive flag is distinct from application status.
 
 ### UX3 — Saved jobs
 
@@ -324,7 +322,7 @@ personal theme preferences or additional themes. The Admin platform default is i
 - **Given** five failed sign-ins for the same login name, **When** another sign-in is attempted
   within ten minutes, **Then** return HTTP 429; the same rule applies to unknown login names.
   Reset the failure count on successful sign-in or expiry.
-- **Given** an Admin account, **When** the Admin signs in, **Then** the current app provides HR-account administration; the broader Admin workspace above is proposed. Candidate information and resume content remain inaccessible.
+- **Given** an Admin account, **When** the Admin signs in, **Then** the implemented workspace provides HR-account administration and the safe Admin sections above. Candidate information and resume content remain inaccessible.
 - **Given** an active HR user is deactivated, **When** the user next makes a request, **Then** access is denied immediately, including to previously available candidate and resume data.
 - **Given** no Admin account exists, **When** the initial setup is performed, **Then** the first Admin can be provisioned through the agreed seed process using credentials supplied outside the application source.
 
@@ -373,7 +371,7 @@ personal theme preferences or additional themes. The Admin platform default is i
   sending the file again. If one exists, HR reviews it and retries its extraction instead.
 - **Given** a session expires, **When** a queue is running, **Then** pause it and ask HR to sign
   in. Disable job changes while processing and warn before leaving.
-- **Given** an empty, corrupt, or encrypted PDF, **When** processing is attempted, **Then** HR sees a specific, understandable error and can continue through manual entry where possible.
+- **Given** an empty, corrupt, or encrypted PDF, **When** processing is attempted, **Then** HR sees a specific error; these files are rejected and no application is created.
 - **Given** an image-only/scanned PDF, **When** processing is attempted, **Then** the user is told that text extraction is unavailable and can manually enter candidate details.
 - **Given** an unauthorized or deactivated user, **When** they request a stored resume, **Then** access is denied by the protected data operation, not merely by hiding a screen.
 
@@ -612,7 +610,7 @@ personal theme preferences or additional themes. The Admin platform default is i
 | **C7 — Time target and deadline** | **Given** the approved schedule, **When** implementation is planned, **Then** mandatory work targets 4–6 hours; B3/B4 may exceed that target; coding ends by 26 December 2026, 8:00 AM IST, before the fixed 12:00 PM IST deadline. | If B4 retrieval is not functional within its approved three-hour window, use and disclose the full-resume fallback. | Extending or changing the fixed deadline. |
 
 Authorization, account roles, shared HR visibility, and private resume access are specified in
-FR1, FR3, and AC4. The first Admin is seeded; the expanded Admin workspace is proposed above;
+FR1, FR3, and AC4. The first Admin is seeded; the expanded Admin workspace is implemented above;
 there is no public signup. Inputs are validated, job deletion requires confirmation, and candidate deletion is
 excluded and listed as a known limitation.
 

@@ -2,8 +2,9 @@
 
 **Input**: [spec.md](./spec.md), [plan.md](./plan.md), [data-model.md](./data-model.md), [contracts/api.md](./contracts/api.md), [quickstart.md](./quickstart.md), [constitution.md](../../.specify/memory/constitution.md)
 
-**Status**: Mandatory assessment, review, search and approved UI sections are implemented.
-T022–T029 (B3/B4) remain deferred. Manual UI and submission verification remain.
+**Status**: Core assessment, in-place review, search and approved UI sections are implemented
+and component/API-tested. T022–T029 (B3/B4) remain deferred. Live Gemini, manual browser,
+clean-install and submission verification remain incomplete.
 
 **Prerequisites**: Approved [spec.md](./spec.md), [plan.md](./plan.md), and
 [constitution.md](../../.specify/memory/constitution.md); supporting
@@ -69,8 +70,8 @@ before Angular; no placeholders.
 **Purpose**: Create the agreed Angular and FastAPI local project skeleton.
 
 - [X] T001 [P] Create the FastAPI project skeleton and dependency manifest in `backend/app/main.py`, `backend/requirements.txt`, and `backend/tests/`. (Trace: FR1, C4, C7; Plan §3; Estimate: 10m; Check: import the app and run the backend test command.)
-- [X] T002 [P] Create the Angular CLI app, `/api` development proxy, and XSRF client configuration in `frontend/angular.json`, `frontend/proxy.conf.json`, `frontend/src/app/app.config.ts`, and `frontend/package.json`. (Trace: FR1, AC4, C4; Plan §§3–5; Estimate: 10m; Check: Angular build succeeds and a relative `/api` request reaches the local backend through the proxy.)
-- [X] T003 Add secret-safe local configuration and startup notes in `.env.example`, `.gitignore`, and `README.md`. (Trace: C3, C7, D3; Plan §§2, 9; Estimate: 10m; Check: `.env` is ignored, no real key is present, and the documented local files/commands match the project.)
+- [ ] T002 [P] **Partial**: Angular app, `/api` proxy and XSRF configuration exist and build. A live relative request through the proxy has not been verified in this run.
+- [ ] T003 **Partial**: configuration and startup notes exist and `.env` is ignored. A clean setup and a comprehensive secret scan are not verified.
 
 ## Phase 2: Foundational
 
@@ -87,7 +88,7 @@ before Angular; no placeholders.
 
 - [X] T006 [US1] Implement login/logout/current-user and Admin HR-account routes in `backend/app/api/auth.py` and `backend/app/api/admin.py`. (Trace: FR1, AC4; Plan §§4–5; Estimate: 15m; Check: API tests cover login, add/activate/deactivate, and immediate access denial after deactivation.)
 - [X] T007 [US1] Implement shared job create/edit/delete routes and validation in `backend/app/api/jobs.py`, requiring and atomically checking `expected_version` for edits and deletion. (Trace: FR2, AC1, C2; Plan §§3–5, 8; Estimate: 15m; Check: API tests cover skill/range validation, stale edit/deletion with no mutation, and reject deletion when applications exist.)
-- [X] T008 [US1] Build Angular sign-in, Admin HR-user list, dashboard, and job forms in `frontend/src/app/app.ts`, `frontend/src/app/app.html`, and `frontend/src/app/app.routes.ts`. (Trace: FR1, FR2, AC1, AC4; Plan §5; Estimate: 20m; Check: browser smoke test verifies role-specific screens, shared jobs, clear save/error states, and stale-edit messaging with unsaved input retained and a Reload action.)
+- [ ] T008 [US1] **Partial**: sign-in, Admin users, dashboard and job forms exist in `frontend/src/app/` with component tests. The specified role/job browser smoke test is not verified in this run.
 - [X] T009 [US1] Add the User Story 1 integration tests in `backend/tests/test_auth_admin_jobs.py`. (Trace: FR1, FR2, AC4; Plan §§4–5; Estimate: 15m; Check: run the test file and verify Admin cannot access existing HR-only routes; candidate/resume denial is verified in T019.)
 
 **Milestone 1 — run and test**: Follow the exact Windows commands in [README.md](../../README.md). Seed Admin, add an HR account, sign in under both roles, and test job create/edit/delete. Do not proceed until the role and job checks pass.
@@ -99,20 +100,20 @@ before Angular; no placeholders.
 **Independent test**: Upload synthetic valid, scanned, corrupt, encrypted, oversized, and duplicate-email PDFs; review extracted fields and enter corrections.
 
 - [X] T010 [US2] Implement PDF validation, staging/discard behavior, email identity matching, one-application-per-job enforcement, and application/resume persistence in `backend/app/api/applications.py` and `backend/app/services/pdf_processing.py`, following [data-model.md](./data-model.md) for `Candidate.email_normalized`, `Candidate.version`, `Application.candidate_id`, `Application.job_id`, `Application.version`, `Resume.application_id`, `Resume.byte_size`, `Resume.content_type`, and `Resume.extracted_text`. (Trace: FR3, FR6, AC1, AC4; Plan §§3–4, 6; Estimate: 20m; Check: API tests verify new editable records start at version 1, blocked uploads create no records and discard the new file, and allowed new-job links keep a separate resume.)
-- [ ] T011 [US2] Implement pypdf text extraction, Gemini structured extraction, schema validation, retry state, and untrusted-input handling in `backend/app/services/pdf_processing.py` and `backend/app/services/extraction.py`, following [data-model.md](./data-model.md) for `ExtractionResult.name`, `ExtractionResult.email`, `ExtractionResult.phone`, `ExtractionResult.total_experience_years`, `ExtractionResult.skills`, and `ExtractionResult.experience_evidence`. (Trace: FR3, FR4, C2; Plan §§6–8; Estimate: 20m; Check: synthetic tests cover valid text, scan/no-text, malformed output, service failure, and no invented values.)
-- [ ] T012 [US2] Implement code verification/source-line lookup for extracted name, email, phone, and every skill, plus correction persistence and normalized email-clash handling in `backend/app/services/evidence.py`, `backend/app/services/profile.py`, and `backend/app/api/applications.py`, following [data-model.md](./data-model.md) for `ExtractionResult.verification_states_and_source_lines`, `FieldCorrection.application_id`, `FieldCorrection.corrected_values`, `FieldCorrection.version`, `FieldCorrection.editor_id`, `Candidate.email_normalized`, and `Candidate.version`. Check the correction-state version on every save and check/update both correction-state and candidate versions atomically when email is included. (Trace: FR3, FR4, AC2, C2; Plan §§3–4, 6, 8; Estimate: 15m; Check: tests mark absent values unverified, return source lines for verified values, reject email clashes without saving or merging, and reject stale writes without partial changes.)
-- [ ] T013 [US2] Build Angular upload and application-profile review/correction screens in `frontend/src/app/app.ts` and `frontend/src/app/app.html`. (Trace: FR3, FR4, AC1, AC2, C2; Plan §5; Estimate: 20m; Check: browser test displays extraction states, missing fields, verified/unverified values and source lines, manual entry, retry, clear conflict messages, and stale-save messaging while retaining input with a Reload action.)
-- [ ] T014 [US2] Add upload and profile acceptance tests in `backend/tests/test_uploads.py`. (Trace: FR3, FR4, FR6, AC1, AC2, C2; Plan §§3–4, 6, 8; Estimate: 15m; Check: cover exact normalized email matching, no-email provisional profiles, same-job duplicate blocking, active-application blocking, allowed new-job linking, resume/correction preservation, and atomic stale-version rejection for details and email edits.)
+- [ ] T011 [US2] **Partial**: pypdf and Gemini schema-validated extraction are implemented in `backend/app/services/` and mock-tested. Live Gemini extraction is not verified in this run.
+- [ ] T012 [US2] **Partial**: source verification, correction persistence and email conflict handling are implemented and tested. Direct coverage of retry-clash invalidation of both matches and summaries is not verified.
+- [ ] T013 [US2] **Partial**: Angular upload and review/correction are component-tested; the complete browser journey is not verified.
+- [ ] T014 [US2] **Partial**: upload and profile tests exist in `backend/tests/test_uploads.py`; direct retry-clash freshness coverage is not verified.
 
 T011–T014 must also implement and test the extraction-retry verified-email check: a clash
 retains the application/resume, does not set or merge the email, identifies the existing
 candidate, and marks old matches and summaries `Outdated`.
 
-The upload, extraction, correction, and retry-clash behavior is implemented and tested.
-T011–T014 remain open because marking earlier matches and summaries `Outdated` cannot be
-implemented or tested until those records exist in T017.
+The upload, extraction, correction, retry-clash and freshness mechanisms are implemented.
+T011–T014 remain **Partial**: live extraction and full browser review are not verified in this
+run; direct test coverage for retry-clash invalidation of both matches and summaries is not verified.
 
-**Milestone 2 — run and test**: Run FastAPI and Angular as in Milestone 1. From `backend/`, run `python -m pytest tests/test_uploads.py tests/test_profiles.py`. Use synthetic PDFs to verify accepted uploads, discarded blocked uploads, manual correction, and extraction failure recovery.
+**Milestone 2 — run and test**: Run FastAPI and Angular as in Milestone 1. From `backend/`, run `python -m pytest tests/test_uploads.py`. Use synthetic PDFs to verify accepted uploads, discarded blocked uploads, manual correction, and extraction failure recovery.
 
 ## Phase 5: User Story 3 — Assess and decide (P1)
 
@@ -120,16 +121,18 @@ implemented or tested until those records exist in T017.
 
 **Independent test**: Upload a synthetic resume, verify exact skill evidence and experience label, change status, and confirm the status history records the HR actor and time.
 
-- [ ] T015 [US3] Implement the single canonical matching service, using the catalog's explicit small skill-alias list, whole-word evidence checks, quote normalization, and unverified handling in `backend/app/services/matching.py` and `backend/app/services/evidence.py`, following [data-model.md](./data-model.md) for `MatchResult.application_id`, `MatchResult.job_skill_id`, `MatchResult.raw_ai_label`, `MatchResult.evidence_quote`, `MatchResult.evidence_verification_state`, `MatchResult.job_requirements_revision`, `MatchResult.matching_run_id`, `MatchResult.version`, `MatchResult.input_version_snapshot`, and `MatchResult.freshness_state`. (Trace: FR5, AC3, C2, UX1; Plan §§3, 6; Estimate: 20m; Check: verify exact skill/alias quotes, JS/JavaScript, case/spacing/line breaks, JSX, C, C++, C#, .NET and Node.js; C must not match within C++ or C#. Without readable text display `Cannot verify - no readable text` and no percentage.)
-- [ ] T016 [US3] Implement inclusive experience labels, HR-only versioned status changes/history, and neutral summary generation from canonical results in `backend/app/services/experience.py`, `backend/app/services/status.py`, `backend/app/services/summary.py`, and `backend/app/api/applications.py`, following [data-model.md](./data-model.md) for `Application.status`, `Application.version`, `Application.status_changed_by`, `Application.status_changed_at`, `ApplicationStatusHistory.changed_by`, `ApplicationStatusHistory.changed_at`, `Summary.application_id`, `Summary.evidence_ids`, `Summary.job_revision`, and `Summary.input_version_snapshot`. (Trace: FR2, FR6, FR8, AC5, C2; Plan §§3–6, 8; Estimate: 20m; Check: tests cover range boundaries, Not stated/not comparable, status actor/time, stale status rejection, incomplete-summary blocking, and no AI status changes.)
-- [ ] T017 [US3] Implement job requirement revisions, input-version snapshots, the per-application analysis lock, `Outdated` state for matches/scores/summaries, and explicit re-run behavior in `backend/app/services/analysis.py` and `backend/app/api/jobs.py`, following [data-model.md](./data-model.md) for `Job.requirements_revision`, `AnalysisLock.application_id`, `AnalysisLock.owner_token`, `AnalysisLock.expires_at`, `MatchResult.job_requirements_revision`, `MatchResult.input_version_snapshot`, `MatchResult.freshness_state`, `Summary.job_revision`, `Summary.input_version_snapshot`, and `Summary.state`. (Trace: FR2, FR5, FR8, B4, C2; Plan §§6, 8; Estimate: 15m; Check: changed inputs make analysis Outdated; simultaneous matching or summary requests return 409 `ANALYSIS_IN_PROGRESS`; locks release on success/failure/timeout and expired owners cannot publish.)
+- [x] T015 [US3] Implement and test canonical skill matching and whole-term resume evidence in `backend/app/services/matching.py` and `backend/app/services/evidence.py`. Tests cover punctuation-bearing skills, aliases, unverified quotes and unreadable text; live Gemini behavior is not verified in this run.
+- [x] T016 [US3] Implement and test experience comparison, manual versioned status/history and deterministic summaries in `backend/app/services/profile.py`, `backend/app/services/summary.py`, `backend/app/db.py` and `backend/app/api/applications.py`.
+- [x] T017 [US3] Implement and test job revisions, snapshots, analysis locks, Outdated matches/summaries and reruns in `backend/app/db.py` and `backend/app/api/applications.py`. B4 scoring is deferred.
   The shared lock is implemented and tested. Changed in-flight outputs are saved as Outdated;
   B4 scores remain deferred.
-- [ ] T018 [US3] Build Angular application review, status/history, evidence, summary, and Outdated/re-run states in `frontend/src/app/features/applications/`. (Trace: FR5, FR6, FR8, AC3, AC5, C2; Plan §§5–6, 8; Estimate: 20m; Check: browser test confirms the same canonical results appear in profile/summary/score, stale analysis is labeled until rerun, and stale saves retain input with the conflict message and Reload action.)
+- [ ] T018 [US3] **Partial**: Angular review, status/history, evidence, summary and Outdated/rerun states are implemented in `frontend/src/app/app.ts` and `app.html`; component tests pass. A full browser journey remains unverified; B4 score is deferred.
   Matching, status/history controls and the summary are implemented in the existing review
-  screen; the earlier AI summary was manually checked. The deterministic summary needs a manual
+  screen; prior manual AI-summary verification was not checked in this run. The deterministic summary needs a manual
   end-to-end check. Analysis-lock behavior has focused backend tests.
-- [ ] T019 [US3] Add mandatory assessment, concurrency, and decision-control tests in `backend/tests/test_matching.py`, `backend/tests/test_experience_status_summary.py`, and `backend/tests/test_analysis_freshness.py`. (Trace: FR5, FR6, FR8, AC3–AC5, C2; Plan §§3–8; Estimate: 15m; Check: verify stale edits, cross-endpoint analysis lock exclusion, release on success/failure/timeout, expired-owner write rejection, input-change Outdated state, C/C++/C#/.NET/Node.js boundaries, unreadable-text message/no percentage, unauthorized resume denial, and decision control.)
+- [ ] T019 [US3] **Partial**: verify assessment, concurrency and decision control.
+  **Partial**: these tests live in `backend/tests/test_uploads.py`, not the planned files; the
+  full synthetic browser journey and real Gemini behavior remain unverified.
 
 **Milestone 3 — mandatory assessment ready**: Run `python -m pytest tests` from `backend/`, `npm test -- --watch=false` from `frontend/`, and manually complete upload → correction → matching → evidence review → summary → HR status change. Test direct unauthorized and deactivated-user requests. Confirm all mandatory checks pass before starting B3.
 
@@ -194,13 +197,14 @@ and end-to-end checks remain. T030–T032 cover submission documentation and ver
   Plan §§3–4, 7–8; Estimate: 60–120m; Check: preserve pre-existing data and versions;
   rollback ambiguous migrations; test alias search, duplicate prevention, validation,
   authorization, persistence and concurrent creation.)
-- [X] T034 Implement the reusable accessible job-skill picker with explicit new-skill
+- [ ] T034 **Partial**: Implement the reusable accessible job-skill picker with explicit new-skill
   selection, type/weight controls, debounced search, keyboard navigation and errors in
   `frontend/src/app/`; use it for existing profile skill corrections, preserving original
   free-text values, and integrate candidate filtering at T021 and B3 selection at T023.
   (Trace: UX1, FR2, FR7, B3, B4; Plan §§3, 5; Estimate: 60–120m;
   Check: focused Angular and browser tests cover select/chip creation, duplicates,
-  aliases, comma paste, keyboard operation and unchanged job edits.)
+  aliases, comma paste, keyboard operation and unchanged job edits.) Component tests pass;
+  the requested browser checks are not verified in this run.
 
 **Skills milestone**: Complete T033–T034; run backend tests, frontend tests and build, then
 exercise create/edit using synthetic jobs. The user backs up SQLite before migration.
@@ -215,10 +219,9 @@ exercise create/edit using synthetic jobs. The user backs up SQLite before migra
   Multi-file queue: up to ten PDFs, sequential requests, individual outcomes and retries,
   session/leave handling, and explicit verification before retrying an unknown upload outcome.
   Implemented and component-tested; manual visual verification remains.
-  Approved follow-up (not yet implemented): dedicated `/applications/:id` review with
-  list/filter/scroll restoration, guarded drafts, race-safe loading, ordered sections,
-  keyboard and responsive support; test navigation, restoration and candidate races.
-  Check upload, job editing and feedback visibility; fix only straightforward cases.
+  **Partial**: Review replaces the list in place with a loading state; component tests cover
+  back/filter/scroll restoration, unsaved edits and response races. Dedicated review URLs,
+  Previous/Next and other larger review-flow changes are deferred at the user's request.
 - [x] T036 Implement per-user saved-job storage/API and page in `backend/app/`,
   `backend/tests/`, and `frontend/src/app/`. (Trace: UX3, FR2, AC4, C4; Plan §§3–5, 7;
   Estimate: 60–100m; Check: two HR accounts cannot see or change each other's bookmarks;
@@ -237,6 +240,8 @@ exercise create/edit using synthetic jobs. The user backs up SQLite before migra
   relevant tests. (Trace: UX1–UX5, C5–C6, D1–D7; Plan §§3–9;
   Estimate: 45–90m; Check: compare implemented routes, fields, acceptance criteria,
   tests and explicitly recorded limitations; report every gap.)
+  **Partial**: documents reconciled and automated suites passed on 27 December 2026;
+  manual end-to-end, visual and clean-install checks remain unverified.
 
 **Scheduling note**: The Job Openings redesign was requested after the earlier 7:30 AM IST
 feature freeze. Manual visual and submission checks remain.
@@ -272,7 +277,8 @@ feature freeze. Manual visual and submission checks remain.
 - Setup tasks T001–T003 precede foundational work; T001 and T002 are independent and may run in parallel.
 - Foundation T004–T005 blocks all user stories.
 - Mandatory stories run in order: US1 → US2 → US3 → US4.
-- T033–T034 are complete. T021 reuses the picker. T022–T029 are deferred; T035–T039 are implemented.
+- T033 is complete; T034 has automated coverage but its browser check is unverified. T021
+  reuses the picker. T022–T029 are deferred; T035–T039 are implemented with manual checks pending.
 - Final verification and submission follow all implemented features. Feature freeze is 7:30 AM IST.
 
 ### Parallel Opportunities
@@ -294,9 +300,9 @@ feature freeze. Manual visual and submission checks remain.
 - **Deferred**: B3 match corrections and B4 retrieval and score.
 - Keep changes small and readable. Run and test each milestone before moving to the next; report failures and limitations instead of marking them complete.
 
-**Task count**: 40 total — original 32 tasks plus eight UX expansion tasks.
+**Task count**: 57 tasks, T001–T057.
 
 **Estimated effort**: Original mandatory 5h 30m; B3 45m; B4 1h 40m target (maximum 3h before fallback); final verification/submission 1h 5m. UX expansion adds 8h 30m–15h 25m and is not included in those original estimates.
 
 **MVP scope**: Setup, foundation, and mandatory US1–US4.  
-**Format check**: Every task has a checkbox, sequential ID, applicable story label, file path, estimate, and verification check.
+**Format**: Every task has a checkbox and ID; older estimates and paths are historical.
