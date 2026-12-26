@@ -171,6 +171,9 @@ typography. Use `#FFF9E5` for the base background, existing system fonts, and re
 Angular styles; no external assets, fonts, or libraries are required. Preserve existing
 content, controls, application behavior, and server-side access. Sidebar sections use
 in-page navigation rather than separate URLs; the mobile menu opens as a drawer.
+Job Openings uses the existing jobs and unfiltered applications APIs for real counts, a
+title/required-skill filter and a responsive table. Details reuse the existing versioned
+editing, deletion and bookmark actions. No database or API changes are needed.
 
 ### Admin screens
 

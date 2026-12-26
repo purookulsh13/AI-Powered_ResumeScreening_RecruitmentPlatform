@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { vi } from 'vitest';
 import { App } from './app';
 
 describe('App', () => {
@@ -47,6 +48,8 @@ describe('App', () => {
     };
     clickNav('Job Openings');
     http.expectOne('/api/jobs/saved').flush([]);
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([application]);
     await fixture.whenStable();
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Existing job openings');
@@ -131,6 +134,8 @@ describe('App', () => {
     const nav = fixture.nativeElement.querySelector('nav') as HTMLElement;
     Array.from(nav.querySelectorAll('button')).find((button) => button.textContent?.includes('Job Openings'))?.click();
     http.expectOne('/api/jobs/saved').flush([]);
+    http.expectOne('/api/jobs').flush([job]);
+    http.expectOne('/api/applications').flush([]);
     await fixture.whenStable();
     fixture.detectChanges();
     const app = fixture.componentInstance;
@@ -144,6 +149,181 @@ describe('App', () => {
     expect(remove.request.method).toBe('DELETE');
     remove.flush(null);
     expect(app.isSaved(job)).toBe(false);
+  });
+
+  it('shows real job statistics, filters and details with existing edit controls', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
+    const skill = (id: string, name: string) => ({
+      id, catalog_skill_id: id, display_name: name, requirement_type: 'must_have' as const, weight: 1,
+    });
+    const jobs = [
+      { id: '1', title: 'Python Engineer', skills: [skill('p', 'Python')], min_experience_years: 1, max_experience_years: 4, version: 1 },
+      { id: '2', title: 'Data Engineer', skills: [skill('s', 'SQL')], min_experience_years: 0, max_experience_years: 2, version: 1 },
+      { id: '3', title: 'Analyst', skills: [skill('s', 'SQL')], min_experience_years: 0, max_experience_years: 3, version: 1 },
+    ];
+    const applications = [
+      { id: 'a', job_id: '1', effective: {}, status: 'New' },
+      { id: 'b', job_id: '1', effective: {}, status: 'New' },
+      { id: 'c', job_id: '2', effective: {}, status: 'New' },
+    ];
+    http.expectOne('/api/jobs').flush(jobs);
+    http.expectOne('/api/applications').flush(applications);
+    fixture.detectChanges();
+    const nav = fixture.nativeElement.querySelector('nav') as HTMLElement;
+    Array.from(nav.querySelectorAll('button')).find((button) => button.textContent?.includes('Job Openings'))?.click();
+    http.expectOne('/api/jobs/saved').flush([]);
+    http.expectOne('/api/jobs').flush(jobs);
+    http.expectOne('/api/applications').flush(applications);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    expect(Array.from(element.querySelectorAll('.stat strong')).map((item) => item.textContent?.trim())).toEqual(['3', '3', '1']);
+    const rows = element.querySelectorAll('tbody tr');
+    expect(rows).toHaveLength(3);
+    expect(rows[0].querySelectorAll('td')[3].textContent?.trim()).toBe('2');
+    expect(rows[2].querySelectorAll('td')[3].textContent?.trim()).toBe('0');
+    const search = element.querySelector('input[type="search"]') as HTMLInputElement;
+    search.value = 'ENGINEER';
+    search.dispatchEvent(new Event('input'));
+    const select = element.querySelector('.job-filters select') as HTMLSelectElement;
+    select.value = 's';
+    select.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(element.querySelectorAll('tbody tr')).toHaveLength(1);
+    expect(element.querySelector('tbody')?.textContent).toContain('Data Engineer');
+    search.value = 'missing';
+    search.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(element.textContent).toContain('No jobs match these filters');
+    (element.querySelector('.job-filters button') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(element.querySelectorAll('tbody tr')).toHaveLength(3);
+    (element.querySelector('tbody button') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(element.querySelector('.job-details')?.textContent).toContain('Python Engineer');
+    (element.querySelector('.job-details button') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect((element.querySelector('input[name="title"]') as HTMLInputElement).value).toBe('Python Engineer');
+    (element.querySelector('.job-form button.secondary') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const deleteButton = Array.from(element.querySelectorAll('.job-details button'))
+      .find((button) => button.textContent?.trim() === 'Delete') as HTMLButtonElement;
+    deleteButton.click();
+    const deletion = http.expectOne('/api/jobs/1');
+    expect(deletion.request.method).toBe('DELETE');
+    expect(deletion.request.body).toEqual({ expected_version: 1 });
+    deletion.flush({ error: { code: 'JOB_HAS_APPLICATIONS', message: 'This job has applications and cannot be deleted.' } },
+      { status: 409, statusText: 'Conflict' });
+    confirm.mockRestore();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(element.textContent).toContain('This job has applications and cannot be deleted.');
+    (Array.from(element.querySelectorAll('.jobs-heading button'))
+      .find((button) => button.textContent?.includes('Create Job')) as HTMLButtonElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(element.querySelector('.job-form')?.textContent).toContain('Create job');
+    (element.querySelector('.job-form button.secondary') as HTMLButtonElement).click();
+    fixture.componentInstance.setTheme('light');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    (element.querySelector('.jobs-heading button.secondary') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(localStorage.getItem('resume-screening-theme')).toBe('dark');
+    localStorage.removeItem('resume-screening-theme');
+    delete document.documentElement.dataset['theme'];
+    expect(element.querySelectorAll('.quick-grid button')).toHaveLength(4);
+    (element.querySelector('.quick-grid button') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(element.textContent).toContain('Upload and extract');
+  });
+
+  it('does not present fabricated application counts when the refresh fails', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
+    const jobs = [{ id: '1', title: 'Engineer', skills: [], min_experience_years: 0, max_experience_years: 1, version: 1 }];
+    http.expectOne('/api/jobs').flush(jobs);
+    http.expectOne('/api/applications').flush([{ id: 'a', job_id: '1', effective: {}, status: 'New' }]);
+    fixture.detectChanges();
+    const nav = fixture.nativeElement.querySelector('nav') as HTMLElement;
+    Array.from(nav.querySelectorAll('button')).find((button) => button.textContent?.includes('Job Openings'))?.click();
+    http.expectOne('/api/jobs/saved').flush([]);
+    http.expectOne('/api/jobs').flush(jobs);
+    http.expectOne('/api/applications').flush({}, { status: 500, statusText: 'Server Error' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    expect(Array.from(element.querySelectorAll('.stat strong')).map((item) => item.textContent?.trim()))
+      .toEqual(['1', 'Unavailable', 'Unavailable']);
+    expect(element.querySelector('tbody tr td:nth-child(4)')?.textContent?.trim()).toBe('Unavailable');
+  });
+
+  it('uses unfiltered applications for job statistics and recovers after a failed load', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
+    const jobs = [{ id: '1', title: 'Engineer', skills: [], min_experience_years: 0, max_experience_years: 1, version: 1 }];
+    http.expectOne('/api/jobs').flush(jobs);
+    http.expectOne('/api/applications').flush({}, { status: 500, statusText: 'Server Error' });
+    const app = fixture.componentInstance;
+    app.filterStatus = 'Hired';
+    app.applyFilters();
+    http.expectOne((req) => req.url === '/api/applications' && req.params.get('status') === 'Hired').flush([]);
+    app.navigate('jobs');
+    http.expectOne('/api/jobs/saved').flush([]);
+    http.expectOne('/api/jobs').flush(jobs);
+    const all = http.expectOne('/api/applications');
+    expect(all.request.params.keys()).toHaveLength(0);
+    all.flush([{ id: 'a', job_id: '1' }, { id: 'b', job_id: '1' }]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('.stat strong'))
+      .map((item) => item.textContent?.trim())).toEqual(['1', '2', '0']);
+  });
+
+  it('creates a job through the existing validated form', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    fixture.componentInstance.navigate('jobs');
+    http.expectOne('/api/jobs/saved').flush([]);
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    (Array.from(element.querySelectorAll('.jobs-heading button'))
+      .find((button) => button.textContent?.includes('Create Job')) as HTMLButtonElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const app = fixture.componentInstance;
+    app.draft = { title: 'Engineer', minimum: 1, maximum: 3,
+      skills: [{ catalogSkillId: 'p', displayName: 'Python', requirementType: 'must_have', weight: 1 }] };
+    app.saveJob();
+    const request = http.expectOne('/api/jobs');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({ title: 'Engineer', min_experience_years: 1, max_experience_years: 3,
+      skills: [{ catalog_skill_id: 'p', requirement_type: 'must_have', weight: 1 }] });
+    request.flush({ id: 'job' });
+    http.expectOne('/api/jobs').flush([{ id: 'job', title: 'Engineer', skills: [],
+      min_experience_years: 1, max_experience_years: 3, version: 1 }]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(element.querySelector('tbody')?.textContent).toContain('Engineer');
+    expect(element.querySelector('.job-form')).toBeNull();
   });
 
   it('keeps unsaved job edits on a version conflict and reloads the latest version', async () => {

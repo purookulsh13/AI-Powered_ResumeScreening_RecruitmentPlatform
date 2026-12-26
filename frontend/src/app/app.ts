@@ -151,6 +151,11 @@ export class App implements OnInit {
   newPassword = '';
   hrUsers: HRUser[] = [];
   jobs: Job[] = [];
+  jobsFailed = false;
+  jobSearch = '';
+  jobSkillFilter = '';
+  selectedJobId: string | null = null;
+  jobFormOpen = false;
   savedJobs: Job[] = [];
   savedLoading = false;
   savedFailed = false;
@@ -165,6 +170,7 @@ export class App implements OnInit {
   theme: Theme = this.readTheme();
   overviewLoading = false;
   overviewFailed = false;
+  private overviewLoaded = false;
   private overviewRequest = 0;
   applicationsLoading = false;
   applicationsFailed = false;
@@ -224,6 +230,10 @@ export class App implements OnInit {
         this.user = null;
         this.hrUsers = [];
         this.jobs = [];
+        this.jobsFailed = false;
+        this.jobSearch = '';
+        this.jobSkillFilter = '';
+        this.selectedJobId = null;
         this.savedJobs = [];
         this.savedRequest++;
         this.savedLoading = false;
@@ -235,6 +245,7 @@ export class App implements OnInit {
         this.overviewRequest++;
         this.overviewLoading = false;
         this.overviewFailed = false;
+        this.overviewLoaded = false;
         this.applicationsRequest++;
         this.applicationsLoading = false;
         this.applicationsFailed = false;
@@ -297,6 +308,7 @@ export class App implements OnInit {
 
   loadJobs(updateEditingVersion = false): void {
     this.workspaceLoading = true;
+    this.jobsFailed = false;
     this.http.get<Job[]>('/api/jobs').subscribe({
       next: (jobs) => {
         this.changeDetector.markForCheck();
@@ -318,12 +330,65 @@ export class App implements OnInit {
           this.success = 'Latest jobs loaded.';
         }
       },
-      error: (error: HttpErrorResponse) => { this.workspaceLoading = false; this.showError(error); },
+      error: (error: HttpErrorResponse) => {
+        this.workspaceLoading = false;
+        this.jobsFailed = true;
+        this.showError(error);
+      },
     });
+  }
+
+  get jobSkillOptions(): { id: string; name: string }[] {
+    const skills = new Map<string, string>();
+    for (const job of this.jobs) {
+      for (const skill of job.skills) skills.set(skill.catalog_skill_id, skill.display_name);
+    }
+    return Array.from(skills, ([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  get filteredJobs(): Job[] {
+    const search = this.jobSearch.trim().toLocaleLowerCase();
+    return this.jobs.filter((job) =>
+      job.title.toLocaleLowerCase().includes(search)
+      && (!this.jobSkillFilter || job.skills.some((skill) => skill.catalog_skill_id === this.jobSkillFilter)),
+    );
+  }
+
+  get selectedJob(): Job | undefined {
+    return this.jobs.find((job) => job.id === this.selectedJobId);
+  }
+
+  get jobFiltersActive(): boolean {
+    return !!(this.jobSearch.trim() || this.jobSkillFilter);
+  }
+
+  get applicationCountsUnavailable(): boolean {
+    return this.overviewFailed || !this.overviewLoaded;
+  }
+
+  get jobsWithoutApplications(): number {
+    const jobIds = new Set(this.allApplications.map((application) => application.job_id));
+    return this.jobs.filter((job) => !jobIds.has(job.id)).length;
+  }
+
+  applicationCount(jobId: string): number {
+    return this.allApplications.filter((application) => application.job_id === jobId).length;
+  }
+
+  clearJobFilters(): void {
+    this.jobSearch = '';
+    this.jobSkillFilter = '';
+  }
+
+  createJob(): void {
+    this.cancelEdit();
+    this.selectedJobId = null;
+    this.jobFormOpen = true;
   }
 
   edit(job: Job): void {
     this.jobSkillsPicker?.resetSearch();
+    this.jobFormOpen = true;
     this.editingId = job.id;
     this.editingVersion = job.version;
     this.draft = {
@@ -345,6 +410,7 @@ export class App implements OnInit {
     this.editingId = null;
     this.editingVersion = 0;
     this.draft = this.emptyDraft();
+    this.jobFormOpen = false;
     this.stale = false;
   }
 
@@ -401,6 +467,7 @@ export class App implements OnInit {
         this.changeDetector.markForCheck();
         this.busy = false;
         this.success = 'Job deleted.';
+        if (this.selectedJobId === job.id) this.selectedJobId = null;
         this.savedJobs = this.savedJobs.filter((saved) => saved.id !== job.id);
         if (this.editingId === job.id) this.cancelEdit();
         this.loadJobs();
@@ -453,6 +520,7 @@ export class App implements OnInit {
           this.allApplications = applications;
           this.overviewLoading = false;
           this.overviewFailed = false;
+          this.overviewLoaded = true;
         }
         this.applicationsLoading = false;
       },
@@ -460,6 +528,7 @@ export class App implements OnInit {
         if (requestId !== this.applicationsRequest) return;
         this.applicationsLoading = false;
         this.applicationsFailed = true;
+        if (!this.filtersActive) this.overviewFailed = true;
         this.showError(error);
       },
     });
@@ -475,7 +544,8 @@ export class App implements OnInit {
     this.section = section;
     this.menuOpen = false;
     if (section === 'jobs' || section === 'saved') this.loadSavedJobs();
-    if ((section === 'dashboard' || section === 'status') && this.filtersActive) {
+    if (section === 'jobs') this.loadJobs();
+    if (section === 'jobs' || ((section === 'dashboard' || section === 'status') && this.filtersActive)) {
       const requestId = ++this.overviewRequest;
       this.overviewLoading = true;
       this.overviewFailed = false;
@@ -484,6 +554,7 @@ export class App implements OnInit {
           if (requestId !== this.overviewRequest) return;
           this.allApplications = applications;
           this.overviewLoading = false;
+          this.overviewLoaded = true;
           this.changeDetector.markForCheck();
         },
         error: (error: HttpErrorResponse) => {
@@ -559,6 +630,12 @@ export class App implements OnInit {
       this.success = '';
       this.error = 'Could not save the theme in this browser.';
     }
+  }
+
+  toggleTheme(): void {
+    const dark = this.theme === 'dark'
+      || (this.theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    this.setTheme(dark ? 'light' : 'dark');
   }
 
   applyFilters(): void {

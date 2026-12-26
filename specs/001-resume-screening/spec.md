@@ -162,6 +162,12 @@ find and review work on desktop and mobile.
   drawer provide links only to working sections and identify the active section.
 - **Given** Dashboard, **Then** HR sees job count, counts by status and recent applications,
   without ranking. Existing job, single-file upload and application review workflows remain.
+- **Given** Job Openings, **Then** show real totals for jobs, applications and jobs without
+  applications; support title search, required-skill filter, clear and empty states, and a
+  table with title, skills, experience, application count and View Details.
+- **Given** job details, **Then** HR can create, edit, delete or bookmark using existing rules.
+  Provide quick links to the working upload, applications, status and saved-jobs sections and
+  a browser-persisted light/dark toggle. If data fails to load, do not show fabricated counts.
 - **Given** applications in any approved status, **When** HR opens Status, **Then** they
   are grouped by the seven allowed statuses without ranking or score-based ordering.
   Only an explicit HR action changes status and records its history.
@@ -170,7 +176,8 @@ find and review work on desktop and mobile.
 
 **Edge cases**: No jobs, no applications, small screens, and stale status edits.
 
-**Out of scope**: New statuses, status changes by drag-and-drop, and automatic decisions.
+**Out of scope**: Job statuses or status filters, mock-up notification counts, candidate
+ranking, new statuses, status changes by drag-and-drop, and automatic decisions.
 
 ### UX3 — Saved jobs
 

@@ -26,7 +26,7 @@
         <button type="button" class="secondary" [disabled]="busy" (click)="signOut()">Sign out</button>
       </div>
     }
-    <p>Decision support only. This is not a hiring decision.</p>
+    <p>Decision support only. All hiring decisions are made by humans.</p>
   </header>
 
   <div class="workspace">
@@ -127,7 +127,7 @@
           @else { <p>Job openings: {{ jobs.length }}</p> }
           @if (!workspaceLoading && !jobs.length) { <p>No jobs yet.</p> }
           @if (applicationsLoading || overviewLoading) { <p role="status">Loading applications...</p> }
-          @else if (overviewFailed || (applicationsFailed && !filtersActive)) { <p>Applications could not be loaded.</p> }
+          @else if (applicationCountsUnavailable) { <p>Applications could not be loaded.</p> }
           @else {
             <h3>Applications by status</h3>
             <ul>@for (status of statuses; track status) {
@@ -138,7 +138,7 @@
         <section class="card">
           <h2>Recent applications</h2>
           @if (applicationsLoading || overviewLoading) { <p role="status">Loading applications...</p> }
-          @else if (overviewFailed || (applicationsFailed && !filtersActive)) { <p>Applications could not be loaded.</p> }
+          @else if (applicationCountsUnavailable) { <p>Applications could not be loaded.</p> }
           @else if (!allApplications.length) { <p>No applications yet.</p> }
           @else {
             <ul class="list">
@@ -151,53 +151,125 @@
         </section>
       }
       @if (section === 'jobs') {
-      <section class="card">
-        <h2>Job openings</h2>
-        <p>Create a job opening, then upload a synthetic resume for review.</p>
-        <form (ngSubmit)="saveJob()">
-          <h3>{{ editingId ? 'Edit job' : 'Create job' }}</h3>
-          <label>Job title <input name="title" [(ngModel)]="draft.title" required></label>
-          <app-skill-picker #jobSkillsPicker [selected]="draft.skills" (selectedChange)="draft.skills = $event"></app-skill-picker>
-          <div class="row">
-            <label>Minimum experience (years) <input name="minimum" type="number" min="0" step="any" [(ngModel)]="draft.minimum" required></label>
-            <label>Maximum experience (years) <input name="maximum" type="number" min="0" step="any" [(ngModel)]="draft.maximum" required></label>
-          </div>
+      <div class="jobs-page review-card">
+        <p class="decision-notice">Decision support only. All hiring decisions are made by humans.</p>
+        <div class="jobs-heading">
+          <div><h2>Job Openings</h2><p>Create and manage your job openings.</p></div>
           <div class="actions">
-            <button type="submit" [disabled]="busy">{{ editingId ? 'Save changes' : 'Create job' }}</button>
-            @if (editingId) { <button type="button" class="secondary" (click)="cancelEdit()">Cancel</button> }
+            <button type="button" class="secondary" (click)="toggleTheme()">Toggle light / dark</button>
+            <button type="button" [disabled]="busy || jobFormOpen" (click)="createJob()">+ Create Job</button>
           </div>
-        </form>
-      </section>
-      <section class="card">
-        <h2>Existing job openings</h2>
-        @if (workspaceLoading) {
-          <p role="status">Loading jobs...</p>
-        } @else if (jobs.length === 0) {
-          <p>No jobs yet. Create one above.</p>
-        } @else {
-          <ul class="list">
-            @for (job of jobs; track job.id) {
-              <li>
-                <div>
-                  <strong>{{ job.title }}</strong>
-                  <p>{{ job.min_experience_years }}–{{ job.max_experience_years }} years</p>
-                  <p>Skills:
-                    @for (skill of job.skills; track skill.id; let last = $last) {
-                      {{ skill.display_name }}{{ last ? '' : ', ' }}
-                    }
-                  </p>
-                </div>
-                <div class="actions">
-                  <button type="button" class="secondary" (click)="edit(job)">Edit</button>
-                  <button type="button" class="secondary" [disabled]="busy" (click)="deleteJob(job)">Delete</button>
-                  <button type="button" class="secondary" [disabled]="busy || savedLoading || savedFailed"
-                    (click)="toggleSaved(job)">{{ isSaved(job) ? 'Remove bookmark' : 'Save job' }}</button>
-                </div>
-              </li>
-            }
-          </ul>
+        </div>
+        <div class="job-stats" aria-label="Job statistics">
+          <div class="card stat"><span>Total jobs</span>
+            @if (workspaceLoading) { <strong>Loading...</strong> }
+            @else if (jobsFailed) { <strong>Unavailable</strong> }
+            @else { <strong>{{ jobs.length }}</strong> }
+          </div>
+          <div class="card stat"><span>Total applications</span>
+            @if (applicationsLoading || overviewLoading) { <strong>Loading...</strong> }
+            @else if (applicationCountsUnavailable) { <strong>Unavailable</strong> }
+            @else { <strong>{{ allApplications.length }}</strong> }
+          </div>
+          <div class="card stat"><span>Jobs with no applications</span>
+            @if (workspaceLoading || applicationsLoading || overviewLoading) { <strong>Loading...</strong> }
+            @else if (jobsFailed || applicationCountsUnavailable) { <strong>Unavailable</strong> }
+            @else { <strong>{{ jobsWithoutApplications }}</strong> }
+          </div>
+        </div>
+        <section class="card jobs-table-card">
+          <h3>Existing job openings</h3>
+          <div class="job-filters">
+            <label>Search job title
+              <input type="search" [(ngModel)]="jobSearch" placeholder="Search by job title">
+            </label>
+            <label>Required skill
+              <select [(ngModel)]="jobSkillFilter">
+                <option value="">All skills</option>
+                @for (skill of jobSkillOptions; track skill.id) { <option [value]="skill.id">{{ skill.name }}</option> }
+              </select>
+            </label>
+            <button type="button" class="secondary" [disabled]="!jobFiltersActive" (click)="clearJobFilters()">Clear filters</button>
+          </div>
+          @if (workspaceLoading) { <p role="status">Loading jobs...</p> }
+          @else if (jobsFailed) { <p>Jobs could not be loaded.</p> }
+          @else if (!jobs.length) { <p>No jobs yet. Create one to get started.</p> }
+          @else if (!filteredJobs.length) { <p>No jobs match these filters. Clear filters to see all jobs.</p> }
+          @else {
+            <div class="table-scroll">
+              <table>
+                <thead><tr><th scope="col">Job title</th><th scope="col">Required skills</th>
+                  <th scope="col">Experience</th><th scope="col">Applications</th><th scope="col">Actions</th></tr></thead>
+                <tbody>
+                  @for (job of filteredJobs; track job.id) {
+                    <tr>
+                      <td><strong>{{ job.title }}</strong></td>
+                      <td><div class="skill-tags">
+                        @for (skill of job.skills; track skill.id) { <span>{{ skill.display_name }}</span> }
+                      </div></td>
+                      <td>{{ job.min_experience_years }}–{{ job.max_experience_years }} years</td>
+                      <td>
+                        @if (applicationsLoading || overviewLoading) { Loading... }
+                        @else if (applicationCountsUnavailable) { Unavailable }
+                        @else { {{ applicationCount(job.id) }} }
+                      </td>
+                      <td><button type="button" class="secondary" [disabled]="jobFormOpen"
+                        (click)="selectedJobId = job.id">View Details</button></td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </section>
+        @if (selectedJob; as job) {
+          <section class="card job-details">
+            <h3>Job details: {{ job.title }}</h3>
+            <p>Experience: {{ job.min_experience_years }}–{{ job.max_experience_years }} years</p>
+            <p>Applications:
+              @if (applicationsLoading || overviewLoading) { Loading... }
+              @else if (applicationCountsUnavailable) { Unavailable }
+              @else { {{ applicationCount(job.id) }} }
+            </p>
+            <p>Required skills:</p>
+            <ul>@for (skill of job.skills; track skill.id) {
+              <li>{{ skill.display_name }} — {{ skill.requirement_type === 'must_have' ? 'Must-have' : 'Nice-to-have' }} — weight {{ skill.weight }}</li>
+            }</ul>
+            <div class="actions">
+              <button type="button" class="secondary" [disabled]="busy || jobFormOpen" (click)="edit(job)">Edit</button>
+              <button type="button" class="secondary" [disabled]="busy || jobFormOpen" (click)="deleteJob(job)">Delete</button>
+              <button type="button" class="secondary" [disabled]="busy || savedLoading || savedFailed"
+                (click)="toggleSaved(job)">{{ isSaved(job) ? 'Remove bookmark' : 'Save job' }}</button>
+            </div>
+          </section>
         }
-      </section>
+        @if (jobFormOpen) {
+          <section class="card job-form">
+            <h3>{{ editingId ? 'Edit job' : 'Create job' }}</h3>
+            <form (ngSubmit)="saveJob()">
+              <label>Job title <input name="title" [(ngModel)]="draft.title" required></label>
+              <app-skill-picker #jobSkillsPicker [selected]="draft.skills" (selectedChange)="draft.skills = $event"></app-skill-picker>
+              <div class="row">
+                <label>Minimum experience (years) <input name="minimum" type="number" min="0" step="any" [(ngModel)]="draft.minimum" required></label>
+                <label>Maximum experience (years) <input name="maximum" type="number" min="0" step="any" [(ngModel)]="draft.maximum" required></label>
+              </div>
+              <div class="actions">
+                <button type="submit" [disabled]="busy">{{ editingId ? 'Save changes' : 'Create job' }}</button>
+                <button type="button" class="secondary" [disabled]="busy" (click)="cancelEdit()">Cancel</button>
+              </div>
+            </form>
+          </section>
+        }
+        <section class="card quick-actions">
+          <h3>Quick actions</h3>
+          <div class="quick-grid">
+            <button type="button" class="secondary" (click)="navigate('upload')">Upload Resume</button>
+            <button type="button" class="secondary" (click)="navigate('applications')">Applications</button>
+            <button type="button" class="secondary" (click)="navigate('status')">Status</button>
+            <button type="button" class="secondary" (click)="navigate('saved')">Saved Jobs</button>
+          </div>
+        </section>
+      </div>
       }
       @if (section === 'upload') {
       <section class="card">
@@ -274,7 +346,7 @@
           <h2>Status</h2>
           <p>Only HR changes application status. Open an application to review or change it.</p>
           @if (applicationsLoading || overviewLoading) { <p role="status">Loading applications...</p> }
-          @else if (overviewFailed || (applicationsFailed && !filtersActive)) { <p>Applications could not be loaded.</p> }
+          @else if (applicationCountsUnavailable) { <p>Applications could not be loaded.</p> }
           @else {
             @for (status of statuses; track status) {
               <h3>{{ status }}</h3>

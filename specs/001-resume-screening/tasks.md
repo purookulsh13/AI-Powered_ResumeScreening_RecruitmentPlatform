@@ -169,6 +169,9 @@ exercise create/edit using synthetic jobs. The user backs up SQLite before migra
   applications, job management, single-file upload and application search/review using existing
   APIs. Add links only when each section works. Check active navigation and mobile layout.
   Implemented; component tests pass. Manual mobile verification remains.
+  Job Openings redesign: real job/application counts, title and required-skill filtering,
+  table/details with existing edit/delete/bookmark rules, working quick links and theme toggle.
+  Implemented and component-tested; manual visual verification remains.
 - [x] T036 Implement per-user saved-job storage/API and page in `backend/app/`,
   `backend/tests/`, and `frontend/src/app/`. (Trace: UX3, FR2, AC4, C4; Plan §§3–5, 7;
   Estimate: 60–100m; Check: two HR accounts cannot see or change each other's bookmarks;
@@ -188,8 +191,8 @@ exercise create/edit using synthetic jobs. The user backs up SQLite before migra
   Estimate: 45–90m; Check: compare implemented routes, fields, acceptance criteria,
   tests and explicitly recorded limitations; report every gap.)
 
-**Scheduling risk**: Mandatory assessment, search and verification remain unfinished. The
-7:30 AM IST feature freeze and noon submission deadline remain in effect.
+**Scheduling note**: The Job Openings redesign was requested after the earlier 7:30 AM IST
+feature freeze. Manual visual and submission checks remain.
 
 ## Requirement Traceability
 

@@ -18,6 +18,10 @@ HR navigation includes Dashboard, Job Openings, Saved Jobs, Upload Resume, Appli
 Status, My Profile and Settings. Themes are saved in the browser; bookmarks belong to the
 signed-in HR user. Upload accepts one PDF at a time.
 
+Job Openings shows job and application totals, jobs without applications, title and
+required-skill filters, and per-job details with existing edit, delete and bookmark controls.
+Counts use the unfiltered application list; an unavailable response is not shown as zero.
+
 | Technology | Reason |
 |---|---|
 | Angular 21.2.28 / TypeScript | Structured UI, forms, and built-in XSRF support. |
