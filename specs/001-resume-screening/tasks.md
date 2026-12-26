@@ -182,6 +182,7 @@ exercise create/edit using synthetic jobs. The user backs up SQLite before migra
 - [x] T038 Implement read-only own login name and role; retain existing server-side sign-out.
 - [ ] T039 Implement light/dark/system themes persisted in this browser only. Check system changes,
   desktop/mobile contrast, visible decision notice and labeled match states.
+  Implemented; automated settings checks included. Manual contrast and mobile checks remain.
 - [ ] T040 [Deferred] Sync `spec.md`, `plan.md`, `data-model.md`, `contracts/api.md`, `tasks.md`,
   `quickstart.md`, and `README.md`; run a cross-artifact consistency review and full
   relevant tests. (Trace: UX1–UX5, C5–C6, D1–D7; Plan §§3–9;

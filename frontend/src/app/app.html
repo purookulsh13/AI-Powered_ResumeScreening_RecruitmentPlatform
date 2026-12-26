@@ -14,6 +14,7 @@
           <button type="button" [class.active]="section === 'status'" [attr.aria-current]="section === 'status' ? 'page' : null" (click)="navigate('status')">☷ &nbsp; Status</button>
           <span class="nav-heading account-heading">Account</span>
           <button type="button" [class.active]="section === 'profile'" [attr.aria-current]="section === 'profile' ? 'page' : null" (click)="navigate('profile')">♙ &nbsp; My Profile</button>
+          <button type="button" [class.active]="section === 'settings'" [attr.aria-current]="section === 'settings' ? 'page' : null" (click)="navigate('settings')">⚙ &nbsp; Settings</button>
         </nav>
       }
     </div>
@@ -81,6 +82,19 @@
       </section>
     } @else {
       <div class="dashboard-grid">
+      @if (section === 'settings') {
+        <section class="card">
+          <h2>Settings</h2>
+          <label>Theme
+            <select [ngModel]="theme" (ngModelChange)="setTheme($event)">
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+              <option value="system">System</option>
+            </select>
+          </label>
+          <p>Saved in this browser only.</p>
+        </section>
+      }
       @if (section === 'profile') {
         <section class="card">
           <h2>My Profile</h2>

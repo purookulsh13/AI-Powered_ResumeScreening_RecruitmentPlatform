@@ -9,7 +9,7 @@
   overflow: hidden;
   border: 1px solid #e1d8b8;
   border-radius: 16px;
-  background: #fffdf6;
+  background: var(--surface);
   box-shadow: 0 14px 40px rgba(27, 40, 69, .1);
 }
 
@@ -81,7 +81,7 @@
 .workspace {
   min-width: 0;
   padding: clamp(1.25rem, 3vw, 2.75rem);
-  background: radial-gradient(circle at 100% 0, #f8efcf, transparent 38%), #fff9e5;
+  background: var(--page);
 }
 
 .dashboard-grid {
@@ -96,7 +96,7 @@
   padding: clamp(1.2rem, 2vw, 1.75rem);
   border: 1px solid #e6dfc9;
   border-radius: 12px;
-  background: #fff;
+  background: var(--surface);
   box-shadow: 0 5px 16px rgba(27, 40, 69, .055);
 }
 
@@ -106,11 +106,11 @@
 .review-card p, .review-card li { overflow-wrap: anywhere; }
 
 h1, h2, h3, p { margin: 0 0 .75rem; }
-h2, h3 { color: #192743; letter-spacing: -.025em; }
+h2, h3 { color: var(--heading); letter-spacing: -.025em; }
 h2 { font-size: 1.3rem; line-height: 1.25; }
 h3 { font-size: 1.02rem; }
 p { line-height: 1.55; }
-.card > p { color: #46546c; }
+.card > p { color: var(--muted); }
 
 .row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9rem; }
 .actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
@@ -123,16 +123,16 @@ p { line-height: 1.55; }
   gap: .8rem;
   min-width: 0;
   padding: .9rem 1rem;
-  border: 1px solid #e5e8ed;
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: #f8f9fc;
+  background: var(--subtle);
   overflow-wrap: anywhere;
 }
-.list p { margin: .25rem 0 0; color: #48566c; font-size: .88rem; }
+.list p { margin: .25rem 0 0; color: var(--muted); font-size: .88rem; }
 .notice { margin-bottom: 1.25rem; padding: .85rem 1rem; border: 1px solid; border-radius: 8px; line-height: 1.5; }
 .notice button { margin-left: .5rem; }
-.error { color: #81261c; border-color: #e3aaa3; background: #fff1ef; }
-.success { color: #195532; border-color: #a4d6b3; background: #ecf8ee; }
+.error { color: var(--error-text); border-color: #e3aaa3; background: var(--error-bg); }
+.success { color: var(--success-text); border-color: #a4d6b3; background: var(--success-bg); }
 
 .auth-layout { grid-template-columns: minmax(280px, 42%) minmax(0, 1fr); max-width: 1120px; min-height: min(660px, calc(100vh - 40px)); }
 .auth-layout .app-rail { justify-content: center; padding: clamp(2rem, 5vw, 4rem); }

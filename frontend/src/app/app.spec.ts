@@ -96,6 +96,29 @@ describe('App', () => {
     expect(workspace.querySelector('input')).toBeNull();
   });
 
+  it('saves and restores browser theme settings', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    fixture.detectChanges();
+    const nav = fixture.nativeElement.querySelector('nav') as HTMLElement;
+    Array.from(nav.querySelectorAll('button')).find((button) => button.textContent?.includes('Settings'))?.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const select = fixture.nativeElement.querySelector('.workspace select') as HTMLSelectElement;
+    select.value = 'dark';
+    select.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    expect(localStorage.getItem('resume-screening-theme')).toBe('dark');
+    expect(document.documentElement.dataset['theme']).toBe('dark');
+    const restored = TestBed.createComponent(App);
+    expect(restored.componentInstance.theme).toBe('dark');
+    localStorage.removeItem('resume-screening-theme');
+    delete document.documentElement.dataset['theme'];
+  });
+
   it('keeps unsaved job edits on a version conflict and reloads the latest version', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();

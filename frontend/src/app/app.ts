@@ -122,7 +122,8 @@ interface ApplicationFilters {
   skillIds: string[];
 }
 
-type Section = 'dashboard' | 'jobs' | 'upload' | 'applications' | 'status' | 'profile';
+type Section = 'dashboard' | 'jobs' | 'upload' | 'applications' | 'status' | 'profile' | 'settings';
+type Theme = 'light' | 'dark' | 'system';
 
 @Component({
   selector: 'app-root',
@@ -157,6 +158,7 @@ export class App implements OnInit {
   allApplications: Application[] = [];
   section: Section = 'dashboard';
   menuOpen = false;
+  theme: Theme = this.readTheme();
   overviewLoading = false;
   overviewFailed = false;
   private overviewRequest = 0;
@@ -486,6 +488,24 @@ export class App implements OnInit {
 
   applicationsForStatus(status: string): Application[] {
     return this.allApplications.filter((application) => application.status === status);
+  }
+
+  private readTheme(): Theme {
+    const theme = document.documentElement.dataset['theme'];
+    return theme === 'light' || theme === 'dark' ? theme : 'system';
+  }
+
+  setTheme(theme: Theme): void {
+    try {
+      localStorage.setItem('resume-screening-theme', theme);
+      this.theme = theme;
+      document.documentElement.dataset['theme'] = theme;
+      this.error = '';
+      this.success = 'Theme saved in this browser.';
+    } catch {
+      this.success = '';
+      this.error = 'Could not save the theme in this browser.';
+    }
   }
 
   applyFilters(): void {
