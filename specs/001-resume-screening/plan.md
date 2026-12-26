@@ -1,9 +1,43 @@
 # Implementation Plan: Human-Controlled Resume Screening
 
-**Branch**: `ui-refresh` | **Plan date**: 2026-12-25
+**Branch**: `hr-insights` | **Plan date**: 2026-12-27
 **Spec**: [spec.md](./spec.md) | **Research**: [research.md](./research.md)
 
 **Status**: Admin workspace implemented and automatically tested; manual UI verification remains.
+
+## HR insights — section 1 implemented; sections 2–4 not built
+
+The approved change permits matching incomplete profiles, plans an opt-in weighted review order
+without B4 retrieval, and plans the narrowly scoped Admin hired-list privacy exception. Only
+section 1 is implemented; older baseline descriptions below do not imply sections 2–4 are built.
+
+1. **Automatic matching and manual reason**: After a successful upload commits, run the
+   canonical matcher on readable resume text before completing that upload's response.
+   The existing queue waits for each upload and match before the next file; independent queues
+   can run concurrently. Expose a distinct matching outcome and retry path without rolling back
+   the application on analysis failure. Keep the existing per-application analysis lock,
+   snapshot checks and correction preservation. Permit readable-text matching on incomplete
+   profiles; retain the completeness requirement for summaries. Derive the three must-have
+   labels from current results as specified, showing evidence and the experience label.
+   Add confirmed Not Proceeding transitions with an HR-only historical reason.
+2. **Per-job review order and vacancies**: Calculate the specified weighted fraction in code
+   from current canonical results, showing the inputs and equal ties. Default the control off,
+   retain every application, and separate missing, stale and unverified results. Never use the
+   result as a hiring decision or alter status. Add nullable, positive vacancy counts to
+   versioned job create/edit and migrate existing rows without inventing a value. No RAG.
+3. **My Profile**: Record one explicit review per HR user/application, then extend personal
+   analytics and the existing profile to display owned upload, status-change, created-job,
+   review-pending and recent-activity data. Do not assign unknown history to anyone.
+4. **Admin insights**: Return per-HR aggregates, per-job hired/vacancy counts and a separate
+   current-hired list with exactly the five approved fields. Add a privacy-safe audit event for
+   every successful list view; fail closed if the view cannot be audited. Existing candidate
+   profiles, resumes, skills, evidence and status mutations remain unavailable to Admin.
+
+Before any schema migration, create and integrity-check a SQLite backup outside the repository.
+Preserve legacy data, nullable attribution and pre-existing reasons; do not reconstruct unknown
+history. Use the existing stack and authorization patterns. For each numbered section, implement
+backend then UI, test the affected behavior and permissions, report results, and stop for review
+before beginning the next section.
 
 ## Approved sidebar theme change — implemented
 
@@ -99,8 +133,10 @@ IST; submission deadline is 26 December 2026, 12:00 PM IST.
 | Simplicity and honest delivery | Local stack, explicit failure states, milestone checks, and reported limitations. |
 | Fixed technology and data constraints | Angular only, FastAPI, SQLite, Gemini API, local execution. |
 
-**Gate result**: Pass. No approved requirement or constitution rule is contradicted. B1 and B2
-are excluded. B3 and B4 are deferred and are not implemented.
+**Gate result**: The implemented baseline passes. HR insights is approved; its suggested order
+is not a final hiring ranking, and its limited Admin data exception applies only as specified.
+B1 and B2 are excluded; B3 and B4 retrieval remain
+deferred and are not implemented.
 
 ## 3. Architecture and Project Structure
 
@@ -213,8 +249,8 @@ remain in use; PostgreSQL and persistent/object storage are deployment work, not
   Angular sends the header for mutating requests; FastAPI validates it against the session.
 - Check the account’s current `is_active` state on every protected request, so deactivation
   denies access on the next request.
-- Admin manages HR accounts, safe job archiving and aggregate reports, and must never receive
-  candidate, application-level profile or resume data.
+- Currently Admin manages HR accounts, safe job archiving and aggregate reports without
+  candidate or resume data. The proposed hired-list exception is limited to the five fields above.
 - Active HR users share jobs and candidate/application data. Backend role checks protect
   every job, candidate, application, and resume operation; UI hiding is not authorization.
 - Do not implement candidate deletion.
@@ -259,9 +295,9 @@ editing, deletion and bookmark actions. No database or API changes are needed.
    provenance and corrections, each extracted value’s verification state/source line,
    experience label/evidence, canonical skill results/evidence, summary, and secure resume
    access. Show `Outdated` and a re-run action for stale analysis.
-4. Manual correction: edit extracted details or fill missing required details. Matching and
-   summary are available only when the profile is complete. B3 overrides and B4 scores are
-   deferred; existing skill weights remain editable in the job picker.
+4. Manual correction: edit extracted details or fill missing required details. Matching can use
+   readable resume text first; summary generation still requires completeness.
+   B3 overrides and B4 retrieval remain deferred; existing skill weights remain editable.
 
 When a save conflicts with a newer version, keep the unsaved input visible, show
 “Someone else updated this record. Reload and try again.”, and provide a Reload action. Do not
@@ -269,9 +305,9 @@ silently discard the user’s edits.
 
 ### Primary journey
 
-HR signs in → creates a job → uploads a PDF → reviews extraction/completeness → corrects
-details if needed → runs the single matching step → verifies skill and experience evidence →
-reads the summary → changes status manually.
+HR signs in → creates a job → uploads a PDF → automatic matching runs for readable text →
+HR reviews extraction/completeness and evidence → corrects details and reruns matching if
+needed → reads the summary → changes status manually.
 
 If an email match or same-job conflict blocks an upload, show why, discard the new PDF, create
 no profile/application, and leave existing candidate/application/resume/correction data
@@ -308,8 +344,9 @@ resume and preserve earlier application data.
      conflicting email, show the existing candidate, and mark old matches and summaries
      `Outdated`.
 5. **Check completeness**: name, at least one of email/phone, and at least one skill are
-   required. List missing values and keep incomplete profiles visible. Do not match or
-   summarize until complete. Missing experience is not a blocker.
+   required for a complete profile. List missing values and keep incomplete profiles visible.
+   Matching permits readable text while summary still requires completeness. Missing experience
+   is not a blocker.
 6. **Compare experience**: compare stated or HR-corrected total years to inclusive job bounds.
    Return `Within range`, `Below range`, `Above range`, or `Not stated / not comparable`.
    Include verified resume evidence when stated. Never filter a candidate or alter status.
@@ -368,8 +405,9 @@ resume and preserve earlier application data.
 
 All routes are under `/api`. Use explicit request/response schemas and reject unknown JSON
 input fields. Upload is multipart form data. Candidate, job, resume, and matching routes
-require an active HR session unless marked Admin. Admin routes return no candidate/resume
-data. Reads of editable records include `version`; edits submit `expected_version`, except B3
+require an active HR session unless marked Admin. Currently Admin routes return no candidate
+or resume data; the proposed hired-list exception is limited to the five fields above.
+Reads of editable records include `version`; edits submit `expected_version`, except B3
 corrections use the state-specific version fields. Email edits submit both correction-state and
 candidate versions. The complete endpoint and LLM contracts are in [contracts/api.md](./contracts/api.md).
 
@@ -380,10 +418,10 @@ candidate versions. The complete endpoint and LLM contracts are in [contracts/ap
 | Unsupported type or PDF over 20 MB | Reject before processing; create no application; show a clear reason. |
 | Empty, corrupt, or encrypted PDF | Reject the file with an error; no application is created. |
 | Image-only PDF | Retain an accepted PDF, explain that scanned text extraction is unavailable, and permit manual entry. |
-| Gemini unavailable, quota/rate limit, timeout, or invalid JSON | Preserve accepted resume; mark extraction failed; fabricate no values/matches; allow retry/manual entry. |
+| Gemini unavailable, quota/rate limit, timeout, or invalid JSON | Preserve the accepted resume; mark the failed extraction or matching operation separately; fabricate no values/matches and offer the appropriate retry or manual entry. |
 | Extracted field absent from source | Preserve original extraction, mark `unverified`, and do not fabricate a source line. |
 | Matching or summary failure | Preserve prior valid results; do not produce a success-shaped summary; show failure and allow retry. |
-| Missing name, contact, or skill | Keep profile visible and incomplete; disable match/summary until corrected. |
+| Missing name, contact, or skill | Keep profile visible and incomplete; matching can use readable text while summary remains disabled. |
 | Email collision on upload | Discard staged PDF, write no candidate/application/resume/correction, return conflict, and explain the existing candidate and block reason. |
 | Email collision on HR correction | Save nothing; return the existing candidate reference; do not merge. |
 | Same candidate/job duplicate | Discard new PDF; create no second application; explain the one-application-per-job rule. |

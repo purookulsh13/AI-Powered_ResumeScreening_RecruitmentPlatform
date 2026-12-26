@@ -244,6 +244,9 @@ def initialize(path: Path) -> None:
         application_columns = {row["name"] for row in connection.execute("PRAGMA table_info(applications)")}
         if "uploaded_by" not in application_columns:
             connection.execute("ALTER TABLE applications ADD COLUMN uploaded_by TEXT REFERENCES users(id)")
+        history_columns = {row["name"] for row in connection.execute("PRAGMA table_info(application_status_history)")}
+        if "reason" not in history_columns:
+            connection.execute("ALTER TABLE application_status_history ADD COLUMN reason TEXT")
         if "format" not in {row["name"] for row in connection.execute("PRAGMA table_info(summaries)")}:
             connection.execute("ALTER TABLE summaries ADD COLUMN format TEXT NOT NULL DEFAULT 'legacy_ai'")
 
@@ -337,7 +340,8 @@ def authenticate_login(connection: sqlite3.Connection, name: str, password: str)
 
 
 def change_application_status(connection: sqlite3.Connection, application_id: str,
-                              status: str, expected_version: int, user_id: str) -> str:
+                              status: str, expected_version: int, user_id: str,
+                              confirmed: bool | None = None, reason: str | None = None) -> str:
     with connection:
         connection.execute("BEGIN IMMEDIATE")
         current = connection.execute(
@@ -349,6 +353,14 @@ def change_application_status(connection: sqlite3.Connection, application_id: st
             return "stale"
         if current["status"] == status:
             return "unchanged"
+        if status == "Not Proceeding":
+            if not confirmed:
+                return "confirmation_required"
+            if not reason or not reason.strip():
+                return "reason_required"
+            reason = reason.strip()
+        else:
+            reason = None
         changed_at = datetime.now(timezone.utc).isoformat()
         connection.execute(
             """UPDATE applications SET status = ?, status_changed_by = ?, status_changed_at = ?,
@@ -357,9 +369,9 @@ def change_application_status(connection: sqlite3.Connection, application_id: st
         )
         connection.execute(
             """INSERT INTO application_status_history
-               (id, application_id, old_status, new_status, changed_by, changed_at)
-               VALUES (?, ?, ?, ?, ?, ?)""",
-            (str(uuid.uuid4()), application_id, current["status"], status, user_id, changed_at),
+               (id, application_id, old_status, new_status, changed_by, changed_at, reason)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (str(uuid.uuid4()), application_id, current["status"], status, user_id, changed_at, reason),
         )
         record_audit(connection, user_id, "STATUS_CHANGED", application_id,
                      {"old_status": current["status"], "new_status": status})
@@ -368,7 +380,7 @@ def change_application_status(connection: sqlite3.Connection, application_id: st
 
 def application_status_history(connection: sqlite3.Connection, application_id: str) -> list[dict]:
     return [dict(row) for row in connection.execute(
-        """SELECT h.old_status, h.new_status, h.changed_by, h.changed_at,
+        """SELECT h.old_status, h.new_status, h.changed_by, h.changed_at, h.reason,
                   u.login_name AS changed_by_login
            FROM application_status_history h JOIN users u ON u.id = h.changed_by
            WHERE h.application_id = ? ORDER BY h.rowid DESC""",

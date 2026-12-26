@@ -61,6 +61,27 @@ def get_profile(db: sqlite3.Connection, application_id: str) -> dict:
         missing.append("email or phone")
     if not any(skill.strip() for skill in effective.get("skills") or []):
         missing.append("at least one skill")
+    matches = get_matches(db, application_id)
+    must_haves = [
+        skill["id"] for skill in db.execute(
+            "SELECT id FROM job_skills WHERE job_id = ? AND requirement_type = 'must_have'",
+            (row["job_id"],),
+        )
+    ]
+    by_skill = {match["job_skill_id"]: match for match in matches}
+    required_matches = [by_skill.get(skill_id) for skill_id in must_haves]
+    if not must_haves or any(
+        match is None or match["freshness"] != "Current"
+        or match["status"] not in ("matched", "not_found")
+        or (match["status"] == "matched"
+            and (match["verification"] != "verified" or not match["source_line"]))
+        for match in required_matches
+    ):
+        must_have_result = "Cannot verify"
+    elif any(match is not None and match["status"] == "not_found" for match in required_matches):
+        must_have_result = "Some must-haves missing"
+    else:
+        must_have_result = "All must-haves found"
     return {
         "id": row["id"], "candidate_id": row["candidate_id"], "job_id": row["job_id"],
         "job_title": row["job_title"], "status": row["status"], "version": row["version"],
@@ -70,7 +91,8 @@ def get_profile(db: sqlite3.Connection, application_id: str) -> dict:
         "original": original, "verification": verification, "corrections": corrections,
         "effective": effective, "missing": missing, "has_readable_text": bool(row["extracted_text"].strip()),
         "status_history": application_status_history(db, application_id),
-        "matches": get_matches(db, application_id),
+        "matches": matches, "must_have_result": must_have_result,
+        "must_have_detail": "No must-haves specified." if not must_haves else None,
         "summary": get_summary(db, application_id),
         "experience": {
             "label": experience_label(effective.get("total_experience_years"),

@@ -124,6 +124,8 @@ class NotificationReadInput(StrictModel):
 
 class StatusUpdate(VersionInput):
     status: ApplicationStatus
+    confirmed: bool | None = Field(default=None, strict=True)
+    reason: str | None = None
 
 
 class MatchItem(StrictModel):

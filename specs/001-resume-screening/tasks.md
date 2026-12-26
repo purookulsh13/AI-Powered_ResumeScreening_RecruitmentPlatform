@@ -25,6 +25,44 @@ been separately estimated and may require additional time.
 
 **Tests**: Journey and security checks are included because the requirements require main-journey testing.
 
+## HR insights — section 1 implemented; sections 2–4 not built
+
+Execute sections 1–4 in order; run each section's tests and
+stop for user review before starting the next. No RAG. No candidate is automatically rejected,
+hidden or status-changed.
+
+### 1. Automatic comparison and manual reason
+
+- [x] T058 [US2] Back up and integrity-check SQLite, then migrate `ApplicationStatusHistory.reason` as specified in [data-model.md](./data-model.md), preserving old rows, in `backend/app/models.py` and `backend/app/db.py`.
+- [x] T059 [US2] In `backend/app/api/applications.py`, run canonical matching after the upload commits, permit readable incomplete profiles, preserve the application on failure and expose retry and must-have outcomes per [contracts/api.md](./contracts/api.md).
+- [x] T060 [US3] In `backend/app/api/applications.py` and `frontend/src/app/app.ts`, require explicit confirmation and a reason for new Not Proceeding transitions; keep reasons out of audit metadata and Admin responses.
+- [x] T061 [US2] Update the sequential queue and result/evidence/experience display in `frontend/src/app/app.ts` and `frontend/src/app/app.html`; handle extraction and matching failures, saved-application retries, stale results and unreadable text.
+- [x] T062 [US2] Test upload, queue sequencing, all labels, incomplete/scanned inputs, failure/retry, lock races and manual-reason authorization in `backend/tests/test_uploads.py` and `frontend/src/app/app.spec.ts`; stop for review.
+
+Section 1 verification: backend 108 passed, frontend 63 passed, and the build passed with
+existing bundle/CSS budget warnings. AI calls were mocked or disabled; no live Gemini or manual
+browser journey was run. The configured database was backed up and integrity-checked; its
+migration will run when the updated backend starts.
+
+### 2. Suggested review order and vacancies
+
+- [ ] T063 [US1] Back up SQLite before migration; implement `Job.vacancies` per [data-model.md](./data-model.md) and versioned job inputs in `backend/app/models.py`, `backend/app/db.py` and `backend/app/api/jobs.py`.
+- [ ] T064 [US4] Implement the per-job weighted order and separate unresolved group in `backend/app/api/jobs.py` using current canonical results and the contract in [contracts/api.md](./contracts/api.md); never filter candidates or change status.
+- [ ] T065 [US4] Add vacancy editing and opt-in review order with formula, tie and unresolved displays in `frontend/src/app/app.ts` and `frontend/src/app/app.html`.
+- [ ] T066 [US4] Test migration, validation, exact formula, ties, default-off behavior, stale/unverified separation, complete visibility and authorization in `backend/tests/test_auth_admin_jobs.py`, `backend/tests/test_uploads.py` and `frontend/src/app/app.spec.ts`; stop for review.
+
+### 3. My Profile activity
+
+- [ ] T067 [US1] Back up SQLite before migration; add `ApplicationReview.application_id`, `ApplicationReview.hr_user_id` and `ApplicationReview.first_reviewed_at` per [data-model.md](./data-model.md) in `backend/app/models.py` and `backend/app/db.py`, without backfilling unknown reviews.
+- [ ] T068 [US1] Add explicit idempotent review recording and scoped analytics in `backend/app/api/applications.py` and `backend/app/db.py`; present personal counts and recent activity in `frontend/src/app/app.ts` and `frontend/src/app/app.html`.
+- [ ] T069 [US1] Test distinct reviews, actor attribution, pending reviews, unknown history, personal scoping and role denial in `backend/tests/test_auth_admin_jobs.py` and `frontend/src/app/app.spec.ts`; stop for review.
+
+### 4. Admin insights
+
+- [ ] T070 [US1] Add per-HR and per-job aggregate queries and the exact hired-list allowlist in `backend/app/api/admin.py` and `backend/app/db.py`; audit every successful hired-list view without personal values and fail closed on audit failure.
+- [ ] T071 [US1] Display the aggregates and hired list in `frontend/src/app/app.ts` and `frontend/src/app/app.html`; keep candidate profiles and resume controls HR-only.
+- [ ] T072 [US1] Test HR/Admin/inactive access, current-hired attribution, vacancy and unknown values, exact response fields and privacy-safe view auditing in `backend/tests/test_auth_admin_jobs.py` and `frontend/src/app/app.spec.ts`; stop for review.
+
 ## Approved sidebar theme change
 
 - [x] T056 Move personal theme controls to the responsive sidebar; preserve Admin defaults.

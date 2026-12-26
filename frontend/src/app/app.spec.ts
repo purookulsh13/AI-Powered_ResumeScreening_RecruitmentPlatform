@@ -126,6 +126,48 @@ describe('App', () => {
       expect(app.selectedApplication?.id).toBe('scan');
     });
 
+    it('keeps processing after matching fails and retries the saved application', () => {
+      const app = setup();
+      app.addFiles([pdf('one.pdf'), pdf('two.pdf')]);
+      app.uploadResume();
+      http.expectOne('/api/jobs/job/applications').flush({
+        ...result('one', 'COMPLETED'), must_have_result: 'Cannot verify',
+        automatic_matching: { state: 'failed', error: { code: 'AI_QUOTA', message: 'Try again later.' } },
+      });
+      expect(app.uploadQueue[0].status).toBe('Matching failed');
+      expect(app.uploadQueue[0].retry).toBe('matching');
+      expect(app.uploadQueue[1].status).toBe('Uploading');
+      http.expectOne('/api/jobs/job/applications').flush({
+        ...result('two', 'COMPLETED'), must_have_result: 'All must-haves found',
+        automatic_matching: { state: 'completed' },
+      });
+      http.expectOne('/api/applications').flush([]);
+      app.retryUpload(app.uploadQueue[0]);
+      http.expectOne('/api/applications/one/matching').flush({
+        ...result('one', 'COMPLETED'), must_have_result: 'All must-haves found',
+      });
+      http.expectOne('/api/applications').flush([]);
+      http.expectNone('/api/jobs/job/applications');
+      expect(app.uploadQueue[0].status).toBe('Done');
+      expect(app.uploadQueue[0].retry).toBeNull();
+    });
+
+    it('offers comparison retry when an extraction retry leaves results outdated', () => {
+      const app = setup();
+      app.addFiles([pdf('one.pdf')]);
+      app.uploadResume();
+      http.expectOne('/api/jobs/job/applications').flush(result('one', 'AI_QUOTA'));
+      http.expectOne('/api/applications').flush([]);
+      app.retryUpload(app.uploadQueue[0]);
+      http.expectOne('/api/applications/one/extraction/retry').flush({
+        ...result('one', 'COMPLETED'), has_readable_text: true,
+        matches: [{ freshness: 'Outdated' }],
+      });
+      http.expectOne('/api/applications').flush([]);
+      expect(app.uploadQueue[0].status).toBe('Needs comparison');
+      expect(app.uploadQueue[0].retry).toBe('matching');
+    });
+
     it('shows an archived-job upload conflict as blocked', () => {
       const app = setup();
       app.addFiles([pdf('one.pdf')]);
@@ -215,6 +257,36 @@ describe('App', () => {
     http.verify();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it('shows upload comparison evidence and experience', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'hr', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    const app = fixture.componentInstance;
+    app.navigate('upload');
+    app.uploadJobId = 'job';
+    app.addFiles([new File(['pdf'], 'one.pdf', { type: 'application/pdf' })]);
+    app.uploadResume();
+    http.expectOne('/api/jobs/job/applications').flush({
+      id: 'one', job_id: 'job', job_title: 'Engineer', status: 'New', version: 1,
+      candidate_version: 1, correction_version: 1, processing_state: 'COMPLETED', failure_code: null,
+      original: {}, effective: {}, corrections: {}, verification: {}, missing: [],
+      must_have_result: 'All must-haves found', automatic_matching: { state: 'completed' },
+      experience: { label: 'Within range', source_line: 'Total experience: 4 years' },
+      matches: [{ job_skill_id: 'python', skill_name: 'Python', status: 'matched',
+        freshness: 'Current', verification: 'verified', source_line: 'Skills: Python' }],
+    });
+    http.expectOne('/api/applications').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const content = (fixture.nativeElement as HTMLElement).textContent;
+    expect(content).toContain('All must-haves found');
+    expect(content).toContain('Skills: Python');
+    expect(content).toContain('Within range');
+    expect(content).toContain('Total experience: 4 years');
   });
 
   it('shows real Admin overview counts and an error instead of fabricated values', () => {
@@ -976,6 +1048,25 @@ describe('App', () => {
     expect(content).toContain('Within range');
   });
 
+  it('allows comparison of readable resumes with incomplete profiles', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    const app = fixture.componentInstance;
+    app.showApplication({
+      id: 'application', job_id: 'job', job_title: 'Engineer', status: 'New', version: 1,
+      candidate_version: 1, correction_version: 1, processing_state: 'COMPLETED', failure_code: null,
+      original: {}, effective: {}, corrections: {}, verification: {}, missing: ['name'],
+      has_readable_text: true,
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const buttons = Array.from(fixture.nativeElement.querySelectorAll('button')) as HTMLButtonElement[];
+    expect(buttons.find((button) => button.textContent?.includes('Run skill comparison'))?.disabled).toBe(false);
+  });
+
   it('labels outdated and unverified evidence and explains unreadable resumes', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
@@ -1035,6 +1126,54 @@ describe('App', () => {
     const content = (fixture.nativeElement as HTMLElement).textContent;
     expect(content).toContain('New → In Review');
     expect(content).toContain('hr');
+  });
+
+  it('requires a reason and confirmation for Not Proceeding and preserves a stale draft', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    const application = {
+      id: 'application', job_id: 'job', job_title: 'Engineer', status: 'New', version: 1,
+      candidate_version: 1, correction_version: 1, processing_state: 'COMPLETED', failure_code: null,
+      original: {}, effective: {}, corrections: {}, verification: {}, missing: [],
+    };
+    const app = fixture.componentInstance;
+    app.showApplication(application);
+    app.statusDraft = 'Not Proceeding';
+    app.saveStatus();
+    expect(app.error).toContain('Enter a reason');
+    http.expectNone('/api/applications/application/status');
+    app.statusReasonDraft = 'Synthetic reason';
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+    app.saveStatus();
+    http.expectNone('/api/applications/application/status');
+    app.saveStatus();
+    const request = http.expectOne('/api/applications/application/status');
+    expect(request.request.body).toEqual({
+      status: 'Not Proceeding', expected_version: 1, confirmed: true, reason: 'Synthetic reason',
+    });
+    request.flush({ error: { code: 'STALE_VERSION', message: 'Reload.' } },
+      { status: 409, statusText: 'Conflict' });
+    expect(app.statusReasonDraft).toBe('Synthetic reason');
+    expect(app.statusDraft).toBe('Not Proceeding');
+    app.reloadProfile();
+    http.expectOne('/api/applications/application').flush({ ...application, version: 2 });
+    app.saveStatus();
+    const retry = http.expectOne('/api/applications/application/status');
+    expect(retry.request.body).toEqual({
+      status: 'Not Proceeding', expected_version: 2, confirmed: true, reason: 'Synthetic reason',
+    });
+    retry.flush({ ...application, status: 'Not Proceeding', version: 3, status_history: [
+      { old_status: 'New', new_status: 'Not Proceeding', changed_by: 'hr',
+        changed_by_login: 'hr', changed_at: '2026-12-27T00:00:00+00:00', reason: 'Synthetic reason' },
+    ] });
+    http.expectOne('/api/applications').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Reason: Synthetic reason');
+    confirm.mockRestore();
   });
 
   it('preserves the selected status and profile draft on a stale status update', async () => {

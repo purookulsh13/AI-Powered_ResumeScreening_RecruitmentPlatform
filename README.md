@@ -19,6 +19,8 @@ HR navigation includes Dashboard, Job Openings, Saved Jobs, Upload Resume, Appli
 Status and My Profile. Light/dark and System controls are in the HR and Admin sidebars and
 are saved in the browser; bookmarks belong to the
 signed-in HR user. Upload queues up to 10 PDFs for one job, processing them sequentially.
+Each saved readable resume is compared automatically; failures keep the upload and offer a retry.
+The result shows must-have findings, source evidence and the experience label.
 The HR dashboard shows personal job and status totals and recent uploads using an authorized
 endpoint. It refreshes every 30 seconds while visible and provides a status chart and text list.
 Application Review replaces the list in place, loads the candidate and restores list filters
@@ -57,7 +59,7 @@ are marked **Unverified - HR to check** rather than treated as proof.
 | FR3 PDF upload | Complete | PDF validation and private storage; no OCR. |
 | FR4 Extraction | Partial | Schema validation, source checks and HR corrections are tested with mocks; live extraction and full journey not verified in this run. |
 | FR5 Skill comparison | Partial | Evidence and Outdated handling are tested with mocks; live matching and the full journey not verified in this run. |
-| FR6 Profiles and status | Complete | Versioned manual status and history. |
+| FR6 Profiles and status | Complete | Versioned manual status and history; Not Proceeding requires confirmation and an HR-only reason. |
 | FR7 Search and filters | Partial | Backend and Angular component filters tested; manual browser verification pending. |
 | FR8 Summary | Complete | Deterministic summary uses skill results, experience and verified evidence. |
 | AC1 Job and upload | Partial | Job/upload APIs and UI components tested; full browser journey not verified. |
@@ -82,7 +84,7 @@ deferred entities and fields.
 | `saved_jobs` | Per-HR bookmarks referencing users and jobs; deleted jobs remove their bookmarks. |
 | `skill_catalog`, `skill_aliases` | Canonical skills and categories; aliases may refer to multiple skills. |
 | `candidates`, `applications` | Candidate identity email; each application links one candidate to one job and has a status and version. |
-| `application_status_history` | Application, old and new status, HR actor and change time. |
+| `application_status_history` | Application, old and new status, HR actor, change time and optional HR-only reason. |
 | `resumes`, `extraction_results`, `field_corrections` | One resume per application, extraction attempts and verification, and application-specific HR corrections. |
 | `match_results`, `summaries`, `analysis_locks` | Skill results and summaries with evidence and snapshots; one time-limited analysis lock per application. |
 | `audit_events`, `notifications` | Append-only safe audit records and per-Admin read/unread alerts. |
@@ -155,17 +157,19 @@ Use only [synthetic PDFs](test-data/synthetic) and ensure Gemini is configured.
 2. Create a job with required skills and an experience range.
 3. Select or drop up to 10 synthetic PDFs for that job, upload them, and open **Review**.
 4. Review the extracted values and source lines; correct a field and save.
-5. Run matching; inspect matched and missing skills and verify the evidence against the PDF.
-6. Generate the summary and review its evidence. Manually change the status and check its history.
+5. Inspect the automatic comparison and verify its evidence against the PDF. Retry if needed;
+   rerun matching after a correction makes results outdated.
+6. Generate the summary and review its evidence. Manually change the status and check its history;
+   Not Proceeding requires confirmation and a reason.
 7. Filter applications by job, skill and status; check the results, then clear the filters.
 
 Automated extraction, matching and suggestion tests mock Gemini. A successful live Gemini call,
 the complete end-to-end journey and browser filter check were not independently verified in
 this documentation run.
 
-Verification on 27 December 2026: backend **101 passed**, frontend **58 passed**, build
-**passed** with initial-bundle and component-CSS budget warnings. No manual browser journey
-or clean-install check was run.
+Verification on 27 December 2026: backend **108 passed**, frontend **63 passed**, build
+**passed** with initial-bundle and component-CSS budget warnings. No live AI call, manual browser
+journey or clean-install check was run.
 
 Automated checks, starting at the project root:
 

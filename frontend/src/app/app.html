@@ -476,6 +476,30 @@
                 <div>
                   <strong>{{ row.file.name }}</strong> — {{ fileSize(row.file.size) }}
                   <p><strong>{{ row.status }}</strong>@if (row.reason) { — {{ row.reason }} }</p>
+                  @if (row.application; as uploaded) {
+                    <p>{{ uploaded.must_have_result || 'Cannot verify' }}
+                      @if (uploaded.must_have_detail) { — {{ uploaded.must_have_detail }} }
+                    </p>
+                    <p>Experience: {{ uploaded.experience?.label || 'Not stated / not comparable' }}
+                      @if (uploaded.experience?.source_line) { <br>Source: {{ uploaded.experience?.source_line }} }
+                    </p>
+                    @if (uploaded.matches?.length) {
+                      <ul>
+                        @for (match of uploaded.matches; track match.job_skill_id) {
+                          <li>{{ match.skill_name }} —
+                            @if (match.freshness === 'Outdated') { Outdated — }
+                            @switch (match.status) {
+                              @case ('matched') { Matched (verified) }
+                              @case ('not_found') { Not found in resume }
+                              @case ('unverified') { Unverified - HR to check }
+                              @case ('no_readable_text') { Cannot verify - no readable text }
+                            }
+                            @if (match.source_line) { <br>Source: {{ match.source_line }} }
+                          </li>
+                        }
+                      </ul>
+                    }
+                  }
                 </div>
                 <div class="actions">
                   @if (row.application) {
@@ -484,9 +508,9 @@
                   @if (row.retry === 'unknown' && !row.checked) {
                     <button type="button" class="secondary" [disabled]="queueRunning" (click)="checkUploadApplications(row)">Check Applications</button>
                   }
-                  @if (row.retry === 'extraction' || (row.retry === 'unknown' && row.checked)) {
+                  @if (row.retry === 'extraction' || row.retry === 'matching' || (row.retry === 'unknown' && row.checked)) {
                     <button type="button" class="secondary" [disabled]="queueRunning" (click)="retryUpload(row)">
-                      {{ row.retry === 'extraction' ? 'Retry extraction' : 'Confirm and retry upload' }}
+                      {{ row.retry === 'extraction' ? 'Retry extraction' : row.retry === 'matching' ? 'Retry comparison' : 'Confirm and retry upload' }}
                     </button>
                   }
                 </div>
@@ -578,6 +602,7 @@
                       @else {
                         @for (change of application.status_history; track $index) {
                           <p>{{ change.old_status }} → {{ change.new_status }} — {{ change.changed_by_login }} — {{ change.changed_at | date:'medium' }}</p>
+                          @if (change.reason) { <p>Reason: {{ change.reason }}</p> }
                         }
                       }
                     </div>
@@ -604,6 +629,11 @@
                 @for (status of statuses; track status) { <option [value]="status">{{ status }}</option> }
               </select>
             </label>
+            @if (statusDraft === 'Not Proceeding' && statusDraft !== application.status) {
+              <label>Reason for Not Proceeding
+                <textarea name="statusReason" [(ngModel)]="statusReasonDraft" [disabled]="busy" required></textarea>
+              </label>
+            }
             <button type="submit" [disabled]="busy || statusDraft === application.status">Save status</button>
           </form>
           <h4>Status history</h4>
@@ -613,7 +643,9 @@
             <ul>
               @for (change of application.status_history; track $index) {
                 <li>{{ change.old_status }} → {{ change.new_status }} — {{ change.changed_by_login }}
-                  — {{ change.changed_at | date:'medium' }}</li>
+                  — {{ change.changed_at | date:'medium' }}
+                  @if (change.reason) { <br>Reason: {{ change.reason }} }
+                </li>
               }
             </ul>
           }
@@ -660,13 +692,16 @@
             <p>Profile complete.</p>
           }
           <h3>Skill comparison</h3>
+          <p>{{ application.must_have_result || 'Cannot verify' }}
+            @if (application.must_have_detail) { — {{ application.must_have_detail }} }
+          </p>
           <p>Experience: {{ application.experience?.label || 'Not stated / not comparable' }}
             @if (application.experience?.source_line) { <br>Source: {{ application.experience?.source_line }} }
           </p>
           @if (application.has_readable_text === false) {
             <p>Cannot verify - no readable text</p>
           }
-          <button type="button" class="secondary" [disabled]="busy || application.missing.length > 0"
+          <button type="button" class="secondary" [disabled]="busy"
             (click)="runMatching()">{{ busy ? 'Processing...' : 'Run skill comparison' }}</button>
           @if (!application.matches?.length) {
             <p>No skill comparison yet.</p>

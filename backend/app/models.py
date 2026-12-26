@@ -75,7 +75,8 @@ CREATE TABLE IF NOT EXISTS application_status_history (
     id TEXT PRIMARY KEY, application_id TEXT NOT NULL REFERENCES applications(id),
     old_status TEXT NOT NULL CHECK (old_status IN ('New','In Review','Shortlisted','Interview','Offer','Hired','Not Proceeding')),
     new_status TEXT NOT NULL CHECK (new_status IN ('New','In Review','Shortlisted','Interview','Offer','Hired','Not Proceeding')),
-    changed_by TEXT NOT NULL REFERENCES users(id), changed_at TEXT NOT NULL
+    changed_by TEXT NOT NULL REFERENCES users(id), changed_at TEXT NOT NULL,
+    reason TEXT
 );
 CREATE TABLE IF NOT EXISTS resumes (
     id TEXT PRIMARY KEY, application_id TEXT NOT NULL UNIQUE REFERENCES applications(id),

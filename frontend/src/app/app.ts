@@ -157,6 +157,12 @@ interface Application {
   has_readable_text?: boolean;
   experience?: { label: string; source_line: string | null };
   matches?: SkillMatch[];
+  must_have_result?: 'All must-haves found' | 'Some must-haves missing' | 'Cannot verify';
+  must_have_detail?: string | null;
+  automatic_matching?: {
+    state: 'completed' | 'cannot_verify' | 'failed';
+    error?: { code: string; message: string };
+  };
   summary?: CandidateSummary | null;
   filter_skill_matches?: string[];
   filter_skill_evidence?: { name: string; source_line: string; verification: 'verified' | 'unverified' }[];
@@ -166,6 +172,7 @@ interface Application {
     changed_by: string;
     changed_by_login: string;
     changed_at: string;
+    reason?: string | null;
   }[];
 }
 
@@ -184,13 +191,14 @@ interface ApplicationFilters {
   skillIds: string[];
 }
 
-type UploadStatus = 'Waiting' | 'Uploading' | 'Done' | 'Needs details' | 'Extraction failed' | 'Blocked' | 'Rejected';
+type UploadStatus = 'Waiting' | 'Uploading' | 'Done' | 'Needs details' | 'Extraction failed'
+  | 'Matching failed' | 'Needs comparison' | 'Blocked' | 'Rejected';
 interface UploadRow {
   file: File;
   status: UploadStatus;
   reason: string;
   application: Application | null;
-  retry: 'extraction' | 'unknown' | null;
+  retry: 'extraction' | 'matching' | 'unknown' | null;
   checked: boolean;
 }
 
@@ -308,7 +316,9 @@ export class App implements OnInit {
   readonly statuses = ['New', 'In Review', 'Shortlisted', 'Interview', 'Offer', 'Hired', 'Not Proceeding'];
   readonly experienceLabels = ['Within range', 'Below range', 'Above range', 'Not stated / not comparable'];
   statusDraft = 'New';
-  readonly uploadStatuses: UploadStatus[] = ['Waiting', 'Uploading', 'Done', 'Needs details', 'Extraction failed', 'Blocked', 'Rejected'];
+  statusReasonDraft = '';
+  readonly uploadStatuses: UploadStatus[] = ['Waiting', 'Uploading', 'Done', 'Needs details',
+    'Extraction failed', 'Matching failed', 'Needs comparison', 'Blocked', 'Rejected'];
 
   constructor() {
     const onThemeChange = (event: MediaQueryListEvent) => {
@@ -975,13 +985,16 @@ export class App implements OnInit {
     row.status = 'Uploading';
     row.reason = '';
     const applicationId = row.application?.id;
+    const retry = row.retry;
     const form = new FormData();
     const file = row.file.type ? row.file : new File([row.file], row.file.name, {
       type: 'application/pdf', lastModified: row.file.lastModified,
     });
     form.append('file', file);
     const request = applicationId
-      ? this.http.post<Application>(`/api/applications/${applicationId}/extraction/retry`, {})
+      ? this.http.post<Application>(retry === 'matching'
+        ? `/api/applications/${applicationId}/matching`
+        : `/api/applications/${applicationId}/extraction/retry`, {})
       : this.http.post<Application>(`/api/jobs/${this.queueJobId}/applications`, form);
     request.subscribe({
       next: (application) => {
@@ -989,8 +1002,19 @@ export class App implements OnInit {
         row.application = application;
         row.retry = null;
         if (application.processing_state === 'COMPLETED') {
-          row.status = application.missing.length ? 'Needs details' : 'Done';
-          row.reason = application.missing.length ? `Missing: ${application.missing.join(', ')}.` : '';
+          if (application.automatic_matching?.state === 'failed') {
+            row.status = 'Matching failed';
+            row.retry = 'matching';
+            row.reason = application.automatic_matching.error?.message ?? 'Skill comparison failed. Retry comparison.';
+          } else if (retry === 'extraction' && application.has_readable_text
+              && (!application.matches?.length || application.matches.some((match) => match.freshness === 'Outdated'))) {
+            row.status = 'Needs comparison';
+            row.retry = 'matching';
+            row.reason = 'Extraction changed. Retry skill comparison.';
+          } else {
+            row.status = application.missing.length ? 'Needs details' : 'Done';
+            row.reason = application.missing.length ? `Missing: ${application.missing.join(', ')}.` : '';
+          }
         } else if (application.processing_state === 'NO_READABLE_TEXT') {
           row.status = 'Needs details';
           row.reason = 'No readable text; the PDF may be scanned. Enter details manually.';
@@ -1011,8 +1035,8 @@ export class App implements OnInit {
       error: (error: HttpErrorResponse) => {
         this.changeDetector.markForCheck();
         if (error.status === 401) {
-          row.status = applicationId ? 'Extraction failed' : 'Waiting';
-          row.retry = applicationId ? 'extraction' : null;
+          row.status = applicationId ? (retry === 'matching' ? 'Matching failed' : 'Extraction failed') : 'Waiting';
+          row.retry = applicationId ? (retry === 'matching' ? 'matching' : 'extraction') : null;
           row.reason = 'Session expired. Sign in to continue.';
           this.queueRunning = false;
           this.queueStopRequested = false;
@@ -1030,16 +1054,20 @@ export class App implements OnInit {
           row.reason = message;
           row.retry = null;
         } else if (error.status === 0 || error.status === 429 || error.status >= 500) {
-          row.status = applicationId ? 'Extraction failed' : 'Blocked';
-          row.retry = applicationId ? 'extraction' : 'unknown';
+          row.status = applicationId ? (retry === 'matching' ? 'Matching failed' : 'Extraction failed') : 'Blocked';
+          row.retry = applicationId ? (retry === 'matching' ? 'matching' : 'extraction') : 'unknown';
           row.checked = false;
           row.reason = applicationId
-            ? 'The extraction request did not complete. Review or retry the saved application.'
+            ? `The ${retry === 'matching' ? 'comparison' : 'extraction'} request did not complete. Review or retry the saved application.`
             : 'Upload outcome unknown. Check Applications for this job before retrying.';
+        } else if (applicationId && retry === 'matching') {
+          row.status = 'Matching failed';
+          row.reason = message;
+          row.retry = 'matching';
         } else {
           row.status = 'Rejected';
           row.reason = message;
-          row.retry = applicationId ? 'extraction' : null;
+          row.retry = applicationId ? (retry === 'matching' ? 'matching' : 'extraction') : null;
         }
         this.processNextUpload();
       },
@@ -1063,7 +1091,6 @@ export class App implements OnInit {
     }
     row.status = 'Waiting';
     row.reason = '';
-    row.retry = null;
     this.uploadResume();
   }
 
@@ -1336,6 +1363,7 @@ export class App implements OnInit {
     this.profileSkillsPicker?.resetSearch();
     this.selectedApplication = application;
     this.statusDraft = application.status;
+    this.statusReasonDraft = '';
     const values = application.effective;
     this.profileDraft = {
       name: values.name ?? '', email: values.email ?? '', phone: values.phone ?? '',
@@ -1404,6 +1432,7 @@ export class App implements OnInit {
       return;
     }
     const pendingStatus = this.statusDraft !== application.status ? this.statusDraft : null;
+    const pendingReason = this.statusReasonDraft;
     this.begin();
     this.http.patch<Application>(`/api/applications/${application.id}/details`, body).subscribe({
       next: (updated) => {
@@ -1412,7 +1441,10 @@ export class App implements OnInit {
         this.success = 'Corrections saved.';
         if (this.selectedApplication?.id === application.id) {
           this.showApplication(updated);
-          if (pendingStatus !== null) this.statusDraft = pendingStatus;
+          if (pendingStatus !== null) {
+            this.statusDraft = pendingStatus;
+            this.statusReasonDraft = pendingReason;
+          }
         }
         this.loadApplications();
       },
@@ -1427,6 +1459,7 @@ export class App implements OnInit {
     if (!this.selectedApplication) return;
     const id = this.selectedApplication.id;
     const pendingStatus = this.statusDraft !== this.selectedApplication.status ? this.statusDraft : null;
+    const pendingReason = this.statusReasonDraft;
     this.begin();
     this.http.post<Application>(`/api/applications/${id}/extraction/retry`, {}).subscribe({
       next: (application) => {
@@ -1435,7 +1468,10 @@ export class App implements OnInit {
         this.success = 'Extraction retry completed. Review the result.';
         if (this.selectedApplication?.id === id) {
           this.showApplication(application);
-          if (pendingStatus !== null) this.statusDraft = pendingStatus;
+          if (pendingStatus !== null) {
+            this.statusDraft = pendingStatus;
+            this.statusReasonDraft = pendingReason;
+          }
         }
         this.loadApplications();
       },
@@ -1492,10 +1528,18 @@ export class App implements OnInit {
   saveStatus(): void {
     const application = this.selectedApplication;
     if (!application || this.statusDraft === application.status) return;
+    const notProceeding = this.statusDraft === 'Not Proceeding';
+    const reason = this.statusReasonDraft.trim();
+    if (notProceeding && !reason) {
+      this.error = 'Enter a reason for Not Proceeding.';
+      return;
+    }
+    if (notProceeding && !window.confirm('Mark this application Not Proceeding?')) return;
     this.begin();
     this.http.patch<Application>(`/api/applications/${application.id}/status`, {
       status: this.statusDraft,
       expected_version: application.version,
+      ...(notProceeding ? { confirmed: true, reason } : {}),
     }).subscribe({
       next: (updated) => {
         this.changeDetector.markForCheck();
@@ -1504,6 +1548,7 @@ export class App implements OnInit {
         if (this.selectedApplication?.id === application.id) {
           this.selectedApplication = updated;
           this.statusDraft = updated.status;
+          this.statusReasonDraft = '';
           this.staleProfile = false;
         }
         this.loadApplications();
