@@ -3,7 +3,8 @@ import sqlite3
 from fastapi import APIRouter, Depends, Request, Response
 
 from ..schemas import Login
-from ..core.security import new_session, password_hash
+from ..core.security import new_session
+from ..db import authenticate_login
 from .dependencies import get_db, require_user
 from .errors import api_error
 
@@ -12,8 +13,10 @@ router = APIRouter(prefix="/api/auth")
 
 @router.post("/login")
 def login(payload: Login, response: Response, db: sqlite3.Connection = Depends(get_db)):
-    user = db.execute("SELECT * FROM users WHERE login_name = ?", (payload.login_name.strip(),)).fetchone()
-    if not user or not user["is_active"] or not password_hash.verify(payload.password, user["password_hash"]):
+    status, user = authenticate_login(db, payload.login_name.strip(), payload.password)
+    if status == "blocked":
+        raise api_error(429, "LOGIN_BACKOFF", "Too many sign-in attempts. Try again later.")
+    if user is None:
         raise api_error(401, "INVALID_CREDENTIALS", "Invalid credentials or inactive account.")
     session, xsrf = new_session(db, user["id"])
     response.set_cookie("session", session, httponly=True, samesite="strict", max_age=43200)

@@ -23,6 +23,27 @@ data are sent to Gemini.
 | pypdf | Simple text extraction from text-based PDFs. |
 | pytest / Angular CLI | Existing backend and frontend test runners. |
 
+## Feature status
+
+| Requirement | Status | Backend evidence / limitation |
+|---|---|---|
+| FR1 Login and dashboard | Complete | Roles, sessions and login backoff. |
+| FR2 Job openings | Complete | Versioned jobs, required skills and experience. |
+| FR3 PDF upload | Complete | PDF validation and private storage; no OCR. |
+| FR4 Extraction | Complete | Schema validation, source checks and HR corrections. |
+| FR5 Skill comparison | Partial | Evidence is checked; changed in-flight results are discarded rather than saved Outdated. |
+| FR6 Profiles and status | Complete | Versioned manual status and history. |
+| FR7 Search and filters | Partial | Backend filters tested; browser verification pending. |
+| FR8 Summary | Partial | Evidence IDs are checked, but AI wording is not guaranteed accurate or complete. |
+| AC1 Job and upload | Complete | Job and upload APIs tested. |
+| AC2 Review and correction | Complete | Original values and HR corrections retained. |
+| AC3 Evidence and missing skills | Complete | Evidence checked against resume text. |
+| AC4 Authorized access | Complete | Server-side role checks include PDF access. |
+| AC5 Human decisions | Partial | Status changes are manual; AI wording still requires review. |
+
+AI output may reflect bias or mention unsupported information despite prompt instructions.
+HR must verify evidence and wording and make every decision independently.
+
 ## Data model
 
 The implemented SQLite tables are summarized below. See
@@ -31,13 +52,13 @@ deferred entities and fields.
 
 | Tables | Key fields and relationships |
 |---|---|
-| `users`, `sessions` | User login, role and password hash; each session belongs to a user. |
+| `users`, `sessions`, `login_backoff` | User login, role and password hash; sessions belong to users; failed-login backoff is per login name. |
 | `jobs`, `job_skills` | Job title, experience range and revision; skills belong to a job and reference the catalog, with requirement type and weight. |
 | `skill_catalog`, `skill_aliases` | Canonical skill names and aliases; aliases reference catalog skills. |
 | `candidates`, `applications` | Candidate identity email; each application links one candidate to one job and has a status and version. |
 | `application_status_history` | Application, old and new status, HR actor and change time. |
 | `resumes`, `extraction_results`, `field_corrections` | One resume per application, extraction attempts and verification, and application-specific HR corrections. |
-| `match_results`, `summaries` | Per-application skill results and evidence, plus a summary with evidence and input snapshots. |
+| `match_results`, `summaries`, `analysis_locks` | Skill results and summaries with evidence and snapshots; one time-limited analysis lock per application. |
 
 ## Prerequisites and setup
 
@@ -135,14 +156,13 @@ cd ..\frontend
 - Candidate/application deletion; scanned-PDF OCR; B3 match overrides; B4 score and retrieval.
 - Sidebar/routed navigation, saved jobs, grouped status, multi-file upload, profile editing
   and theme selection.
-- Shared per-application analysis lock. Concurrent matching or summary runs are not safe.
 
 ### Partly implemented
 
 - Skill weights and requirement types are stored, but no score or percentage is calculated.
 - Filters are implemented and covered by component/API tests; browser verification is pending.
-- Input snapshots mark existing results Outdated after changes, but analysis concurrency
-  protection is incomplete.
+- Input snapshots mark existing results Outdated after changes; in-flight output is discarded
+  when its inputs change.
 
 ### Known risks
 

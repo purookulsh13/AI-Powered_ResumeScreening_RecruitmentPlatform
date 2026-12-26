@@ -46,6 +46,11 @@ environment configuration. Admin creates HR accounts; there is no public registr
 Every protected request checks the account’s current active state; an existing session does
 not preserve access after deactivation.
 
+### LoginBackoff
+
+The `login_backoff` table stores a login name, failed-attempt count, and optional expiry.
+Five failures block that name for ten minutes; successful login or expiry clears the count.
+
 ### Candidate
 
 | Field | Meaning and constraint |
@@ -132,10 +137,10 @@ blocked, including after closure.
 |---|---|
 | `application_id` | Unique application identifier; at most one matching or summary run holds its lock. |
 | `owner_token` | Opaque, unique identifier for this run; checked atomically before committing its outputs or releasing the lock. |
-| `expires_at` | Timeout after which the lock is recoverable; expired owners cannot publish outputs. |
+| `expires_at` | 90-second timeout after which the lock is recoverable; expired owners cannot publish outputs. |
 
 Acquire atomically before matching or summary and return `409 ANALYSIS_IN_PROGRESS` if the
-application is already locked. A matching request retains the same lock through its summary.
+application is already locked. Matching and summary are separate actions using the same lock.
 Release on success, failure, or timeout. After timeout or process interruption, an expired
 lock can be replaced atomically; the previous owner cannot publish or release the replacement.
 Changes to inputs during a run make its output `Outdated`.

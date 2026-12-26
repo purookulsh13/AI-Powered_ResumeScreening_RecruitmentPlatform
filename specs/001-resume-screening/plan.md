@@ -265,13 +265,16 @@ resume and preserve earlier application data.
    the job revision and mark associated matches, scores, and summaries `Outdated` until
    analysis is re-run. Keep B3 corrections for unchanged normalized skills. Re-run refreshes
    analysis for the new revision.
-12. **Guard in-flight analysis**: atomically acquire one application lock for matching or
-    summary, retaining it through a matching-produced summary. A second request returns
+12. **Guard in-flight analysis**: matching and summary are separate actions; each atomically
+    acquires the shared application lock. A second request returns
     `409 ANALYSIS_IN_PROGRESS`. Release the lock on success, failure, or timeout; a timed-out
     or interrupted owner cannot publish or release a replacement lock. Capture input versions
     at each stage and atomically check the current lock owner and input snapshot before
     publishing. If inputs changed, mark that run's match, dependent score, or summary
     `Outdated`; do not present it as current.
+    The lock expires after 90 seconds. Login is blocked for ten minutes after five failed
+    attempts per login name. Summary prompts must not use or infer protected attributes;
+    logs exclude resume text and personal data, and API errors do not expose stack traces.
 
 ### Evidence normalization
 

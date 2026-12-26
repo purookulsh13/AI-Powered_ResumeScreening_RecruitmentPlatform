@@ -12,6 +12,9 @@ CREATE TABLE IF NOT EXISTS sessions (
     xsrf_token TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     expires_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS login_backoff (
+    login_name TEXT PRIMARY KEY, failures INTEGER NOT NULL, blocked_until REAL
+);
 CREATE TABLE IF NOT EXISTS jobs (
     id TEXT PRIMARY KEY, title TEXT NOT NULL,
     min_experience_years REAL NOT NULL CHECK (min_experience_years >= 0),
@@ -35,6 +38,10 @@ CREATE TABLE IF NOT EXISTS applications (
     CHECK (status IN ('New','In Review','Shortlisted','Interview','Offer','Hired','Not Proceeding')),
     status_changed_by TEXT REFERENCES users(id), status_changed_at TEXT, version INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(candidate_id, job_id)
+);
+CREATE TABLE IF NOT EXISTS analysis_locks (
+    application_id TEXT PRIMARY KEY REFERENCES applications(id),
+    owner_token TEXT NOT NULL, expires_at REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS application_status_history (
     id TEXT PRIMARY KEY, application_id TEXT NOT NULL REFERENCES applications(id),

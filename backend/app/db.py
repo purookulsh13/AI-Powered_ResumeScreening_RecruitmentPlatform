@@ -1,12 +1,14 @@
 import os
 import json
 import sqlite3
+import time
 import uuid
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
+from .core.security import password_hash
 from .models import SCHEMA
 from .services.skills import migrate_skills
 
@@ -32,6 +34,31 @@ def initialize(path: Path) -> None:
         connection.executescript(SCHEMA)
         connection.execute("BEGIN IMMEDIATE")
         migrate_skills(connection)
+
+
+def authenticate_login(connection: sqlite3.Connection, name: str, password: str) -> tuple[str, sqlite3.Row | None]:
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        now = time.time()
+        attempt = connection.execute("SELECT failures, blocked_until FROM login_backoff WHERE login_name = ?",
+                                     (name,)).fetchone()
+        if attempt and attempt["blocked_until"] is not None:
+            if attempt["blocked_until"] > now:
+                return "blocked", None
+            connection.execute("DELETE FROM login_backoff WHERE login_name = ?", (name,))
+            attempt = None
+        user = connection.execute("SELECT * FROM users WHERE login_name = ?", (name,)).fetchone()
+        if not user or not user["is_active"] or not password_hash.verify(password, user["password_hash"]):
+            failures = (attempt["failures"] if attempt else 0) + 1
+            connection.execute(
+                """INSERT INTO login_backoff (login_name, failures, blocked_until) VALUES (?, ?, ?)
+                   ON CONFLICT(login_name) DO UPDATE SET failures = excluded.failures,
+                       blocked_until = excluded.blocked_until""",
+                (name, failures, now + 600 if failures >= 5 else None),
+            )
+            return "invalid", None
+        connection.execute("DELETE FROM login_backoff WHERE login_name = ?", (name,))
+        return "ok", user
 
 
 def change_application_status(connection: sqlite3.Connection, application_id: str,
@@ -102,6 +129,32 @@ def filter_skills(connection: sqlite3.Connection, skill_ids: list[str]) -> list[
     return results
 
 
+def acquire_analysis_lock(connection: sqlite3.Connection, application_id: str, owner_token: str) -> bool:
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        now = time.time()
+        result = connection.execute(
+            """INSERT INTO analysis_locks (application_id, owner_token, expires_at) VALUES (?, ?, ?)
+               ON CONFLICT(application_id) DO UPDATE SET owner_token = excluded.owner_token,
+                   expires_at = excluded.expires_at WHERE analysis_locks.expires_at <= ?""",
+            (application_id, owner_token, now + 90, now),
+        )
+        return result.rowcount == 1
+
+
+def release_analysis_lock(connection: sqlite3.Connection, application_id: str, owner_token: str) -> None:
+    with connection:
+        connection.execute("DELETE FROM analysis_locks WHERE application_id = ? AND owner_token = ?",
+                           (application_id, owner_token))
+
+
+def owns_analysis_lock(connection: sqlite3.Connection, application_id: str, owner_token: str) -> bool:
+    return connection.execute(
+        "SELECT 1 FROM analysis_locks WHERE application_id = ? AND owner_token = ? AND expires_at > ?",
+        (application_id, owner_token, time.time()),
+    ).fetchone() is not None
+
+
 def matching_input(connection: sqlite3.Connection, application_id: str) -> tuple[dict, list[dict], str]:
     row = connection.execute(
         """SELECT a.job_id, j.requirements_revision, c.version AS candidate_version,
@@ -154,12 +207,14 @@ def get_matches(connection: sqlite3.Connection, application_id: str) -> list[dic
 
 
 def save_matches(connection: sqlite3.Connection, application_id: str, snapshot: str,
-                 job_revision: int, results: list[dict]) -> bool:
+                 job_revision: int, results: list[dict], owner_token: str) -> str:
     with connection:
         connection.execute("BEGIN IMMEDIATE")
+        if not owns_analysis_lock(connection, application_id, owner_token):
+            return "expired"
         _, _, current_snapshot = matching_input(connection, application_id)
         if snapshot != current_snapshot:
-            return False
+            return "changed"
         previous = {row["job_skill_id"]: row["version"] for row in connection.execute(
             "SELECT job_skill_id, version FROM match_results WHERE application_id = ?", (application_id,)
         )}
@@ -175,7 +230,10 @@ def save_matches(connection: sqlite3.Connection, application_id: str, snapshot: 
               job_revision, snapshot, run_id, previous.get(result["job_skill_id"], 0) + 1)
              for result in results],
         )
-    return True
+        if not owns_analysis_lock(connection, application_id, owner_token):
+            connection.rollback()
+            return "expired"
+    return "saved"
 
 
 def summary_snapshot(connection: sqlite3.Connection, application_id: str) -> str:
@@ -202,11 +260,13 @@ def get_summary(connection: sqlite3.Connection, application_id: str) -> dict | N
 
 
 def save_summary(connection: sqlite3.Connection, application_id: str, snapshot: str,
-                 job_revision: int, summary_text: str, evidence: list[dict]) -> bool:
+                 job_revision: int, summary_text: str, evidence: list[dict], owner_token: str) -> str:
     with connection:
         connection.execute("BEGIN IMMEDIATE")
+        if not owns_analysis_lock(connection, application_id, owner_token):
+            return "expired"
         if snapshot != summary_snapshot(connection, application_id):
-            return False
+            return "changed"
         connection.execute(
             """INSERT INTO summaries (application_id, summary_text, evidence_json, job_revision, input_snapshot)
                VALUES (?, ?, ?, ?, ?)
@@ -215,4 +275,7 @@ def save_summary(connection: sqlite3.Connection, application_id: str, snapshot: 
                    input_snapshot = excluded.input_snapshot""",
             (application_id, summary_text, json.dumps(evidence), job_revision, snapshot),
         )
-    return True
+        if not owns_analysis_lock(connection, application_id, owner_token):
+            connection.rollback()
+            return "expired"
+    return "saved"
