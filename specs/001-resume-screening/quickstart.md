@@ -6,8 +6,8 @@ Use only synthetic candidate data and resumes.
 
 ## UX expansion status
 
-The sidebar uses in-page sections for jobs, saved jobs, upload, applications, status, profile
-and browser-only theme settings. Upload queues up to ten PDFs for one job and sends them
+The sidebar uses in-page sections for jobs, saved jobs, upload, applications and status, plus
+profile and browser-only theme controls. Upload queues up to ten PDFs for one job and sends them
 one at a time. Manual mobile and contrast checks remain; the seven existing statuses and
 closed-status rules remain unchanged.
 

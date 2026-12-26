@@ -16,7 +16,8 @@ sent to Gemini for extraction and matching. If skill search finds no catalog res
 typed term is sent for an AI suggestion; nothing is saved until HR confirms it.
 
 HR navigation includes Dashboard, Job Openings, Saved Jobs, Upload Resume, Applications,
-Status, My Profile and Settings. Themes are saved in the browser; bookmarks belong to the
+Status and My Profile. Light/dark and System controls are in the HR and Admin sidebars and
+are saved in the browser; bookmarks belong to the
 signed-in HR user. Upload queues up to 10 PDFs for one job, processing them sequentially.
 The HR dashboard shows personal job and status totals and recent uploads using an authorized
 endpoint. It refreshes every 30 seconds while visible and provides a status chart and text list.

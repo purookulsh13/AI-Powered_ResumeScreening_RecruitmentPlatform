@@ -1,6 +1,6 @@
 import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
-import { DatePipe } from '@angular/common';
-import { ChangeDetectorRef, Component, HostListener, OnInit, ViewChild, inject } from '@angular/core';
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { ChangeDetectorRef, Component, DestroyRef, HostListener, OnInit, ViewChild, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { SelectedSkill, SkillPicker } from './skill-picker';
@@ -194,13 +194,13 @@ interface UploadRow {
   checked: boolean;
 }
 
-type Section = 'dashboard' | 'jobs' | 'saved' | 'upload' | 'applications' | 'status' | 'profile' | 'settings';
+type Section = 'dashboard' | 'jobs' | 'saved' | 'upload' | 'applications' | 'status' | 'profile';
 type AdminSection = 'overview' | 'users' | 'jobs' | 'audit' | 'reports' | 'admin-settings' | 'notifications' | 'profile';
 type Theme = 'light' | 'dark' | 'system';
 
 @Component({
   selector: 'app-root',
-  imports: [DatePipe, FormsModule, SkillPicker, Dashboard],
+  imports: [DatePipe, NgTemplateOutlet, FormsModule, SkillPicker, Dashboard],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
@@ -210,6 +210,9 @@ export class App implements OnInit {
   @ViewChild('filterSkillsPicker') private filterSkillsPicker?: SkillPicker;
   private readonly http = inject(HttpClient);
   private readonly changeDetector = inject(ChangeDetectorRef);
+  private readonly themeMedia = typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  private systemDark = this.themeMedia?.matches ?? false;
 
   user: User | null = null;
   loading = true;
@@ -301,6 +304,15 @@ export class App implements OnInit {
   readonly experienceLabels = ['Within range', 'Below range', 'Above range', 'Not stated / not comparable'];
   statusDraft = 'New';
   readonly uploadStatuses: UploadStatus[] = ['Waiting', 'Uploading', 'Done', 'Needs details', 'Extraction failed', 'Blocked', 'Rejected'];
+
+  constructor() {
+    const onThemeChange = (event: MediaQueryListEvent) => {
+      this.systemDark = event.matches;
+      this.changeDetector.markForCheck();
+    };
+    this.themeMedia?.addEventListener('change', onThemeChange);
+    inject(DestroyRef).onDestroy(() => this.themeMedia?.removeEventListener('change', onThemeChange));
+  }
 
   @HostListener('window:beforeunload', ['$event'])
   warnBeforeUnload(event: BeforeUnloadEvent): void {
@@ -1210,9 +1222,11 @@ export class App implements OnInit {
   }
 
   toggleTheme(): void {
-    const dark = this.theme === 'dark'
-      || (this.theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-    this.setTheme(dark ? 'light' : 'dark');
+    this.setTheme(this.isDarkTheme ? 'light' : 'dark');
+  }
+
+  get isDarkTheme(): boolean {
+    return this.theme === 'dark' || (this.theme === 'system' && this.systemDark);
   }
 
   applyFilters(): void {

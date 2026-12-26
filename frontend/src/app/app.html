@@ -16,7 +16,7 @@
           <button type="button" [class.active]="section === 'status'" [attr.aria-current]="section === 'status' ? 'page' : null" (click)="navigate('status')">☷ &nbsp; Status</button>
           <span class="nav-heading account-heading">Account</span>
           <button type="button" [class.active]="section === 'profile'" [attr.aria-current]="section === 'profile' ? 'page' : null" (click)="navigate('profile')">♙ &nbsp; My Profile</button>
-          <button type="button" [class.active]="section === 'settings'" [attr.aria-current]="section === 'settings' ? 'page' : null" (click)="navigate('settings')">⚙ &nbsp; Settings</button>
+          <ng-container *ngTemplateOutlet="sidebarControls"></ng-container>
         </nav>
       } @else if (user?.role === 'admin') {
         <button type="button" class="menu-toggle" [attr.aria-expanded]="menuOpen"
@@ -48,15 +48,28 @@
           <button type="button" [class.active]="adminSection === 'profile'"
             [attr.aria-current]="adminSection === 'profile' ? 'page' : null"
             (click)="navigateAdmin('profile')">♙ &nbsp; Admin Profile</button>
+          <ng-container *ngTemplateOutlet="sidebarControls"></ng-container>
         </nav>
       }
     </div>
-    @if (user) {
+    <ng-template #sidebarControls>
+      <div class="sidebar-theme">
+        <span id="sidebar-theme-label">Appearance</span>
+        <div class="theme-controls">
+          <button type="button" class="theme-switch" role="switch" aria-labelledby="sidebar-theme-label"
+            [attr.aria-checked]="isDarkTheme" [class.is-dark]="isDarkTheme" (click)="toggleTheme()">
+            <span class="theme-knob" aria-hidden="true"></span>
+          </button>
+          <span class="theme-name">{{ isDarkTheme ? 'Dark' : 'Light' }}</span>
+          <button type="button" class="theme-system" [attr.aria-pressed]="theme === 'system'"
+            (click)="setTheme('system')">System</button>
+        </div>
+      </div>
       <div class="session">
-        <span>{{ user.login_name }} ({{ user.role }})</span>
+        <span>{{ user?.login_name }} ({{ user?.role }})</span>
         <button type="button" class="secondary" [disabled]="busy || queueRunning" (click)="signOut()">Sign out</button>
       </div>
-    }
+    </ng-template>
     <p>Decision support only. All hiring decisions are made by humans.</p>
   </header>
 
@@ -297,19 +310,6 @@
           }
         </section>
       }
-      @if (section === 'settings') {
-        <section class="card">
-          <h2>Settings</h2>
-          <label>Theme
-            <select [ngModel]="theme" (ngModelChange)="setTheme($event)">
-              <option value="light">Light</option>
-              <option value="dark">Dark</option>
-              <option value="system">System</option>
-            </select>
-          </label>
-          <p>Saved in this browser only.</p>
-        </section>
-      }
       @if (section === 'profile') {
         <section class="card">
           <h2>My Profile</h2>
@@ -327,7 +327,6 @@
         <div class="jobs-heading">
           <div><h2>Job Openings</h2><p>Create and manage your job openings.</p></div>
           <div class="actions">
-            <button type="button" class="secondary" (click)="toggleTheme()">Toggle light / dark</button>
             <button type="button" [disabled]="busy || jobFormOpen" (click)="createJob()">+ Create Job</button>
           </div>
         </div>

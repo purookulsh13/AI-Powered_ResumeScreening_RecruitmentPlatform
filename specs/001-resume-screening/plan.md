@@ -5,6 +5,13 @@
 
 **Status**: Admin workspace implemented and automatically tested; manual UI verification remains.
 
+## Approved sidebar theme change — implemented
+
+Move personal light/dark and system controls to the HR and Admin sidebar, remove the HR
+Settings section and Job Openings toggle, and retain the Admin platform-default setting.
+Use an accessible moon-style switch, preserve browser preference behavior and make the sidebar
+single-column and usable at desktop and mobile widths. Test theme persistence and both roles.
+
 ## Approved Dashboard refresh — implemented
 
 On `ui-refresh`, add an HR-authorized `GET /api/dashboard` using existing personal attribution

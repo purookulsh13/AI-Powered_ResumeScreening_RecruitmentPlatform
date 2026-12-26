@@ -24,6 +24,11 @@ been separately estimated and may require additional time.
 
 **Tests**: Journey and security checks are included because the requirements require main-journey testing.
 
+## Approved sidebar theme change
+
+- [x] T056 Move personal theme controls to the responsive sidebar; preserve Admin defaults.
+- [x] T057 Test and build the sidebar update and synchronize documentation. Manual responsive review remains.
+
 ## Approved Dashboard refresh
 
 - [x] T053 Add an HR-only personal dashboard endpoint and authorization/scoping tests.
@@ -205,7 +210,7 @@ exercise create/edit using synthetic jobs. The user backs up SQLite before migra
   APIs. Add links only when each section works. Check active navigation and mobile layout.
   Implemented; component tests pass. Manual mobile verification remains.
   Job Openings redesign: real job/application counts, title and required-skill filtering,
-  table/details with existing edit/delete/bookmark rules, working quick links and theme toggle.
+  table/details with existing edit/delete/bookmark rules and working quick links; personal theme controls are in the sidebar.
   Implemented and component-tested; manual visual verification remains.
   Multi-file queue: up to ten PDFs, sequential requests, individual outcomes and retries,
   session/leave handling, and explicit verification before retrying an unknown upload outcome.

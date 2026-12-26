@@ -23,7 +23,7 @@
 }
 
 .app-rail > p { margin-top: auto; }
-.app-rail nav { display: grid; gap: .35rem; }
+.app-rail nav { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: .35rem; min-width: 0; }
 .nav-heading { color: #cbd9ed; font-size: .73rem; text-transform: uppercase; }
 .account-heading { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid #536585; }
 .app-rail nav button, .menu-toggle {
@@ -71,13 +71,47 @@
   overflow-wrap: anywhere;
 }
 
-.session .secondary {
+.app-rail nav .session .secondary {
+  width: fit-content;
   color: #fff;
   border-color: #b6c3df;
   background: transparent;
 }
 
-.session .secondary:hover { background: #344769; }
+.app-rail nav .session .secondary:hover { background: #344769; }
+
+.sidebar-theme {
+  display: grid; gap: .65rem; min-width: 0; margin-top: 1rem; padding-top: 1rem;
+  border-top: 1px solid #536585; color: #e4ecf8; font-size: .83rem;
+}
+.theme-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
+.app-rail nav .theme-switch {
+  position: relative; flex: 0 0 64px; width: 64px; height: 34px; padding: 2px;
+  border: 1px solid #aeb8c9; border-radius: 20px; background: #9ab4d4;
+}
+.app-rail nav .theme-switch.is-dark {
+  background: radial-gradient(circle at 11px 9px, #fff 1px, transparent 1.5px),
+    radial-gradient(circle at 23px 20px, #cdd8ed 1px, transparent 1.5px),
+    radial-gradient(circle at 30px 7px, #fff 1px, transparent 1.5px), #10192c;
+}
+.theme-knob {
+  display: block; width: 28px; height: 28px; border-radius: 50%; background: #f5d774;
+  box-shadow: 0 1px 3px #10192c; transform: translateX(0);
+}
+.is-dark .theme-knob {
+  transform: translateX(29px);
+  background: radial-gradient(circle at 9px 10px, #9ea6b5 3px, transparent 3.5px),
+    radial-gradient(circle at 19px 18px, #aab2bf 4px, transparent 4.5px), #d7dce5;
+}
+.theme-name { min-width: 2.8rem; }
+.app-rail nav .theme-system {
+  width: auto; padding: .3rem .45rem; border: 1px solid #aeb8c9; border-radius: 5px;
+  color: #fff; background: transparent; font-size: .78rem;
+}
+.app-rail nav .theme-system[aria-pressed='true'] { color: #15284e; background: #e0b42b; border-color: #e0b42b; }
+@media (prefers-reduced-motion: no-preference) {
+  .theme-knob { transition: transform .18s ease, background-color .18s ease; }
+}
 
 .workspace {
   min-width: 0;
@@ -197,7 +231,7 @@ p { line-height: 1.55; }
     box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .45);
   }
   .app-rail nav.open .drawer-close { display: block; }
-  .session { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; padding-top: .8rem; }
+  .session { display: grid; padding-top: .8rem; }
   .workspace { padding: 1.2rem; }
   .auth-layout .workspace { justify-content: flex-start; }
   .job-stats, .quick-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

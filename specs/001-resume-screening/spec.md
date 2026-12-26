@@ -238,7 +238,7 @@ data. Other screens are unchanged pending separate approval; manual visual revie
   table with title, skills, experience, application count and View Details.
 - **Given** job details, **Then** HR can create, edit, delete or bookmark using existing rules.
   Provide quick links to the working upload, applications, status and saved-jobs sections and
-  a browser-persisted light/dark toggle. If data fails to load, do not show fabricated counts.
+  with browser-persisted theme controls in the sidebar. If data fails to load, do not show fabricated counts.
 - **Given** applications in any approved status, **When** HR opens Status, **Then** they
   are grouped by the seven allowed statuses without ranking or score-based ordering.
   Only an explicit HR action changes status and records its history.
@@ -285,6 +285,12 @@ comfortable in different environments.
 
 **Acceptance criteria**:
 
+- **Given** signed-in HR or Admin, **When** they use the sidebar, **Then** a moon-style
+  light/dark switch and a System option control only that browser's theme. Personal theme
+  controls do not appear in other sections; the empty HR Settings section is removed.
+  The Admin platform-default setting remains separate and unchanged.
+- **Given** desktop or mobile width, **Then** sidebar content remains a readable single column
+  and navigation remains available through the existing mobile drawer.
 - **Given** light, dark, or system selection, **When** the user returns in the same browser,
   **Then** the preference is restored from browser storage only.
 - **Given** any theme or supported screen width, **When** the user reads controls, feedback,
@@ -293,8 +299,7 @@ comfortable in different environments.
   visible.
 
 **Edge cases**: System preference changes and shared browsers. **Out of scope**: Server-side
-personal theme preferences, additional themes or animated transitions. A platform default
-is proposed above and is not yet implemented.
+personal theme preferences or additional themes. The Admin platform default is implemented.
 
 ## Requirements *(mandatory)*
 

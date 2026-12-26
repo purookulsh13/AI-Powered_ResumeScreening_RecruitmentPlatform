@@ -213,6 +213,7 @@ describe('App', () => {
   afterEach(() => {
     http.verify();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it('shows real Admin overview counts and an error instead of fabricated values', () => {
@@ -526,25 +527,74 @@ describe('App', () => {
   });
 
   it('saves and restores browser theme settings', async () => {
+    localStorage.removeItem('resume-screening-theme');
+    document.documentElement.dataset['theme'] = 'light';
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
     http.expectOne('/api/jobs').flush([]);
     http.expectOne('/api/applications').flush([]);
     fixture.detectChanges();
-    const nav = fixture.nativeElement.querySelector('nav') as HTMLElement;
-    Array.from(nav.querySelectorAll('button')).find((button) => button.textContent?.includes('Settings'))?.click();
+    const element = fixture.nativeElement as HTMLElement;
+    const toggle = element.querySelector<HTMLButtonElement>('.app-rail [role="switch"]')!;
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    toggle.click();
     await fixture.whenStable();
     fixture.detectChanges();
-    const select = fixture.nativeElement.querySelector('.workspace select') as HTMLSelectElement;
-    select.value = 'dark';
-    select.dispatchEvent(new Event('change'));
-    await fixture.whenStable();
     expect(localStorage.getItem('resume-screening-theme')).toBe('dark');
     expect(document.documentElement.dataset['theme']).toBe('dark');
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
     const restored = TestBed.createComponent(App);
     expect(restored.componentInstance.theme).toBe('dark');
+    restored.destroy();
+    element.querySelector<HTMLButtonElement>('.theme-system')!.click();
+    fixture.detectChanges();
+    expect(localStorage.getItem('resume-screening-theme')).toBe('system');
+    expect(element.querySelector('.theme-system')?.getAttribute('aria-pressed')).toBe('true');
+    expect(element.querySelector('.workspace [role="switch"]')).toBeNull();
+    expect(element.querySelector('nav')?.textContent).not.toContain('Settings');
     localStorage.removeItem('resume-screening-theme');
+    delete document.documentElement.dataset['theme'];
+  });
+
+  it('shows personal theme controls for Admin without changing platform settings', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'admin', login_name: 'admin', role: 'admin' });
+    http.expectOne('/api/admin/hr-users').flush([]);
+    http.expectOne('/api/admin/overview').flush({
+      counts: { active_hr: 0, inactive_hr: 0, jobs: 0, applications: 0 }, recent_activity: [],
+    });
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('#admin-navigation [role="switch"]')).not.toBeNull();
+    element.querySelector<HTMLButtonElement>('.theme-system')!.click();
+    expect(localStorage.getItem('resume-screening-theme')).toBe('system');
+    http.expectNone('/api/admin/settings');
+    localStorage.removeItem('resume-screening-theme');
+    delete document.documentElement.dataset['theme'];
+  });
+
+  it('updates the switch when the system theme changes', () => {
+    localStorage.removeItem('resume-screening-theme');
+    document.documentElement.dataset['theme'] = 'system';
+    const media = new EventTarget();
+    const add = vi.spyOn(media, 'addEventListener');
+    const remove = vi.spyOn(media, 'removeEventListener');
+    vi.stubGlobal('matchMedia', vi.fn(() => Object.assign(media, { matches: false })));
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'hr', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    fixture.detectChanges();
+    const toggle = (fixture.nativeElement as HTMLElement).querySelector('[role="switch"]')!;
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    media.dispatchEvent(Object.assign(new Event('change'), { matches: true }));
+    fixture.detectChanges();
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    fixture.destroy();
+    expect(remove).toHaveBeenCalledWith('change', add.mock.calls[0][1]);
     delete document.documentElement.dataset['theme'];
   });
 
@@ -660,14 +710,7 @@ describe('App', () => {
     fixture.detectChanges();
     expect(element.querySelector('.job-form')?.textContent).toContain('Create job');
     (element.querySelector('.job-form button.secondary') as HTMLButtonElement).click();
-    fixture.componentInstance.setTheme('light');
-    await fixture.whenStable();
-    fixture.detectChanges();
-    (element.querySelector('.jobs-heading button.secondary') as HTMLButtonElement).click();
-    await fixture.whenStable();
-    expect(localStorage.getItem('resume-screening-theme')).toBe('dark');
-    localStorage.removeItem('resume-screening-theme');
-    delete document.documentElement.dataset['theme'];
+    expect(element.querySelector('.jobs-heading [role="switch"]')).toBeNull();
     expect(element.querySelectorAll('.quick-grid button')).toHaveLength(4);
     (element.querySelector('.quick-grid button') as HTMLButtonElement).click();
     await fixture.whenStable();
