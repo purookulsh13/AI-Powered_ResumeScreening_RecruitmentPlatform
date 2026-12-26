@@ -18,7 +18,7 @@ upload, review, status and resume routes remain HR-only and return 403 to Admin.
 | `GET /admin/overview` | Aggregate active/inactive HR, job and application counts and recent safe audit events only. |
 | `GET /admin/jobs` | Job ID, title, known creator or unknown, archive state, version and application count; no skills or applicants. |
 | `PATCH /admin/jobs/{job_id}/archive` | Set archive state with `expected_version`; return safe job data or 409 `STALE_VERSION`. |
-| `GET /admin/audit` | Filter append-only safe events by user, action and date; no mutation endpoints. |
+| `GET /admin/audit` | Filter append-only safe events by `actor_id` (actor or target account), `action`, `date_from` and `date_to`; no mutation endpoints. |
 | `GET /admin/reports` | Aggregate jobs and applications per day and activity by HR user; disclose incomplete historical attribution. |
 | `GET /admin/settings` | Default theme plus read-only session duration and upload limit; no secrets. |
 | `PATCH /admin/settings` | Update validated default theme only; never edit security values or secrets. |
@@ -26,7 +26,7 @@ upload, review, status and resume routes remain HR-only and return 403 to Admin.
 | `PATCH /admin/notifications/{id}` | Mark only the current Admin's notification read or unread. |
 | `GET /me/recruitment-analytics` | HR only; counts scoped to the signed-in creator/uploader, excluding unknown historical attribution. |
 
-Only the two Admin job endpoints above are implemented so far; the other new routes are pending.
+The Admin job and audit endpoints above are implemented; the other new routes are pending.
 `POST /jobs/{job_id}/applications` must reject an archived job with 409 `JOB_ARCHIVED`
 and no saved application, including an archive/upload race. Existing applications remain.
 Existing `/admin/hr-users` endpoints continue to manage only HR accounts. Authentication

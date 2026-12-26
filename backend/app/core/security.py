@@ -15,5 +15,4 @@ def new_session(db: Connection, user_id: str) -> tuple[str, str]:
         "INSERT INTO sessions (id, user_id, xsrf_token, expires_at) VALUES (?, ?, ?, ?)",
         (session, user_id, xsrf, expires),
     )
-    db.commit()
     return session, xsrf

@@ -15,6 +15,73 @@ from .services.skills import migrate_skills
 ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(ROOT / ".env")
 
+AUDIT_TARGETS = {
+    "LOGIN_SUCCESS": "user", "LOGIN_FAILED": "user", "LOGIN_BLOCKED": "user",
+    "HR_CREATED": "user", "HR_ACTIVATED": "user", "HR_DEACTIVATED": "user",
+    "JOB_CREATED": "job", "JOB_UPDATED": "job", "JOB_DELETED": "job",
+    "JOB_ARCHIVED": "job", "JOB_RESTORED": "job",
+    "RESUME_UPLOADED": "application", "STATUS_CHANGED": "application",
+}
+AUDIT_STATUSES = {"New", "In Review", "Shortlisted", "Interview", "Offer", "Hired", "Not Proceeding"}
+
+
+def record_audit(connection: sqlite3.Connection, actor_id: str | None, action: str,
+                 target_id: str | None, changes: dict | None = None) -> None:
+    changes = changes or {}
+    fixed = {
+        "HR_CREATED": {"is_active": True}, "HR_ACTIVATED": {"is_active": True},
+        "HR_DEACTIVATED": {"is_active": False}, "JOB_ARCHIVED": {"is_archived": True},
+        "JOB_RESTORED": {"is_archived": False},
+        "JOB_CREATED": {"fields": ["title", "requirements"]},
+    }
+    if action not in AUDIT_TARGETS:
+        raise ValueError("Invalid audit action")
+    if action in fixed:
+        valid = changes == fixed[action]
+    elif action == "JOB_UPDATED":
+        fields = changes.get("fields")
+        valid = (set(changes) == {"fields"} and isinstance(fields, list)
+                 and len(set(fields)) == len(fields)
+                 and all(field in {"title", "requirements"} for field in fields))
+    elif action == "STATUS_CHANGED":
+        valid = (set(changes) == {"old_status", "new_status"}
+                 and changes["old_status"] in AUDIT_STATUSES and changes["new_status"] in AUDIT_STATUSES)
+    else:
+        valid = not changes
+    if not valid:
+        raise ValueError("Invalid audit change metadata")
+    connection.execute(
+        """INSERT INTO audit_events (id, actor_user_id, action, target_type, target_id, changes_json, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        (str(uuid.uuid4()), actor_id, action, AUDIT_TARGETS[action], target_id,
+         json.dumps(changes), datetime.now(timezone.utc).isoformat()),
+    )
+
+
+def audit_events(connection: sqlite3.Connection, actor_id: str | None, action: str | None,
+                 date_from: str | None, date_to: str | None) -> list[dict]:
+    clauses, values = [], []
+    if actor_id:
+        clauses.append("(actor_user_id = ? OR (target_type = 'user' AND target_id = ?))")
+        values.extend([actor_id, actor_id])
+    if action:
+        clauses.append("action = ?")
+        values.append(action)
+    if date_from:
+        clauses.append("date(created_at) >= ?")
+        values.append(date_from)
+    if date_to:
+        clauses.append("date(created_at) <= ?")
+        values.append(date_to)
+    where = " WHERE " + " AND ".join(clauses) if clauses else ""
+    rows = connection.execute(
+        "SELECT id, actor_user_id, action, target_type, target_id, changes_json, created_at "
+        "FROM audit_events" + where + " ORDER BY rowid DESC", values,
+    )
+    return [{**{key: row[key] for key in row.keys() if key != "changes_json"},
+             "changes": json.loads(row["changes_json"])} for row in rows]
+
+
 def database_path() -> Path:
     value = os.getenv("DATABASE_PATH", "backend/data/screening.db")
     path = Path(value)
@@ -59,7 +126,7 @@ def admin_jobs(connection: sqlite3.Connection, job_id: str | None = None) -> lis
 
 
 def set_job_archived(connection: sqlite3.Connection, job_id: str, archived: bool,
-                     expected_version: int) -> tuple[str, dict | None]:
+                     expected_version: int, actor_id: str) -> tuple[str, dict | None]:
     with connection:
         connection.execute("BEGIN IMMEDIATE")
         row = connection.execute("SELECT version, is_archived FROM jobs WHERE id = ?", (job_id,)).fetchone()
@@ -72,6 +139,8 @@ def set_job_archived(connection: sqlite3.Connection, job_id: str, archived: bool
                 "UPDATE jobs SET is_archived = ?, version = version + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
                 (int(archived), job_id),
             )
+            record_audit(connection, actor_id, "JOB_ARCHIVED" if archived else "JOB_RESTORED",
+                         job_id, {"is_archived": archived})
         return "updated", admin_jobs(connection, job_id)[0]
 
 
@@ -88,6 +157,8 @@ def authenticate_login(connection: sqlite3.Connection, name: str, password: str)
                                      (name,)).fetchone()
         if attempt and attempt["blocked_until"] is not None:
             if attempt["blocked_until"] > now:
+                target = connection.execute("SELECT id FROM users WHERE login_name = ?", (name,)).fetchone()
+                record_audit(connection, None, "LOGIN_BLOCKED", target["id"] if target else None)
                 return "blocked", None
             connection.execute("DELETE FROM login_backoff WHERE login_name = ?", (name,))
             attempt = None
@@ -100,6 +171,7 @@ def authenticate_login(connection: sqlite3.Connection, name: str, password: str)
                        blocked_until = excluded.blocked_until""",
                 (name, failures, now + 600 if failures >= 5 else None),
             )
+            record_audit(connection, None, "LOGIN_FAILED", user["id"] if user else None)
             return "invalid", None
         connection.execute("DELETE FROM login_backoff WHERE login_name = ?", (name,))
         return "ok", user
@@ -130,6 +202,8 @@ def change_application_status(connection: sqlite3.Connection, application_id: st
                VALUES (?, ?, ?, ?, ?, ?)""",
             (str(uuid.uuid4()), application_id, current["status"], status, user_id, changed_at),
         )
+        record_audit(connection, user_id, "STATUS_CHANGED", application_id,
+                     {"old_status": current["status"], "new_status": status})
     return "updated"
 
 

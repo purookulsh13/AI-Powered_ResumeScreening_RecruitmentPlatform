@@ -1,6 +1,7 @@
 import sqlite3
 import logging
 import time
+from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -132,6 +133,61 @@ def test_admin_job_migration_preserves_legacy_data_and_is_idempotent(tmp_path):
             "Legacy job", 4, None, 0,
         )
         assert db.execute("SELECT status, uploaded_by FROM applications").fetchone() == ("In Review", None)
+
+
+def test_admin_audit_is_filtered_append_only_and_contains_no_free_text(client):
+    browser, database = client
+    _, admin_headers = create_hr(browser)
+    with TestClient(browser.app) as hr:
+        hr_headers = login(hr, "hr", "synthetic-hr-password")
+        hr_id = hr.get("/api/auth/me").json()["id"]
+        private_text = "synthetic-person@example.test"
+        assert hr.post("/api/jobs", headers=hr_headers, json={
+            "title": private_text, "skills": job_skills(hr, "Python"),
+            "min_experience_years": 0, "max_experience_years": 4,
+        }).status_code == 201
+        assert hr.get("/api/admin/audit").status_code == 403
+        assert browser.post("/api/auth/login", json={"login_name": private_text, "password": "wrong"}).status_code == 401
+        login(browser, "admin", "synthetic-admin-password")
+        today = datetime.now(timezone.utc).date().isoformat()
+        response = browser.get("/api/admin/audit", params={"actor_id": hr_id, "action": "JOB_CREATED",
+                                                           "date_from": today, "date_to": today})
+        assert response.status_code == 200
+        assert [event["action"] for event in response.json()] == ["JOB_CREATED"]
+        all_events = browser.get("/api/admin/audit").json()
+        assert {"LOGIN_SUCCESS", "LOGIN_FAILED", "HR_CREATED", "JOB_CREATED"} <= {
+            event["action"] for event in all_events
+        }
+        assert private_text not in str(all_events)
+        assert "Python" not in str(all_events)
+        assert browser.post("/api/auth/login", json={"login_name": "hr", "password": "wrong"}).status_code == 401
+        filtered_failures = browser.get("/api/admin/audit", params={"actor_id": hr_id, "action": "LOGIN_FAILED"})
+        assert len(filtered_failures.json()) == 1
+        assert filtered_failures.json()[0]["actor_user_id"] is None
+        assert filtered_failures.json()[0]["target_id"] == hr_id
+        assert browser.get("/api/admin/audit", params={"date_from": "2026-12-31", "date_to": "2026-01-01"}).status_code == 422
+    with sqlite3.connect(database) as db:
+        assert private_text not in str(db.execute("SELECT * FROM audit_events").fetchall())
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("DELETE FROM audit_events")
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("UPDATE audit_events SET action = 'LOGIN_SUCCESS'")
+
+
+def test_audit_failure_rolls_back_job_creation(client):
+    browser, database = client
+    create_hr(browser)
+    headers = login(browser, "hr", "synthetic-hr-password")
+    skills = job_skills(browser, "Python")
+    with sqlite3.connect(database) as db:
+        db.execute("""CREATE TRIGGER reject_audit BEFORE INSERT ON audit_events
+                      BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END""")
+    response = browser.post("/api/jobs", headers=headers, json={
+        "title": "Engineer", "skills": skills, "min_experience_years": 0, "max_experience_years": 1,
+    })
+    assert response.status_code == 500
+    with sqlite3.connect(database) as db:
+        assert db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == 0
 
 
 def test_login_and_csrf_errors(client):

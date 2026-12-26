@@ -30,6 +30,9 @@
           <button type="button" [class.active]="adminSection === 'jobs'"
             [attr.aria-current]="adminSection === 'jobs' ? 'page' : null"
             (click)="navigateAdmin('jobs')">▣ &nbsp; Jobs Management</button>
+          <button type="button" [class.active]="adminSection === 'audit'"
+            [attr.aria-current]="adminSection === 'audit' ? 'page' : null"
+            (click)="navigateAdmin('audit')">☷ &nbsp; Audit Logs</button>
           <button type="button" [class.active]="adminSection === 'profile'"
             [attr.aria-current]="adminSection === 'profile' ? 'page' : null"
             (click)="navigateAdmin('profile')">♙ &nbsp; Admin Profile</button>
@@ -100,6 +103,47 @@
               </li>
             }
           </ul>
+        }
+      </section>
+      } @else if (adminSection === 'audit') {
+      <section class="card">
+        <h2>Audit Logs</h2>
+        <p>Events are recorded from the time auditing was enabled. Failed-login actors are unknown.</p>
+        <form (ngSubmit)="loadAudit()">
+          <label>User
+            <select name="auditActor" [(ngModel)]="auditActor">
+              <option value="">All users</option>
+              <option [value]="user.id">{{ user.login_name }} (Admin)</option>
+              @for (account of hrUsers; track account.id) {
+                <option [value]="account.id">{{ account.login_name }}</option>
+              }
+            </select>
+          </label>
+          <label>Action
+            <select name="auditAction" [(ngModel)]="auditAction">
+              <option value="">All actions</option>
+              @for (action of auditActions; track action) { <option [value]="action">{{ action }}</option> }
+            </select>
+          </label>
+          <label>From date <input name="auditFrom" type="date" [(ngModel)]="auditFrom"></label>
+          <label>To date <input name="auditTo" type="date" [(ngModel)]="auditTo"></label>
+          <div class="actions">
+            <button type="submit" [disabled]="auditLoading">Apply filters</button>
+            <button type="button" class="secondary" [disabled]="auditLoading" (click)="clearAuditFilters()">Clear filters</button>
+          </div>
+        </form>
+        @if (auditLoading) { <p role="status">Loading audit events...</p> }
+        @else if (auditFailed) { <p>Audit events could not be loaded.</p> }
+        @else if (!auditEvents.length) { <p>No audit events match these filters.</p> }
+        @else {
+          <div class="table-scroll"><table>
+            <thead><tr><th scope="col">When</th><th scope="col">Actor ID</th><th scope="col">Action</th><th scope="col">Target</th><th scope="col">Changes</th></tr></thead>
+            <tbody>@for (event of auditEvents; track event.id) {
+              <tr><td>{{ event.created_at | date:'medium' }}</td><td>{{ event.actor_user_id || 'Unknown' }}</td>
+                <td>{{ event.action }}</td><td>{{ event.target_type }}: {{ event.target_id || 'Unknown' }}</td>
+                <td>{{ auditChanges(event) }}</td></tr>
+            }</tbody>
+          </table></div>
         }
       </section>
       } @else if (adminSection === 'jobs') {

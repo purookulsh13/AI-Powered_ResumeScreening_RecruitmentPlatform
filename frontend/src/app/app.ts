@@ -27,6 +27,16 @@ interface AdminJob {
   application_count: number;
 }
 
+interface AuditEvent {
+  id: string;
+  actor_user_id: string | null;
+  action: string;
+  target_type: string;
+  target_id: string | null;
+  changes: Record<string, string | boolean | string[]>;
+  created_at: string;
+}
+
 interface JobSkill {
   id: string;
   catalog_skill_id: string;
@@ -144,7 +154,7 @@ interface UploadRow {
 }
 
 type Section = 'dashboard' | 'jobs' | 'saved' | 'upload' | 'applications' | 'status' | 'profile' | 'settings';
-type AdminSection = 'users' | 'jobs' | 'profile';
+type AdminSection = 'users' | 'jobs' | 'audit' | 'profile';
 type Theme = 'light' | 'dark' | 'system';
 
 @Component({
@@ -175,6 +185,17 @@ export class App implements OnInit {
   adminJobs: AdminJob[] = [];
   adminJobsLoading = false;
   adminJobsFailed = false;
+  auditEvents: AuditEvent[] = [];
+  auditLoading = false;
+  auditFailed = false;
+  private auditRequest = 0;
+  auditActor = '';
+  auditAction = '';
+  auditFrom = '';
+  auditTo = '';
+  readonly auditActions = ['LOGIN_SUCCESS', 'LOGIN_FAILED', 'LOGIN_BLOCKED', 'HR_CREATED',
+    'HR_ACTIVATED', 'HR_DEACTIVATED', 'JOB_CREATED', 'JOB_UPDATED', 'JOB_DELETED',
+    'JOB_ARCHIVED', 'JOB_RESTORED', 'RESUME_UPLOADED', 'STATUS_CHANGED'];
   jobs: Job[] = [];
   jobsFailed = false;
   jobSearch = '';
@@ -271,6 +292,14 @@ export class App implements OnInit {
         this.adminJobs = [];
         this.adminJobsLoading = false;
         this.adminJobsFailed = false;
+        this.auditEvents = [];
+        this.auditRequest++;
+        this.auditLoading = false;
+        this.auditFailed = false;
+        this.auditActor = '';
+        this.auditAction = '';
+        this.auditFrom = '';
+        this.auditTo = '';
         this.jobs = [];
         this.jobsFailed = false;
         this.jobSearch = '';
@@ -315,6 +344,45 @@ export class App implements OnInit {
     this.adminSection = section;
     this.menuOpen = false;
     if (section === 'jobs') this.loadAdminJobs();
+    if (section === 'audit') this.loadAudit();
+  }
+
+  loadAudit(): void {
+    let params = new HttpParams();
+    if (this.auditActor) params = params.set('actor_id', this.auditActor);
+    if (this.auditAction) params = params.set('action', this.auditAction);
+    if (this.auditFrom) params = params.set('date_from', this.auditFrom);
+    if (this.auditTo) params = params.set('date_to', this.auditTo);
+    const requestId = ++this.auditRequest;
+    this.error = '';
+    this.auditLoading = true;
+    this.auditFailed = false;
+    this.http.get<AuditEvent[]>('/api/admin/audit', { params }).subscribe({
+      next: (events) => {
+        if (requestId !== this.auditRequest) return;
+        this.auditEvents = events;
+        this.auditLoading = false;
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => {
+        if (requestId !== this.auditRequest) return;
+        this.auditLoading = false;
+        this.auditFailed = true;
+        this.showError(error);
+      },
+    });
+  }
+
+  clearAuditFilters(): void {
+    this.auditActor = '';
+    this.auditAction = '';
+    this.auditFrom = '';
+    this.auditTo = '';
+    this.loadAudit();
+  }
+
+  auditChanges(event: AuditEvent): string {
+    return JSON.stringify(event.changes);
   }
 
   loadAdminJobs(): void {

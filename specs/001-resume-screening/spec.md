@@ -13,8 +13,8 @@
 The following is approved and implementation is in progress. Existing behavior remains in effect
 until each section is built. The supplied Admin image is a layout reference; do not build
 its unrelated mock data or features. Preserve the existing theme and responsive layout.
-Users & Roles, read-only Admin Profile and Jobs Management are implemented and tested;
-the other workspace sections are not yet built.
+Users & Roles, read-only Admin Profile, Jobs Management and Audit Logs are implemented and
+tested; the other workspace sections are not yet built.
 
 1. **Users & Roles**: Admin creates, activates and deactivates HR accounts; only the fixed
    Admin and HR roles exist. Existing deactivation and session enforcement remain.
@@ -25,7 +25,7 @@ the other workspace sections are not yet built.
    safe change information and UTC time for logins, failed logins, account/job changes,
    uploads and manual status changes. Filter by user, action and date. Do not record arbitrary
    submitted text, candidate details, filenames, resume content, secrets or stack traces.
-   An unknown failed-login actor is unidentified rather than guessed.
+   A failed-login actor is unidentified; a known target account is represented only by ID.
 4. **Overview**: Show real active/inactive HR, job and application counts and recent safe
    audit activity; unavailable data is an error, not a fabricated zero.
 5. **Reports**: Show aggregate jobs created and applications per day and activity per HR user;

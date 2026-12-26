@@ -710,6 +710,23 @@ def test_archive_blocks_upload_and_racing_upload_without_losing_existing_applica
     assert len(list(storage.glob("*.pdf"))) == 1
 
 
+def test_upload_and_status_audit_excludes_candidate_data(workspace, monkeypatch):
+    client, headers, _, _ = workspace
+    monkeypatch.setattr(extraction, "extract", fake_extraction())
+    job_id = job(client, headers)
+    application = upload(client, headers, job_id).json()
+    assert client.patch(f"/api/applications/{application['id']}/status", headers=headers,
+                        json={"status": "In Review", "expected_version": 1}).status_code == 200
+    with TestClient(client.app) as admin:
+        admin.post("/api/auth/login", json={"login_name": "admin", "password": "synthetic-admin-password"})
+        events = admin.get("/api/admin/audit").json()
+        assert {"RESUME_UPLOADED", "STATUS_CHANGED"} <= {event["action"] for event in events}
+        assert "Synthetic Candidate One" not in str(events)
+        assert "candidate.one@example.test" not in str(events)
+        assert "01-complete.pdf" not in str(events)
+        assert "Python" not in str(events)
+
+
 def test_upload_verified_fields_duplicate_and_private_resume(workspace, monkeypatch):
     client, headers, database, directory = workspace
     monkeypatch.setattr(extraction, "extract", fake_extraction())

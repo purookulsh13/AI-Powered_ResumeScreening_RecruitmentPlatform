@@ -17,7 +17,8 @@ Approved in [spec.md](./spec.md):
   opaque target ID when known, structured allowlisted change metadata, and UTC timestamp.
   Entries are append-only and never contain arbitrary free text, candidate details, job skill
   names, filenames, credentials or resume content. Do not invent actors for failed logins.
-  Not yet implemented.
+  Implemented; database triggers reject updates/deletes and application writes validate
+  action-specific metadata. Failed-login actors are unknown.
 - `platform_settings`: one platform default theme used only when no browser preference exists;
   session duration and upload limit are read-only existing configuration, not stored secrets.
   Not yet implemented.

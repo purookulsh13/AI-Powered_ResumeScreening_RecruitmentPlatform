@@ -222,6 +222,29 @@ describe('App', () => {
     restore.flush({ ...job, is_archived: false, version: 3 });
   });
 
+  it('filters Admin audit events by user, action and date', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'admin', login_name: 'admin', role: 'admin' });
+    http.expectOne('/api/admin/hr-users').flush([{ id: 'hr', login_name: 'hr', is_active: true }]);
+    const app = fixture.componentInstance;
+    app.navigateAdmin('audit');
+    http.expectOne('/api/admin/audit').flush([]);
+    app.auditActor = 'hr';
+    app.auditAction = 'JOB_UPDATED';
+    app.auditFrom = '2026-01-01';
+    app.auditTo = '2026-01-31';
+    app.loadAudit();
+    const request = http.expectOne((req) => req.url === '/api/admin/audit'
+      && req.params.get('actor_id') === 'hr' && req.params.get('action') === 'JOB_UPDATED'
+      && req.params.get('date_from') === '2026-01-01' && req.params.get('date_to') === '2026-01-31');
+    request.flush([{ id: 'event', actor_user_id: 'hr', action: 'JOB_UPDATED', target_type: 'job',
+      target_id: 'job', changes: { fields: ['title'] }, created_at: '2026-01-10T00:00:00Z' }]);
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('JOB_UPDATED');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('title');
+  });
+
   it('disables archived jobs in the HR upload selector', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();

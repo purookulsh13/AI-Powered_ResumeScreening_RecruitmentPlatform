@@ -35,7 +35,7 @@ before Angular; no placeholders.
   component-tested.
 - [x] T042 Jobs Management: transactional migration for attribution/archive, safe Admin job
   list, versioned archive/restore and archive/upload race tests; retain existing records.
-- [ ] T043 Audit Logs: append-only allowlisted events for required actions, filters, atomic
+- [x] T043 Audit Logs: append-only allowlisted events for required actions, filters, atomic
   writes and privacy/role tests. Historical events before implementation are unavailable.
 - [ ] T044 Overview: safe real aggregate counts and recent audit activity; test empty/error states.
 - [ ] T045 Reports: aggregate daily totals and per-HR activity; test personal attribution,

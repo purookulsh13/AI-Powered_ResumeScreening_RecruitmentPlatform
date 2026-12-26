@@ -15,6 +15,15 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE TABLE IF NOT EXISTS login_backoff (
     login_name TEXT PRIMARY KEY, failures INTEGER NOT NULL, blocked_until REAL
 );
+CREATE TABLE IF NOT EXISTS audit_events (
+    id TEXT PRIMARY KEY, actor_user_id TEXT REFERENCES users(id),
+    action TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT,
+    changes_json TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS audit_events_no_update BEFORE UPDATE ON audit_events
+BEGIN SELECT RAISE(ABORT, 'Audit events are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS audit_events_no_delete BEFORE DELETE ON audit_events
+BEGIN SELECT RAISE(ABORT, 'Audit events are append-only'); END;
 CREATE TABLE IF NOT EXISTS jobs (
     id TEXT PRIMARY KEY, title TEXT NOT NULL,
     min_experience_years REAL NOT NULL CHECK (min_experience_years >= 0),

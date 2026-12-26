@@ -3,7 +3,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, Response
 
-from ..db import saved_job_ids, set_saved_job
+from ..db import record_audit, saved_job_ids, set_saved_job
 from ..schemas import JobInput, JobUpdate, VersionInput
 from .dependencies import get_db, require_hr
 from .errors import api_error
@@ -78,6 +78,7 @@ def create_job(payload: JobInput, user=Depends(require_hr), db: sqlite3.Connecti
             [(str(uuid.uuid4()), job_id, row["id"], row["display_name"], row["display_name"].casefold(),
               skill.requirement_type, skill.weight) for row, skill in skills],
         )
+        record_audit(db, user["id"], "JOB_CREATED", job_id, {"fields": ["title", "requirements"]})
     return get_job(db, job_id)
 
 
@@ -123,6 +124,12 @@ def edit_job(job_id: str, payload: JobUpdate, user=Depends(require_hr), db: sqli
                     (str(uuid.uuid4()), job_id, catalog_id, row["display_name"],
                      row["display_name"].casefold(), skill.requirement_type, skill.weight),
                 )
+        fields = []
+        if job["title"] != payload.title:
+            fields.append("title")
+        if changed:
+            fields.append("requirements")
+        record_audit(db, user["id"], "JOB_UPDATED", job_id, {"fields": fields})
     return get_job(db, job_id)
 
 
@@ -136,4 +143,5 @@ def delete_job(job_id: str, payload: VersionInput, user=Depends(require_hr), db:
         if db.execute("SELECT 1 FROM applications WHERE job_id = ?", (job_id,)).fetchone():
             raise api_error(409, "JOB_HAS_APPLICATIONS", "This job has applications and cannot be deleted.")
         db.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
+        record_audit(db, user["id"], "JOB_DELETED", job_id)
     return Response(status_code=204)

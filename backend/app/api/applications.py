@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 
 from ..db import (ROOT, acquire_analysis_lock, application_ids, change_application_status, filter_skills,
-                  job_archive_state, matching_input, release_analysis_lock, save_matches, save_summary, summary_snapshot)
+                  job_archive_state, matching_input, record_audit, release_analysis_lock, save_matches, save_summary, summary_snapshot)
 from ..schemas import ApplicationStatus, DetailsUpdate, ExperienceLabel, StatusUpdate
 from ..services import extraction, matching, summary
 from ..services.pdf_processing import read_pdf
@@ -116,6 +116,7 @@ def upload_application(job_id: str, file: UploadFile = File(...),
             )
             db.execute("INSERT INTO field_corrections (application_id) VALUES (?)", (application_id,))
             save_attempt(db, resume_id, result, verification, state)
+            record_audit(db, user["id"], "RESUME_UPLOADED", application_id)
         committed = True
     finally:
         if saved and not committed:
