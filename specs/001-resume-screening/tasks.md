@@ -10,12 +10,14 @@ T022–T029 and T035–T040 are Deferred and not implemented. Completed T033–T
 [research.md](./research.md), [data-model.md](./data-model.md),
 [contracts/api.md](./contracts/api.md), and [quickstart.md](./quickstart.md).
 
-**Order**: T015–T017 and remaining T011–T014 checks; T018–T019; T020–T021; T030–T032.
+**Order**: matching and its view; status/history controls; summary; search/filters;
+Outdated/analysis lock; then verification.
 B3, B4 and extra UX are deferred; B1 and B2 are excluded.
 
 **Story labels**: US1 = access and openings; US2 = upload and profile review; US3 = assessment and decision; US4 = candidate search; US5 = B3 match corrections; US6 = B4 retrieval and match percentage.
 
-**Time target**: Mandatory work is estimated at 5h 30m. B3 is 45m; B4 is 1h 40m target, with a 3-hour retrieval cutoff and full-resume fallback. Final verification and submission materials are estimated at 1h 5m. Target code freeze is before 26 December 2026, 8:00 AM IST; the hard stop for coding is 8:00 AM IST.
+**Time target**: Stop feature work by 26 December 2026, 7:30 AM IST, then run backend and
+frontend tests and the build. B3/B4 and extra UX are deferred.
 
 These are the existing rough estimates; the added concurrency protections and tests have not
 been separately estimated and may require additional time.
@@ -82,6 +84,8 @@ implemented or tested until those records exist in T017.
 - [ ] T016 [US3] Implement inclusive experience labels, HR-only versioned status changes/history, and neutral summary generation from canonical results in `backend/app/services/experience.py`, `backend/app/services/status.py`, `backend/app/services/summary.py`, and `backend/app/api/applications.py`, following [data-model.md](./data-model.md) for `Application.status`, `Application.version`, `Application.status_changed_by`, `Application.status_changed_at`, `ApplicationStatusHistory.changed_by`, `ApplicationStatusHistory.changed_at`, `Summary.application_id`, `Summary.evidence_ids`, `Summary.job_revision`, and `Summary.input_version_snapshot`. (Trace: FR2, FR6, FR8, AC5, C2; Plan §§3–6, 8; Estimate: 20m; Check: tests cover range boundaries, Not stated/not comparable, status actor/time, stale status rejection, incomplete-summary blocking, and no AI status changes.)
 - [ ] T017 [US3] Implement job requirement revisions, input-version snapshots, the per-application analysis lock, `Outdated` state for matches/scores/summaries, and explicit re-run behavior in `backend/app/services/analysis.py` and `backend/app/api/jobs.py`, following [data-model.md](./data-model.md) for `Job.requirements_revision`, `AnalysisLock.application_id`, `AnalysisLock.owner_token`, `AnalysisLock.expires_at`, `MatchResult.job_requirements_revision`, `MatchResult.input_version_snapshot`, `MatchResult.freshness_state`, `Summary.job_revision`, `Summary.input_version_snapshot`, and `Summary.state`. (Trace: FR2, FR5, FR8, B4, C2; Plan §§6, 8; Estimate: 15m; Check: changed inputs make analysis Outdated; simultaneous matching or summary requests return 409 `ANALYSIS_IN_PROGRESS`; locks release on success/failure/timeout and expired owners cannot publish.)
 - [ ] T018 [US3] Build Angular application review, status/history, evidence, summary, and Outdated/re-run states in `frontend/src/app/features/applications/`. (Trace: FR5, FR6, FR8, AC3, AC5, C2; Plan §§5–6, 8; Estimate: 20m; Check: browser test confirms the same canonical results appear in profile/summary/score, stale analysis is labeled until rerun, and stale saves retain input with the conflict message and Reload action.)
+  Matching, status/history controls and the summary are implemented in the existing review
+  screen; live summary and full analysis-lock verification remain open.
 - [ ] T019 [US3] Add mandatory assessment, concurrency, and decision-control tests in `backend/tests/test_matching.py`, `backend/tests/test_experience_status_summary.py`, and `backend/tests/test_analysis_freshness.py`. (Trace: FR5, FR6, FR8, AC3–AC5, C2; Plan §§3–8; Estimate: 15m; Check: verify stale edits, cross-endpoint analysis lock exclusion, release on success/failure/timeout, expired-owner write rejection, input-change Outdated state, C/C++/C#/.NET/Node.js boundaries, unreadable-text message/no percentage, unauthorized resume denial, and decision control.)
 
 **Milestone 3 — mandatory assessment ready**: Run `python -m pytest tests` from `backend/`, `npm test -- --watch=false` from `frontend/`, and manually complete upload → correction → matching → evidence review → summary → HR status change. Test direct unauthorized and deactivated-user requests. Confirm all mandatory checks pass before starting B3.
@@ -127,7 +131,8 @@ implemented or tested until those records exist in T017.
 - [ ] T031 Complete setup, environment, database, run/test, architecture, data model, AI-tool-use, known-limitation, and incomplete-feature documentation in `README.md`. (Trace: C3, C6, D1–D3, D5–D7; Plan §§2–3, 9; Estimate: 25m; Check: follow the README from a clean local setup without relying on real personal data or a committed secret.)
 - [ ] T032 Capture or document the synthetic main-workflow screenshots and verify the Git repository deliverable in `README.md`, `docs/screenshots/`, and `.gitignore`. (Trace: C1, C6–C7, D2, D4; Plan §9; Estimate: 15m; Check: capture or list the exact screens for login, job creation, upload/review, evidence, filters, and status history; verify source is tracked and `.env` is excluded.)
 
-**Code-freeze milestone**: Finish all implementation tasks no later than **26 December 2026, 8:00 AM IST**. Keep the remaining time before the 12:00 PM submission deadline for final verification and deliverables.
+**Code-freeze milestone**: Stop feature work at **26 December 2026, 7:30 AM IST**, then
+run the requested tests and build before submission.
 
 ## UX expansion — completed skill picker; remaining work deferred
 
@@ -159,6 +164,8 @@ exercise create/edit using synthetic jobs. The user backs up SQLite before migra
   pages in T036/T037, not as placeholders. (Trace: UX2, FR1–FR3, FR6, AC4; Plan §§4–5, 7–8;
   Estimate: 90–150m; Check: route protection, active navigation, keyboard/mobile layout,
   independent file outcomes and existing upload behavior.)
+  **Actual UI**: single-file upload and a single dashboard are present. Multi-file upload,
+  the new routed navigation, sidebar and mobile drawer are deferred and not built.
 - [ ] T036 [Deferred] Implement per-user saved-job storage/API and page in `backend/app/`,
   `backend/tests/`, and `frontend/src/app/`. (Trace: UX3, FR2, AC4, C4; Plan §§3–5, 7;
   Estimate: 60–100m; Check: two HR accounts cannot see or change each other's bookmarks;
@@ -184,7 +191,7 @@ exercise create/edit using synthetic jobs. The user backs up SQLite before migra
   tests and explicitly recorded limitations; report every gap.)
 
 **Scheduling risk**: Mandatory assessment, search and verification remain unfinished. The
-existing 8:00 AM IST code freeze and noon submission deadline remain unchanged.
+7:30 AM IST feature freeze and noon submission deadline remain in effect.
 
 ## Requirement Traceability
 
@@ -206,7 +213,7 @@ existing 8:00 AM IST code freeze and noon submission deadline remain unchanged.
 | B3 | §§3–6, 8 | T022–T024, T030 | Correction persistence, provenance, evidence, first/subsequent version checks, status invariance |
 | B4 | §§3, 6, 8 | T025–T030 | Retrieval, formula, stale-weight checks, sorting/no cutoff, freshness, fallback, status invariance |
 | C1–C3 | §§2, 4, 6, 8 | T002–T005, T010–T014, T019, T030–T031 | Synthetic fixtures, input validation, secret scan, backend authorization |
-| C4–C7 | §§2–3, 8–9 | T003–T004, T009–T019, T025–T032 | Persistence across restart, main journey including two-session stale-save verification, limitations and failure report; mandatory estimate remains 5h 30m and coding stops at 8:00 AM IST |
+| C4–C7 | §§2–3, 8–9 | T003–T004, T009–T019, T025–T032 | Persistence across restart, main journey including two-session stale-save verification, limitations and failure report; feature work stops at 7:30 AM IST |
 | D1–D3, D5–D7 | §§3, 9 | T003, T031 | README setup, architecture/data model, AI tools, limitations |
 | D4 | §9 | T032 | Screenshots or explicit capture checklist |
 
@@ -218,7 +225,7 @@ existing 8:00 AM IST code freeze and noon submission deadline remain unchanged.
 - Foundation T004–T005 blocks all user stories.
 - Mandatory stories run in order: US1 → US2 → US3 → US4.
 - T033–T034 are complete. T021 reuses the picker. T022–T029 and T035–T040 are deferred.
-- Final verification and submission follow all implemented features. Code freeze is 8:00 AM IST.
+- Final verification and submission follow all implemented features. Feature freeze is 7:30 AM IST.
 
 ### Parallel Opportunities
 

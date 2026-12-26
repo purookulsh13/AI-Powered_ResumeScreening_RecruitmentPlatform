@@ -1,4 +1,5 @@
 import os
+import json
 import sqlite3
 import uuid
 from contextlib import closing
@@ -69,3 +70,119 @@ def application_status_history(connection: sqlite3.Connection, application_id: s
            WHERE h.application_id = ? ORDER BY h.rowid DESC""",
         (application_id,),
     )]
+
+
+def matching_input(connection: sqlite3.Connection, application_id: str) -> tuple[dict, list[dict], str]:
+    row = connection.execute(
+        """SELECT a.job_id, j.requirements_revision, c.version AS candidate_version,
+                  f.version AS correction_version, r.extracted_text,
+                  (SELECT id FROM extraction_results WHERE resume_id = r.id ORDER BY rowid DESC LIMIT 1) AS extraction_id
+           FROM applications a JOIN jobs j ON j.id = a.job_id
+           JOIN candidates c ON c.id = a.candidate_id
+           JOIN field_corrections f ON f.application_id = a.id
+           JOIN resumes r ON r.application_id = a.id WHERE a.id = ?""",
+        (application_id,),
+    ).fetchone()
+    if not row:
+        raise LookupError("Application not found.")
+    skills = []
+    for skill in connection.execute(
+        "SELECT id, catalog_skill_id, display_name, version FROM job_skills WHERE job_id = ? ORDER BY rowid",
+        (row["job_id"],),
+    ):
+        entry = dict(skill)
+        entry["aliases"] = [alias["display_alias"] for alias in connection.execute(
+            "SELECT display_alias FROM skill_aliases WHERE skill_id = ? ORDER BY display_alias",
+            (skill["catalog_skill_id"],),
+        )]
+        skills.append(entry)
+    snapshot = json.dumps({
+        "job_revision": row["requirements_revision"], "candidate_version": row["candidate_version"],
+        "correction_version": row["correction_version"], "extraction_id": row["extraction_id"],
+        "skills": [(skill["id"], skill["version"]) for skill in skills],
+    }, sort_keys=True)
+    return dict(row), skills, snapshot
+
+
+def get_matches(connection: sqlite3.Connection, application_id: str) -> list[dict]:
+    rows = connection.execute(
+        """SELECT m.job_skill_id, m.skill_name, m.status, m.evidence_quote, m.verification,
+                  m.source_line, m.input_snapshot
+           FROM match_results m JOIN job_skills s ON s.id = m.job_skill_id
+           WHERE m.application_id = ? ORDER BY s.rowid""",
+        (application_id,),
+    ).fetchall()
+    if not rows:
+        return []
+    _, _, current_snapshot = matching_input(connection, application_id)
+    results = []
+    for row in rows:
+        item = dict(row)
+        item["freshness"] = "Current" if item.pop("input_snapshot") == current_snapshot else "Outdated"
+        results.append(item)
+    return results
+
+
+def save_matches(connection: sqlite3.Connection, application_id: str, snapshot: str,
+                 job_revision: int, results: list[dict]) -> bool:
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        _, _, current_snapshot = matching_input(connection, application_id)
+        if snapshot != current_snapshot:
+            return False
+        previous = {row["job_skill_id"]: row["version"] for row in connection.execute(
+            "SELECT job_skill_id, version FROM match_results WHERE application_id = ?", (application_id,)
+        )}
+        connection.execute("DELETE FROM match_results WHERE application_id = ?", (application_id,))
+        run_id = str(uuid.uuid4())
+        connection.executemany(
+            """INSERT INTO match_results
+               (application_id, job_skill_id, skill_name, status, raw_ai_label, evidence_quote, verification,
+                source_line, job_revision, input_snapshot, matching_run_id, version)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            [(application_id, result["job_skill_id"], result["skill_name"], result["status"],
+              result["raw_ai_label"], result["evidence_quote"], result["verification"], result["source_line"],
+              job_revision, snapshot, run_id, previous.get(result["job_skill_id"], 0) + 1)
+             for result in results],
+        )
+    return True
+
+
+def summary_snapshot(connection: sqlite3.Connection, application_id: str) -> str:
+    _, _, inputs = matching_input(connection, application_id)
+    matches = [dict(row) for row in connection.execute(
+        """SELECT job_skill_id, matching_run_id, version FROM match_results
+           WHERE application_id = ? ORDER BY job_skill_id""", (application_id,),
+    )]
+    return json.dumps({"inputs": inputs, "matches": matches}, sort_keys=True)
+
+
+def get_summary(connection: sqlite3.Connection, application_id: str) -> dict | None:
+    row = connection.execute(
+        "SELECT summary_text, evidence_json, input_snapshot FROM summaries WHERE application_id = ?",
+        (application_id,),
+    ).fetchone()
+    if not row:
+        return None
+    return {
+        "summary_text": row["summary_text"],
+        "evidence": json.loads(row["evidence_json"]),
+        "freshness": "Current" if row["input_snapshot"] == summary_snapshot(connection, application_id) else "Outdated",
+    }
+
+
+def save_summary(connection: sqlite3.Connection, application_id: str, snapshot: str,
+                 job_revision: int, summary_text: str, evidence: list[dict]) -> bool:
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        if snapshot != summary_snapshot(connection, application_id):
+            return False
+        connection.execute(
+            """INSERT INTO summaries (application_id, summary_text, evidence_json, job_revision, input_snapshot)
+               VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT(application_id) DO UPDATE SET summary_text = excluded.summary_text,
+                   evidence_json = excluded.evidence_json, job_revision = excluded.job_revision,
+                   input_snapshot = excluded.input_snapshot""",
+            (application_id, summary_text, json.dumps(evidence), job_revision, snapshot),
+        )
+    return True

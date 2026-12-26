@@ -1,4 +1,5 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { DatePipe } from '@angular/common';
 import { ChangeDetectorRef, Component, OnInit, ViewChild, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
@@ -54,11 +55,28 @@ interface ProfileValues {
   experience_evidence?: string | null;
 }
 
+interface SkillMatch {
+  job_skill_id: string;
+  skill_name: string;
+  status: 'matched' | 'not_found' | 'unverified' | 'no_readable_text';
+  evidence_quote: string | null;
+  verification: 'verified' | 'unverified' | null;
+  source_line: string | null;
+  freshness: 'Current' | 'Outdated';
+}
+
+interface CandidateSummary {
+  summary_text: string;
+  freshness: 'Current' | 'Outdated';
+  evidence: { id: string; skill_name: string; source_line: string }[];
+}
+
 interface Application {
   id: string;
   job_id: string;
   job_title: string;
   status: string;
+  version: number;
   candidate_version: number;
   correction_version: number;
   processing_state: string;
@@ -74,6 +92,17 @@ interface Application {
     skills?: (Verification & { value: string })[];
   };
   missing: string[];
+  has_readable_text?: boolean;
+  experience?: { label: string; source_line: string | null };
+  matches?: SkillMatch[];
+  summary?: CandidateSummary | null;
+  status_history?: {
+    old_status: string;
+    new_status: string;
+    changed_by: string;
+    changed_by_login: string;
+    changed_at: string;
+  }[];
 }
 
 interface ProfileDraft {
@@ -86,7 +115,7 @@ interface ProfileDraft {
 
 @Component({
   selector: 'app-root',
-  imports: [FormsModule, SkillPicker],
+  imports: [DatePipe, FormsModule, SkillPicker],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
@@ -118,6 +147,8 @@ export class App implements OnInit {
   uploadJobId = '';
   profileDraft: ProfileDraft = this.emptyProfileDraft();
   staleProfile = false;
+  readonly statuses = ['New', 'In Review', 'Shortlisted', 'Interview', 'Offer', 'Hired', 'Not Proceeding'];
+  statusDraft = 'New';
 
   ngOnInit(): void {
     this.http.get<User>('/api/auth/me').subscribe({
@@ -365,6 +396,7 @@ export class App implements OnInit {
   showApplication(application: Application): void {
     this.profileSkillsPicker?.resetSearch();
     this.selectedApplication = application;
+    this.statusDraft = application.status;
     const values = application.effective;
     this.profileDraft = {
       name: values.name ?? '', email: values.email ?? '', phone: values.phone ?? '',
@@ -427,13 +459,17 @@ export class App implements OnInit {
       this.error = 'There are no changes to save.';
       return;
     }
+    const pendingStatus = this.statusDraft !== application.status ? this.statusDraft : null;
     this.begin();
     this.http.patch<Application>(`/api/applications/${application.id}/details`, body).subscribe({
       next: (updated) => {
         this.changeDetector.markForCheck();
         this.busy = false;
         this.success = 'Corrections saved.';
-        this.showApplication(updated);
+        if (this.selectedApplication?.id === application.id) {
+          this.showApplication(updated);
+          if (pendingStatus !== null) this.statusDraft = pendingStatus;
+        }
         this.loadApplications();
       },
       error: (error: HttpErrorResponse) => {
@@ -446,13 +482,82 @@ export class App implements OnInit {
   retryExtraction(): void {
     if (!this.selectedApplication) return;
     const id = this.selectedApplication.id;
+    const pendingStatus = this.statusDraft !== this.selectedApplication.status ? this.statusDraft : null;
     this.begin();
     this.http.post<Application>(`/api/applications/${id}/extraction/retry`, {}).subscribe({
       next: (application) => {
         this.changeDetector.markForCheck();
         this.busy = false;
         this.success = 'Extraction retry completed. Review the result.';
-        this.showApplication(application);
+        if (this.selectedApplication?.id === id) {
+          this.showApplication(application);
+          if (pendingStatus !== null) this.statusDraft = pendingStatus;
+        }
+        this.loadApplications();
+      },
+      error: (error: HttpErrorResponse) => {
+        this.showError(error);
+        this.staleProfile = this.stale;
+      },
+    });
+  }
+
+  runMatching(): void {
+    if (!this.selectedApplication) return;
+    const applicationId = this.selectedApplication.id;
+    this.begin();
+    this.http.post<Application>(`/api/applications/${applicationId}/matching`, {}).subscribe({
+      next: (application) => {
+        this.changeDetector.markForCheck();
+        this.busy = false;
+        this.success = 'Skill comparison completed.';
+        if (this.selectedApplication?.id === applicationId) {
+          this.selectedApplication = application;
+        }
+        this.loadApplications();
+      },
+      error: (error: HttpErrorResponse) => this.showError(error),
+    });
+  }
+
+  canSummarize(application: Application): boolean {
+    return application.missing.length === 0 && !!application.matches?.length
+      && application.matches.every((match) => match.freshness === 'Current');
+  }
+
+  runSummary(): void {
+    const application = this.selectedApplication;
+    if (!application || !this.canSummarize(application)) return;
+    this.begin();
+    this.http.post<Application>(`/api/applications/${application.id}/summary`, {}).subscribe({
+      next: (updated) => {
+        this.changeDetector.markForCheck();
+        this.busy = false;
+        this.success = 'Summary generated.';
+        if (this.selectedApplication?.id === application.id) this.selectedApplication = updated;
+        this.loadApplications();
+      },
+      error: (error: HttpErrorResponse) => this.showError(error),
+    });
+  }
+
+  saveStatus(): void {
+    const application = this.selectedApplication;
+    if (!application || this.statusDraft === application.status) return;
+    this.begin();
+    this.http.patch<Application>(`/api/applications/${application.id}/status`, {
+      status: this.statusDraft,
+      expected_version: application.version,
+    }).subscribe({
+      next: (updated) => {
+        this.changeDetector.markForCheck();
+        this.busy = false;
+        this.success = 'Status updated.';
+        if (this.selectedApplication?.id === application.id) {
+          this.selectedApplication = updated;
+          this.statusDraft = updated.status;
+          this.staleProfile = false;
+        }
         this.loadApplications();
       },
       error: (error: HttpErrorResponse) => {

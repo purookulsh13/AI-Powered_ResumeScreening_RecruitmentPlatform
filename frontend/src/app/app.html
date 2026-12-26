@@ -145,6 +145,26 @@
         <section class="card review-card">
           <h2>Review candidate</h2>
           <p>{{ application.job_title }} — {{ application.status }}</p>
+          <h3>Application status</h3>
+          <form (ngSubmit)="saveStatus()">
+            <label>Change status
+              <select name="applicationStatus" [(ngModel)]="statusDraft" [disabled]="busy">
+                @for (status of statuses; track status) { <option [value]="status">{{ status }}</option> }
+              </select>
+            </label>
+            <button type="submit" [disabled]="busy || statusDraft === application.status">Save status</button>
+          </form>
+          <h4>Status history</h4>
+          @if (!application.status_history?.length) {
+            <p>No status changes yet.</p>
+          } @else {
+            <ul>
+              @for (change of application.status_history; track $index) {
+                <li>{{ change.old_status }} → {{ change.new_status }} — {{ change.changed_by_login }}
+                  — {{ change.changed_at | date:'medium' }}</li>
+              }
+            </ul>
+          }
           <p><a [href]="'/api/applications/' + application.id + '/resume'" target="_blank" rel="noopener">Open resume PDF</a></p>
           @if (application.processing_state === 'NO_READABLE_TEXT') {
             <p class="notice error">Cannot extract text from this PDF. It may be scanned; enter the details manually.</p>
@@ -186,6 +206,58 @@
             <p>Incomplete. Missing: {{ application.missing.join(', ') }}.</p>
           } @else {
             <p>Profile complete.</p>
+          }
+          <h3>Skill comparison</h3>
+          <p>Experience: {{ application.experience?.label || 'Not stated / not comparable' }}
+            @if (application.experience?.source_line) { <br>Source: {{ application.experience?.source_line }} }
+          </p>
+          @if (application.has_readable_text === false) {
+            <p>Cannot verify - no readable text</p>
+          }
+          <button type="button" class="secondary" [disabled]="busy || application.missing.length > 0"
+            (click)="runMatching()">{{ busy ? 'Processing...' : 'Run skill comparison' }}</button>
+          @if (!application.matches?.length) {
+            <p>No skill comparison yet.</p>
+          } @else {
+            <ul>
+              @for (match of application.matches; track match.job_skill_id) {
+                <li>
+                  {{ match.skill_name }} —
+                  @if (match.freshness === 'Outdated') { Outdated — }
+                  @switch (match.status) {
+                    @case ('matched') { Matched (verified) }
+                    @case ('not_found') { Not found in resume }
+                    @case ('unverified') { Unverified }
+                    @case ('no_readable_text') { Cannot verify - no readable text }
+                  }
+                  @if (match.source_line) { <br>Source: {{ match.source_line }} }
+                  @if (match.status === 'unverified' && match.evidence_quote) {
+                    <br>Unverified quote: {{ match.evidence_quote }}
+                  }
+                </li>
+              }
+            </ul>
+          }
+          <h3>Evaluation summary</h3>
+          <p>Review AI-generated text against the evidence. Decision support only.</p>
+          <button type="button" class="secondary" [disabled]="busy || !canSummarize(application)"
+            (click)="runSummary()">{{ busy ? 'Processing...' : 'Generate summary' }}</button>
+          @if (!application.summary) {
+            <p>Run a current skill comparison before generating a summary.</p>
+          } @else {
+            @if (application.summary.freshness === 'Outdated') {
+              <p class="notice error">Outdated — rerun the comparison and summary.</p>
+            }
+            <p>{{ application.summary.summary_text }}</p>
+            @if (application.summary.evidence.length) {
+              <ul>
+                @for (evidence of application.summary.evidence; track evidence.id) {
+                  <li>{{ evidence.skill_name }} — {{ evidence.source_line }}</li>
+                }
+              </ul>
+            } @else {
+              <p>No verified skill evidence was available for this summary.</p>
+            }
           }
           <h3>HR corrections</h3>
           <p>Saved HR corrections are kept separately from the original extraction.</p>
