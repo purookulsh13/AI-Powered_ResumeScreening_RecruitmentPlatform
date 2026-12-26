@@ -505,7 +505,7 @@
         }
       </section>
       }
-      @if (section === 'applications') {
+      @if (section === 'applications' && !reviewOpen) {
       <section class="card">
         <h2>Applications</h2>
         <form (ngSubmit)="applyFilters()">
@@ -552,7 +552,7 @@
                     <p>{{ evidence.name }} — {{ evidence.verification === 'verified' ? 'Verified' : 'Unverified - HR to check' }}<br>Source: {{ evidence.source_line }}</p>
                   }
                 </div>
-                <button type="button" class="secondary" (click)="showApplication(application)">Review</button>
+                <button type="button" class="secondary" (click)="openApplication(application.id)">Review</button>
               </li>
             }
           </ul>
@@ -581,7 +581,7 @@
                         }
                       }
                     </div>
-                    <button type="button" class="secondary" (click)="showApplication(application)">Review and change status</button></li>
+                    <button type="button" class="secondary" (click)="openApplication(application.id)">Review and change status</button></li>
                   }
                 </ul>
               }
@@ -589,7 +589,10 @@
           }
         </section>
       }
-      @if (section === 'applications') {
+      @if (section === 'applications' && reviewOpen) {
+      <div class="review-card">
+      <button type="button" class="secondary" [disabled]="busy" (click)="backToApplications()">Back to Applications</button>
+      @if (reviewLoading) { <p role="status">Loading candidate</p> }
       @if (selectedApplication; as application) {
         <section class="card review-card">
           <h2>Review candidate</h2>
@@ -727,6 +730,7 @@
           </form>
         </section>
       }
+      </div>
       }
       </div>
     }

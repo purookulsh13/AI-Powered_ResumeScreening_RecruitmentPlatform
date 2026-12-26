@@ -293,6 +293,11 @@ export class App implements OnInit {
   filterExperience = '';
   filterSkillDraft: SelectedSkill[] = [];
   selectedApplication: Application | null = null;
+  reviewOpen = false;
+  reviewLoading = false;
+  private reviewRequest = 0;
+  private applicationsScroll = 0;
+  private restoreApplicationsScroll = false;
   uploadQueue: UploadRow[] = [];
   queueRunning = false;
   private queueStopRequested = false;
@@ -418,6 +423,9 @@ export class App implements OnInit {
         this.applicationsLoading = false;
         this.applicationsFailed = false;
         this.resetFilters();
+        this.reviewRequest++;
+        this.reviewOpen = false;
+        this.reviewLoading = false;
         this.selectedApplication = null;
         this.clearUploadQueue();
         this.cancelEdit();
@@ -577,13 +585,7 @@ export class App implements OnInit {
   }
 
   reviewDashboardApplication(id: string): void {
-    this.http.get<Application>(`/api/applications/${id}`).subscribe({
-      next: (application) => {
-        this.showApplication(application);
-        this.changeDetector.markForCheck();
-      },
-      error: (error: HttpErrorResponse) => this.showError(error),
-    });
+    this.openApplication(id);
   }
 
   dashboardSessionExpired(error: HttpErrorResponse): void {
@@ -1067,10 +1069,7 @@ export class App implements OnInit {
 
   reviewUpload(row: UploadRow): void {
     if (!row.application || this.queueRunning) return;
-    this.http.get<Application>(`/api/applications/${row.application.id}`).subscribe({
-      next: (application) => { this.changeDetector.markForCheck(); this.showApplication(application); },
-      error: (error: HttpErrorResponse) => this.showError(error),
-    });
+    this.openApplication(row.application.id);
   }
 
   loadApplications(onSuccess?: () => void): void {
@@ -1095,6 +1094,7 @@ export class App implements OnInit {
           this.overviewLoaded = true;
         }
         this.applicationsLoading = false;
+        this.restoreListScroll();
         onSuccess?.();
       },
       error: (error: HttpErrorResponse) => {
@@ -1103,6 +1103,7 @@ export class App implements OnInit {
         this.applicationsFailed = true;
         if (!this.filtersActive) this.overviewFailed = true;
         this.showError(error);
+        this.restoreListScroll();
       },
     });
   }
@@ -1116,6 +1117,17 @@ export class App implements OnInit {
     if (this.section === 'upload' && section !== 'upload' && this.queueRunning) {
       if (!window.confirm('Leave upload? The queue will stop after the current file finishes.')) return;
       this.queueStopRequested = true;
+    }
+    if (this.reviewOpen) {
+      if (section === 'applications') {
+        this.backToApplications();
+        return;
+      }
+      if (this.busy || !this.confirmLeaveReview()) return;
+      this.reviewRequest++;
+      this.reviewOpen = false;
+      this.reviewLoading = false;
+      this.selectedApplication = null;
     }
     this.section = section;
     this.menuOpen = false;
@@ -1254,8 +1266,73 @@ export class App implements OnInit {
     this.loadApplications();
   }
 
+  openApplication(id: string): void {
+    if (this.reviewOpen && (this.busy || !this.confirmLeaveReview())) return;
+    if (this.section === 'applications' && !this.reviewOpen) this.applicationsScroll = window.scrollY;
+    const requestId = ++this.reviewRequest;
+    this.restoreApplicationsScroll = false;
+    this.section = 'applications';
+    this.menuOpen = false;
+    this.reviewOpen = true;
+    this.reviewLoading = true;
+    this.selectedApplication = null;
+    this.error = '';
+    this.success = '';
+    setTimeout(() => {
+      if (this.reviewOpen && requestId === this.reviewRequest) window.scrollTo(0, 0);
+    });
+    this.http.get<Application>(`/api/applications/${id}`).subscribe({
+      next: (application) => {
+        if (requestId !== this.reviewRequest) return;
+        this.reviewLoading = false;
+        this.showApplication(application);
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => {
+        if (requestId !== this.reviewRequest) return;
+        this.reviewLoading = false;
+        this.showError(error);
+      },
+    });
+  }
+
+  backToApplications(): void {
+    if (this.busy || !this.confirmLeaveReview()) return;
+    this.reviewRequest++;
+    this.reviewOpen = false;
+    this.reviewLoading = false;
+    this.selectedApplication = null;
+    this.error = '';
+    this.success = '';
+    this.restoreApplicationsScroll = true;
+    this.restoreListScroll();
+  }
+
+  private restoreListScroll(): void {
+    if (!this.restoreApplicationsScroll || this.applicationsLoading) return;
+    this.restoreApplicationsScroll = false;
+    setTimeout(() => {
+      if (this.section === 'applications' && !this.reviewOpen) window.scrollTo(0, this.applicationsScroll);
+    });
+  }
+
+  private confirmLeaveReview(): boolean {
+    const application = this.selectedApplication;
+    if (!application) return true;
+    const values = application.effective;
+    const dirty = this.statusDraft !== application.status
+      || this.profileDraft.name !== (values.name ?? '')
+      || this.profileDraft.email !== (values.email ?? '')
+      || this.profileDraft.phone !== (values.phone ?? '')
+      || this.profileDraft.experience !== (values.total_experience_years ?? null)
+      || JSON.stringify(this.profileDraft.skills.map((skill) => skill.displayName)) !== JSON.stringify(values.skills ?? [])
+      || !!this.profileSkillsPicker?.hasUnconfirmedInput;
+    return !dirty || window.confirm('Discard unsaved changes and leave this review?');
+  }
+
   showApplication(application: Application): void {
     this.section = 'applications';
+    this.reviewOpen = true;
     this.profileSkillsPicker?.resetSearch();
     this.selectedApplication = application;
     this.statusDraft = application.status;
@@ -1272,8 +1349,11 @@ export class App implements OnInit {
 
   reloadProfile(): void {
     if (!this.selectedApplication) return;
-    this.http.get<Application>(`/api/applications/${this.selectedApplication.id}`).subscribe({
+    const id = this.selectedApplication.id;
+    const requestId = this.reviewRequest;
+    this.http.get<Application>(`/api/applications/${id}`).subscribe({
       next: (application) => {
+        if (requestId !== this.reviewRequest || this.selectedApplication?.id !== id) return;
         this.changeDetector.markForCheck();
         this.selectedApplication = application;
         this.staleProfile = false;
@@ -1281,7 +1361,9 @@ export class App implements OnInit {
         this.error = '';
         this.success = 'Latest profile loaded. Your unsaved form is preserved; review it before saving.';
       },
-      error: (error: HttpErrorResponse) => this.showError(error),
+      error: (error: HttpErrorResponse) => {
+        if (requestId === this.reviewRequest && this.selectedApplication?.id === id) this.showError(error);
+      },
     });
   }
 

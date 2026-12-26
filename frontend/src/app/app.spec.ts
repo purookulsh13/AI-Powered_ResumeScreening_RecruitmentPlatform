@@ -28,6 +28,7 @@ describe('App', () => {
 
   beforeEach(async () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     stubPersonal = true;
     dashboardRecent = [];
     personalResponse = { jobs: 0, applications: 0, jobs_without_my_uploads: 0,
@@ -488,9 +489,82 @@ describe('App', () => {
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('New → In Review');
     (fixture.nativeElement.querySelector('.workspace button.secondary') as HTMLButtonElement).click();
+    http.expectOne('/api/applications/one').flush(application);
     await fixture.whenStable();
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Change status');
+  });
+
+  it('replaces the filtered list with a review and restores its scroll after confirming unsaved edits', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'hr', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    const app = fixture.componentInstance;
+    app.navigate('applications');
+    app.filterStatus = 'New';
+    app.applyFilters();
+    const application = {
+      id: 'one', job_id: 'job', job_title: 'Engineer', status: 'New', version: 1,
+      candidate_version: 1, correction_version: 1, processing_state: 'COMPLETED', failure_code: null,
+      original: {}, effective: { name: 'Synthetic' }, corrections: {}, verification: {}, missing: [],
+    };
+    http.expectOne((request) => request.url === '/api/applications' && request.params.get('status') === 'New')
+      .flush([application]);
+    fixture.detectChanges();
+    vi.spyOn(window, 'scrollY', 'get').mockReturnValue(420);
+    const review = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+      .find((button) => button.textContent?.trim() === 'Review')!;
+    review.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Loading candidate');
+    expect(fixture.nativeElement.querySelector('select[name="filterStatus"]')).toBeNull();
+    http.expectOne('/api/applications/one').flush(application);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
+    expect(fixture.nativeElement.textContent).toContain('Review candidate');
+    app.profileDraft.name = 'Edited';
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const back = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+      .find((button) => button.textContent?.trim() === 'Back to Applications')!;
+    back.click();
+    expect(app.reviewOpen).toBe(true);
+    back.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(app.filterStatus).toBe('New');
+    expect(app.applications[0].id).toBe('one');
+    expect(fixture.nativeElement.querySelector('select[name="filterStatus"]')).not.toBeNull();
+    expect(window.scrollTo).toHaveBeenLastCalledWith(0, 420);
+  });
+
+  it('does not display an earlier candidate when review requests finish out of order', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'hr', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    const app = fixture.componentInstance;
+    app.navigate('applications');
+    app.openApplication('one');
+    const first = http.expectOne('/api/applications/one');
+    app.openApplication('two');
+    const second = http.expectOne('/api/applications/two');
+    const application = {
+      id: 'two', job_id: 'job', job_title: 'Engineer', status: 'New', version: 1,
+      candidate_version: 1, correction_version: 1, processing_state: 'COMPLETED', failure_code: null,
+      original: {}, effective: { name: 'Second' }, corrections: {}, verification: {}, missing: [],
+    };
+    second.flush(application);
+    first.flush({ ...application, id: 'one', effective: { name: 'First' } });
+    expect(app.selectedApplication?.id).toBe('two');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain('First');
   });
 
   it('shows HR jobs after sign in', async () => {
