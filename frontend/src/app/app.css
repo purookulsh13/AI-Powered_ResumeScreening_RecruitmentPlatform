@@ -25,6 +25,7 @@
 .app-rail > p { margin-top: auto; }
 .app-rail nav { display: grid; gap: .35rem; }
 .nav-heading { color: #cbd9ed; font-size: .73rem; text-transform: uppercase; }
+.account-heading { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid #536585; }
 .app-rail nav button, .menu-toggle {
   width: 100%; max-width: none; text-align: left; color: #fff;
   background: transparent; border: 0; font-weight: 600;

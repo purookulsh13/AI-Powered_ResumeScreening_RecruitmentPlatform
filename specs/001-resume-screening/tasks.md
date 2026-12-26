@@ -179,7 +179,7 @@ exercise create/edit using synthetic jobs. The user backs up SQLite before migra
   after T016; Check: exactly the existing seven groups, explicit HR changes, stale conflicts,
   actor/history and no scoring-based ordering or automatic moves.)
   Implemented and component-tested; manual verification remains.
-- [ ] T038 Implement read-only own login name and role; retain existing server-side sign-out.
+- [x] T038 Implement read-only own login name and role; retain existing server-side sign-out.
 - [ ] T039 Implement light/dark/system themes persisted in this browser only. Check system changes,
   desktop/mobile contrast, visible decision notice and labeled match states.
 - [ ] T040 [Deferred] Sync `spec.md`, `plan.md`, `data-model.md`, `contracts/api.md`, `tasks.md`,

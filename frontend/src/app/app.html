@@ -12,6 +12,8 @@
           <button type="button" [class.active]="section === 'upload'" [attr.aria-current]="section === 'upload' ? 'page' : null" (click)="navigate('upload')">⇧ &nbsp; Upload Resume</button>
           <button type="button" [class.active]="section === 'applications'" [attr.aria-current]="section === 'applications' ? 'page' : null" (click)="navigate('applications')">♙ &nbsp; Applications</button>
           <button type="button" [class.active]="section === 'status'" [attr.aria-current]="section === 'status' ? 'page' : null" (click)="navigate('status')">☷ &nbsp; Status</button>
+          <span class="nav-heading account-heading">Account</span>
+          <button type="button" [class.active]="section === 'profile'" [attr.aria-current]="section === 'profile' ? 'page' : null" (click)="navigate('profile')">♙ &nbsp; My Profile</button>
         </nav>
       }
     </div>
@@ -79,6 +81,13 @@
       </section>
     } @else {
       <div class="dashboard-grid">
+      @if (section === 'profile') {
+        <section class="card">
+          <h2>My Profile</h2>
+          <p>Login name: {{ user.login_name }}</p>
+          <p>Role: {{ user.role }}</p>
+        </section>
+      }
       @if (section === 'dashboard') {
         <section class="card">
           <h2>Dashboard</h2>

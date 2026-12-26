@@ -122,7 +122,7 @@ interface ApplicationFilters {
   skillIds: string[];
 }
 
-type Section = 'dashboard' | 'jobs' | 'upload' | 'applications' | 'status';
+type Section = 'dashboard' | 'jobs' | 'upload' | 'applications' | 'status' | 'profile';
 
 @Component({
   selector: 'app-root',

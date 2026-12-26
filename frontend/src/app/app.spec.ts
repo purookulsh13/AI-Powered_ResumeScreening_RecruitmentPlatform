@@ -79,6 +79,23 @@ describe('App', () => {
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('No jobs yet');
   });
 
+  it('shows the signed-in HR profile without editable credentials', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr-test', role: 'hr' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    fixture.detectChanges();
+    const nav = fixture.nativeElement.querySelector('nav') as HTMLElement;
+    Array.from(nav.querySelectorAll('button')).find((button) => button.textContent?.includes('My Profile'))?.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const workspace = fixture.nativeElement.querySelector('.workspace') as HTMLElement;
+    expect(workspace.textContent).toContain('Login name: hr-test');
+    expect(workspace.textContent).toContain('Role: hr');
+    expect(workspace.querySelector('input')).toBeNull();
+  });
+
   it('keeps unsaved job edits on a version conflict and reloads the latest version', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
