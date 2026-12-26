@@ -77,6 +77,10 @@ class VersionInput(StrictModel):
     expected_version: int = Field(ge=1)
 
 
+class JobArchiveInput(VersionInput):
+    is_archived: bool = Field(strict=True)
+
+
 class StatusUpdate(VersionInput):
     status: ApplicationStatus
 

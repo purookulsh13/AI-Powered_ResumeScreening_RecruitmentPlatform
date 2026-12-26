@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 
 from ..db import (ROOT, acquire_analysis_lock, application_ids, change_application_status, filter_skills,
-                  matching_input, release_analysis_lock, save_matches, save_summary, summary_snapshot)
+                  job_archive_state, matching_input, release_analysis_lock, save_matches, save_summary, summary_snapshot)
 from ..schemas import ApplicationStatus, DetailsUpdate, ExperienceLabel, StatusUpdate
 from ..services import extraction, matching, summary
 from ..services.pdf_processing import read_pdf
@@ -60,8 +60,11 @@ def save_attempt(db, resume_id, result, verification, state, failure_code=None):
 @router.post("/jobs/{job_id}/applications", status_code=201)
 def upload_application(job_id: str, file: UploadFile = File(...),
                        user=Depends(require_hr), db: sqlite3.Connection = Depends(get_db)):
-    if not db.execute("SELECT 1 FROM jobs WHERE id = ?", (job_id,)).fetchone():
+    archived = job_archive_state(db, job_id)
+    if archived is None:
         raise api_error(404, "NOT_FOUND", "Job not found.")
+    if archived:
+        raise api_error(409, "JOB_ARCHIVED", "This job is archived and cannot accept new resumes.")
     if not file.filename or not file.filename.lower().endswith(".pdf") or file.content_type != "application/pdf":
         raise api_error(415, "INVALID_PDF", "Choose a PDF file.")
     data = file.file.read(MAX_PDF_BYTES + 1)
@@ -81,8 +84,11 @@ def upload_application(job_id: str, file: UploadFile = File(...),
     try:
         with db:
             db.execute("BEGIN IMMEDIATE")
-            if not db.execute("SELECT 1 FROM jobs WHERE id = ?", (job_id,)).fetchone():
+            archived = job_archive_state(db, job_id)
+            if archived is None:
                 raise api_error(404, "NOT_FOUND", "Job not found.")
+            if archived:
+                raise api_error(409, "JOB_ARCHIVED", "This job is archived and cannot accept new resumes.")
             candidate = db.execute(
                 "SELECT id FROM candidates WHERE email_normalized = ?", (email.casefold(),)
             ).fetchone() if email else None
@@ -101,8 +107,8 @@ def upload_application(job_id: str, file: UploadFile = File(...),
             with path.open("xb") as output:
                 saved = True
                 output.write(data)
-            db.execute("INSERT INTO applications (id, candidate_id, job_id) VALUES (?, ?, ?)",
-                       (application_id, candidate_id, job_id))
+            db.execute("INSERT INTO applications (id, candidate_id, job_id, uploaded_by) VALUES (?, ?, ?, ?)",
+                       (application_id, candidate_id, job_id, user["id"]))
             db.execute(
                 """INSERT INTO resumes (id, application_id, private_file_path, byte_size, content_type, processing_state, extracted_text)
                    VALUES (?, ?, ?, ?, ?, ?, ?)""",

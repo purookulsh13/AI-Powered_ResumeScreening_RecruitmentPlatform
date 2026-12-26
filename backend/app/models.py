@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     id TEXT PRIMARY KEY, title TEXT NOT NULL,
     min_experience_years REAL NOT NULL CHECK (min_experience_years >= 0),
     max_experience_years REAL NOT NULL CHECK (max_experience_years >= min_experience_years),
+    created_by TEXT REFERENCES users(id), is_archived INTEGER NOT NULL DEFAULT 0 CHECK(is_archived IN (0, 1)),
     requirements_revision INTEGER NOT NULL DEFAULT 1, version INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -43,7 +44,8 @@ CREATE TABLE IF NOT EXISTS applications (
     job_id TEXT NOT NULL REFERENCES jobs(id), status TEXT NOT NULL DEFAULT 'New'
     CHECK (status IN ('New','In Review','Shortlisted','Interview','Offer','Hired','Not Proceeding')),
     status_changed_by TEXT REFERENCES users(id), status_changed_at TEXT, version INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(candidate_id, job_id)
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, uploaded_by TEXT REFERENCES users(id),
+    UNIQUE(candidate_id, job_id)
 );
 CREATE TABLE IF NOT EXISTS analysis_locks (
     application_id TEXT PRIMARY KEY REFERENCES applications(id),

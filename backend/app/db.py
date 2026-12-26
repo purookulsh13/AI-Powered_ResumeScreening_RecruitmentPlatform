@@ -34,8 +34,50 @@ def initialize(path: Path) -> None:
         connection.executescript(SCHEMA)
         connection.execute("BEGIN IMMEDIATE")
         migrate_skills(connection)
+        job_columns = {row["name"] for row in connection.execute("PRAGMA table_info(jobs)")}
+        if "created_by" not in job_columns:
+            connection.execute("ALTER TABLE jobs ADD COLUMN created_by TEXT REFERENCES users(id)")
+        if "is_archived" not in job_columns:
+            connection.execute("ALTER TABLE jobs ADD COLUMN is_archived INTEGER NOT NULL DEFAULT 0 CHECK(is_archived IN (0, 1))")
+        application_columns = {row["name"] for row in connection.execute("PRAGMA table_info(applications)")}
+        if "uploaded_by" not in application_columns:
+            connection.execute("ALTER TABLE applications ADD COLUMN uploaded_by TEXT REFERENCES users(id)")
         if "format" not in {row["name"] for row in connection.execute("PRAGMA table_info(summaries)")}:
             connection.execute("ALTER TABLE summaries ADD COLUMN format TEXT NOT NULL DEFAULT 'legacy_ai'")
+
+
+def admin_jobs(connection: sqlite3.Connection, job_id: str | None = None) -> list[dict]:
+    rows = connection.execute(
+        """SELECT j.id, j.title, j.created_by, u.login_name AS creator_login,
+                  j.is_archived, j.version,
+                  (SELECT COUNT(*) FROM applications a WHERE a.job_id = j.id) AS application_count
+           FROM jobs j LEFT JOIN users u ON u.id = j.created_by
+           WHERE (? IS NULL OR j.id = ?) ORDER BY j.created_at DESC, j.rowid DESC""",
+        (job_id, job_id),
+    )
+    return [{**dict(row), "is_archived": bool(row["is_archived"])} for row in rows]
+
+
+def set_job_archived(connection: sqlite3.Connection, job_id: str, archived: bool,
+                     expected_version: int) -> tuple[str, dict | None]:
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        row = connection.execute("SELECT version, is_archived FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        if not row:
+            return "not_found", None
+        if row["version"] != expected_version:
+            return "stale", None
+        if bool(row["is_archived"]) != archived:
+            connection.execute(
+                "UPDATE jobs SET is_archived = ?, version = version + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (int(archived), job_id),
+            )
+        return "updated", admin_jobs(connection, job_id)[0]
+
+
+def job_archive_state(connection: sqlite3.Connection, job_id: str) -> bool | None:
+    row = connection.execute("SELECT is_archived FROM jobs WHERE id = ?", (job_id,)).fetchone()
+    return bool(row["is_archived"]) if row else None
 
 
 def authenticate_login(connection: sqlite3.Connection, name: str, password: str) -> tuple[str, sqlite3.Row | None]:

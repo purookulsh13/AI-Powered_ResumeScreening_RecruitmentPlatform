@@ -2,23 +2,28 @@
 
 **Source**: [plan.md](./plan.md), §3
 
-## Admin workspace data changes — approved, not yet implemented
+## Admin workspace data changes — implementation in progress
 
 Approved in [spec.md](./spec.md):
 
 - `jobs.created_by` references `users.id` and is nullable for historical jobs;
   `jobs.is_archived` defaults to false. Archive/restore uses the existing job version.
+  Implemented and migration-tested.
 - `applications.uploaded_by` references `users.id` and is nullable for historical
   applications. Personal application counts include only the signed-in user's uploads;
-  personal job counts include only their created jobs.
+  personal job counts include only their created jobs. Attribution is implemented; personal
+  counts are not yet implemented.
 - `audit_events`: opaque ID, nullable actor user ID, allowlisted action and target type,
   opaque target ID when known, structured allowlisted change metadata, and UTC timestamp.
   Entries are append-only and never contain arbitrary free text, candidate details, job skill
   names, filenames, credentials or resume content. Do not invent actors for failed logins.
+  Not yet implemented.
 - `platform_settings`: one platform default theme used only when no browser preference exists;
   session duration and upload limit are read-only existing configuration, not stored secrets.
+  Not yet implemented.
 - `notifications`: opaque ID, recipient Admin ID, allowlisted event type, safe event reference,
   UTC creation time and nullable read time. Each recipient's read state is separate.
+  Not yet implemented.
 
 The migration must retain all existing job, application, resume and status data and never
 backfill an unverified person. Reports can use retained creation timestamps; deleted or

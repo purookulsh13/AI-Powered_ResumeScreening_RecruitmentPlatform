@@ -3,12 +3,29 @@ import uuid
 
 from fastapi import APIRouter, Depends
 
-from ..schemas import HRCreate, HRUpdate
+from ..db import admin_jobs, set_job_archived
+from ..schemas import HRCreate, HRUpdate, JobArchiveInput
 from ..core.security import password_hash
 from .dependencies import get_db, require_admin
 from .errors import api_error
 
 router = APIRouter(prefix="/api/admin")
+
+
+@router.get("/jobs")
+def list_admin_jobs(user=Depends(require_admin), db: sqlite3.Connection = Depends(get_db)):
+    return admin_jobs(db)
+
+
+@router.patch("/jobs/{job_id}/archive")
+def archive_job(job_id: str, payload: JobArchiveInput, user=Depends(require_admin),
+                db: sqlite3.Connection = Depends(get_db)):
+    result, job = set_job_archived(db, job_id, payload.is_archived, payload.expected_version)
+    if result == "not_found":
+        raise api_error(404, "NOT_FOUND", "Job not found.")
+    if result == "stale":
+        raise api_error(409, "STALE_VERSION", "Someone else updated this record. Reload and try again.")
+    return job
 
 
 @router.get("/hr-users")

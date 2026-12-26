@@ -92,6 +92,18 @@ describe('App', () => {
       expect(app.selectedApplication?.id).toBe('scan');
     });
 
+    it('shows an archived-job upload conflict as blocked', () => {
+      const app = setup();
+      app.addFiles([pdf('one.pdf')]);
+      app.uploadResume();
+      http.expectOne('/api/jobs/job/applications').flush(
+        { error: { code: 'JOB_ARCHIVED', message: 'This job is archived.' } },
+        { status: 409, statusText: 'Conflict' },
+      );
+      expect(app.uploadQueue[0].status).toBe('Blocked');
+      expect(app.uploadQueue[0].reason).toBe('This job is archived.');
+    });
+
     it('requires an applications check and confirmation before retrying an unknown upload', () => {
       const app = setup();
       app.addFiles([pdf('unknown.pdf')]);
@@ -185,6 +197,44 @@ describe('App', () => {
     expect(page.textContent).toContain('Login name: admin');
     expect(page.textContent).toContain('Role: admin');
     expect(page.textContent).not.toContain('Initial password');
+  });
+
+  it('lets Admin archive and restore jobs using their current version', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'admin', login_name: 'admin', role: 'admin' });
+    http.expectOne('/api/admin/hr-users').flush([]);
+    fixture.componentInstance.navigateAdmin('jobs');
+    const job = { id: 'job', title: 'Engineer', created_by: null, creator_login: null,
+      is_archived: false, version: 1, application_count: 2 };
+    http.expectOne('/api/admin/jobs').flush([job]);
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Unknown');
+    fixture.componentInstance.setArchived(job);
+    const archive = http.expectOne('/api/admin/jobs/job/archive');
+    expect(archive.request.body).toEqual({ is_archived: true, expected_version: 1 });
+    archive.flush({ ...job, is_archived: true, version: 2 });
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Archived');
+    fixture.componentInstance.setArchived(fixture.componentInstance.adminJobs[0]);
+    const restore = http.expectOne('/api/admin/jobs/job/archive');
+    expect(restore.request.body).toEqual({ is_archived: false, expected_version: 2 });
+    restore.flush({ ...job, is_archived: false, version: 3 });
+  });
+
+  it('disables archived jobs in the HR upload selector', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'hr', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/jobs').flush([{ id: 'job', title: 'Engineer', is_archived: true, skills: [],
+      min_experience_years: 0, max_experience_years: 1, version: 1 }]);
+    http.expectOne('/api/applications').flush([]);
+    fixture.componentInstance.navigate('upload');
+    fixture.detectChanges();
+    const option = (fixture.nativeElement as HTMLElement)
+      .querySelector<HTMLOptionElement>('select[name="uploadJob"] option[value="job"]');
+    expect(option?.disabled).toBe(true);
+    expect(option?.textContent).toContain('Archived');
   });
 
   it('shows sign in after an unauthenticated session check', async () => {

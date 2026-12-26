@@ -17,6 +17,16 @@ interface HRUser {
   is_active: boolean;
 }
 
+interface AdminJob {
+  id: string;
+  title: string;
+  created_by: string | null;
+  creator_login: string | null;
+  is_archived: boolean;
+  version: number;
+  application_count: number;
+}
+
 interface JobSkill {
   id: string;
   catalog_skill_id: string;
@@ -32,6 +42,7 @@ interface Job {
   min_experience_years: number;
   max_experience_years: number;
   version: number;
+  is_archived?: boolean;
 }
 
 interface JobDraft {
@@ -133,7 +144,7 @@ interface UploadRow {
 }
 
 type Section = 'dashboard' | 'jobs' | 'saved' | 'upload' | 'applications' | 'status' | 'profile' | 'settings';
-type AdminSection = 'users' | 'profile';
+type AdminSection = 'users' | 'jobs' | 'profile';
 type Theme = 'light' | 'dark' | 'system';
 
 @Component({
@@ -161,6 +172,9 @@ export class App implements OnInit {
   newLoginName = '';
   newPassword = '';
   hrUsers: HRUser[] = [];
+  adminJobs: AdminJob[] = [];
+  adminJobsLoading = false;
+  adminJobsFailed = false;
   jobs: Job[] = [];
   jobsFailed = false;
   jobSearch = '';
@@ -254,6 +268,9 @@ export class App implements OnInit {
         this.changeDetector.markForCheck();
         this.user = null;
         this.hrUsers = [];
+        this.adminJobs = [];
+        this.adminJobsLoading = false;
+        this.adminJobsFailed = false;
         this.jobs = [];
         this.jobsFailed = false;
         this.jobSearch = '';
@@ -292,6 +309,46 @@ export class App implements OnInit {
       this.loadJobs();
       this.loadApplications();
     }
+  }
+
+  navigateAdmin(section: AdminSection): void {
+    this.adminSection = section;
+    this.menuOpen = false;
+    if (section === 'jobs') this.loadAdminJobs();
+  }
+
+  loadAdminJobs(): void {
+    this.error = '';
+    this.stale = false;
+    this.adminJobsLoading = true;
+    this.adminJobsFailed = false;
+    this.http.get<AdminJob[]>('/api/admin/jobs').subscribe({
+      next: (jobs) => {
+        this.adminJobs = jobs;
+        this.adminJobsLoading = false;
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => {
+        this.adminJobsLoading = false;
+        this.adminJobsFailed = true;
+        this.showError(error);
+      },
+    });
+  }
+
+  setArchived(job: AdminJob): void {
+    this.begin();
+    this.http.patch<AdminJob>(`/api/admin/jobs/${job.id}/archive`, {
+      is_archived: !job.is_archived, expected_version: job.version,
+    }).subscribe({
+      next: (updated) => {
+        this.adminJobs = this.adminJobs.map((item) => item.id === updated.id ? updated : item);
+        this.busy = false;
+        this.success = updated.is_archived ? 'Job archived.' : 'Job restored.';
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => this.showError(error),
+    });
   }
 
   loadHR(): void {
@@ -634,6 +691,7 @@ export class App implements OnInit {
         const message = typeof detail === 'object' && detail !== null && 'message' in detail
           && typeof detail.message === 'string' ? detail.message : 'The request could not be completed.';
         if (error.status === 409 && (code === 'DUPLICATE_APPLICATION' || code === 'ACTIVE_APPLICATION'
+            || code === 'JOB_ARCHIVED'
             || code === 'EMAIL_ALREADY_IN_USE')) {
           row.status = 'Blocked';
           row.reason = message;

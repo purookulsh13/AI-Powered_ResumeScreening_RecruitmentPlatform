@@ -33,7 +33,7 @@ before Angular; no placeholders.
 - [x] T041 Users & Roles: preserve fixed roles and HR create/activate/deactivate; test access.
   Existing backend role/deactivation tests pass; the Admin sidebar and read-only profile are
   component-tested.
-- [ ] T042 Jobs Management: transactional migration for attribution/archive, safe Admin job
+- [x] T042 Jobs Management: transactional migration for attribution/archive, safe Admin job
   list, versioned archive/restore and archive/upload race tests; retain existing records.
 - [ ] T043 Audit Logs: append-only allowlisted events for required actions, filters, atomic
   writes and privacy/role tests. Historical events before implementation are unavailable.

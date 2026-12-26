@@ -16,6 +16,7 @@ def get_job(db: sqlite3.Connection, job_id: str):
     if not row:
         raise api_error(404, "NOT_FOUND", "Job not found.")
     job = dict(row)
+    job["is_archived"] = bool(row["is_archived"])
     job["skills"] = [dict(skill) for skill in db.execute(
         """SELECT id, catalog_skill_id, display_name, requirement_type, weight, version
            FROM job_skills WHERE job_id = ? ORDER BY rowid""", (job_id,)
@@ -67,8 +68,8 @@ def create_job(payload: JobInput, user=Depends(require_hr), db: sqlite3.Connecti
         db.execute("BEGIN IMMEDIATE")
         skills = resolve_skills(db, payload.skills)
         db.execute(
-            "INSERT INTO jobs (id, title, min_experience_years, max_experience_years) VALUES (?, ?, ?, ?)",
-            (job_id, payload.title, payload.min_experience_years, payload.max_experience_years),
+            "INSERT INTO jobs (id, title, min_experience_years, max_experience_years, created_by) VALUES (?, ?, ?, ?, ?)",
+            (job_id, payload.title, payload.min_experience_years, payload.max_experience_years, user["id"]),
         )
         db.executemany(
             """INSERT INTO job_skills

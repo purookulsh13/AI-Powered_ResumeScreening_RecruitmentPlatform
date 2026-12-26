@@ -7,7 +7,7 @@
 They remain below only as deferred design reference. Matching, summary, status, search and the
 shared analysis lock are implemented; browser verification of search remains pending.
 
-## Admin workspace contracts — approved, not yet implemented
+## Admin workspace contracts — implementation in progress
 
 Approved in [spec.md](../spec.md). All Admin routes require
 an active Admin session and existing XSRF checks; HR receives 403. All existing candidate,
@@ -26,6 +26,7 @@ upload, review, status and resume routes remain HR-only and return 403 to Admin.
 | `PATCH /admin/notifications/{id}` | Mark only the current Admin's notification read or unread. |
 | `GET /me/recruitment-analytics` | HR only; counts scoped to the signed-in creator/uploader, excluding unknown historical attribution. |
 
+Only the two Admin job endpoints above are implemented so far; the other new routes are pending.
 `POST /jobs/{job_id}/applications` must reject an archived job with 409 `JOB_ARCHIVED`
 and no saved application, including an archive/upload race. Existing applications remain.
 Existing `/admin/hr-users` endpoints continue to manage only HR accounts. Authentication

@@ -26,10 +26,13 @@
           <span class="nav-heading">Administration</span>
           <button type="button" [class.active]="adminSection === 'users'"
             [attr.aria-current]="adminSection === 'users' ? 'page' : null"
-            (click)="adminSection = 'users'; menuOpen = false">♙ &nbsp; Users &amp; Roles</button>
+            (click)="navigateAdmin('users')">♙ &nbsp; Users &amp; Roles</button>
+          <button type="button" [class.active]="adminSection === 'jobs'"
+            [attr.aria-current]="adminSection === 'jobs' ? 'page' : null"
+            (click)="navigateAdmin('jobs')">▣ &nbsp; Jobs Management</button>
           <button type="button" [class.active]="adminSection === 'profile'"
             [attr.aria-current]="adminSection === 'profile' ? 'page' : null"
-            (click)="adminSection = 'profile'; menuOpen = false">♙ &nbsp; Admin Profile</button>
+            (click)="navigateAdmin('profile')">♙ &nbsp; Admin Profile</button>
         </nav>
       }
     </div>
@@ -50,7 +53,9 @@
       <div class="notice error" role="alert">
         {{ error }}
         @if (stale) {
-          @if (staleProfile) {
+          @if (user?.role === 'admin') {
+            <button type="button" class="secondary" (click)="loadAdminJobs()">Reload</button>
+          } @else if (staleProfile) {
             <button type="button" class="secondary" (click)="reloadProfile()">Reload</button>
           } @else {
             <button type="button" class="secondary" (click)="loadJobs(true)">Reload</button>
@@ -95,6 +100,29 @@
               </li>
             }
           </ul>
+        }
+      </section>
+      } @else if (adminSection === 'jobs') {
+      <section class="card">
+        <h2>Jobs Management</h2>
+        <p>Archived jobs cannot accept new resumes. Existing applications remain available to HR.</p>
+        @if (adminJobsLoading) { <p role="status">Loading jobs...</p> }
+        @else if (adminJobsFailed) { <p>Jobs could not be loaded. <button type="button" class="secondary" (click)="loadAdminJobs()">Retry</button></p> }
+        @else if (!adminJobs.length) { <p>No jobs yet.</p> }
+        @else {
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th scope="col">Title</th><th scope="col">Creator</th><th scope="col">Applications</th><th scope="col">State</th><th scope="col">Action</th></tr></thead>
+              <tbody>
+                @for (job of adminJobs; track job.id) {
+                  <tr><td>{{ job.title }}</td><td>{{ job.creator_login || 'Unknown' }}</td>
+                    <td>{{ job.application_count }}</td><td>{{ job.is_archived ? 'Archived' : 'Active' }}</td>
+                    <td><button type="button" class="secondary" [disabled]="busy" (click)="setArchived(job)">
+                      {{ job.is_archived ? 'Restore' : 'Archive' }}</button></td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
         }
       </section>
       } @else {
@@ -225,7 +253,7 @@
                 <tbody>
                   @for (job of filteredJobs; track job.id) {
                     <tr>
-                      <td><strong>{{ job.title }}</strong></td>
+                      <td><strong>{{ job.title }}</strong>@if (job.is_archived) { (Archived) }</td>
                       <td><div class="skill-tags">
                         @for (skill of job.skills; track skill.id) { <span>{{ skill.display_name }}</span> }
                       </div></td>
@@ -301,7 +329,7 @@
           <label>Job
             <select name="uploadJob" [(ngModel)]="uploadJobId" [disabled]="queueRunning || !!queueJobId" required>
               <option value="">Select a job</option>
-              @for (job of jobs; track job.id) { <option [value]="job.id">{{ job.title }}</option> }
+              @for (job of jobs; track job.id) { <option [value]="job.id" [disabled]="job.is_archived">{{ job.title }}{{ job.is_archived ? ' (Archived)' : '' }}</option> }
             </select>
           </label>
           <div class="upload-drop" (dragover)="$event.preventDefault()" (drop)="dropFiles($event)">

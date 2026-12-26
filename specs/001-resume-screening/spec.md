@@ -13,8 +13,8 @@
 The following is approved and implementation is in progress. Existing behavior remains in effect
 until each section is built. The supplied Admin image is a layout reference; do not build
 its unrelated mock data or features. Preserve the existing theme and responsive layout.
-Users & Roles and read-only Admin Profile are implemented and component-tested; the other
-workspace sections are not yet built.
+Users & Roles, read-only Admin Profile and Jobs Management are implemented and tested;
+the other workspace sections are not yet built.
 
 1. **Users & Roles**: Admin creates, activates and deactivates HR accounts; only the fixed
    Admin and HR roles exist. Existing deactivation and session enforcement remain.

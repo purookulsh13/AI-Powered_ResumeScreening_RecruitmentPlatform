@@ -5,6 +5,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
+from app.db import initialize
 from app.main import configure_privacy_logging, create_app
 from app.seed_admin import seed_admin
 
@@ -63,6 +64,74 @@ def test_admin_hr_roles_and_deactivation(client):
         ).status_code == 200
         login(hr, "hr", "synthetic-hr-password")
         assert hr.get("/api/jobs").status_code == 200
+
+
+def test_admin_job_archive_is_authorized_and_hides_skills(client):
+    browser, _ = client
+    _, admin_headers = create_hr(browser)
+    with TestClient(browser.app) as hr:
+        hr_headers = login(hr, "hr", "synthetic-hr-password")
+        job = hr.post("/api/jobs", headers=hr_headers, json={
+            "title": "Engineer", "skills": job_skills(hr, "Python"),
+            "min_experience_years": 0, "max_experience_years": 4,
+        }).json()
+        assert hr.get("/api/admin/jobs").status_code == 403
+        assert hr.patch(f"/api/admin/jobs/{job['id']}/archive", headers=hr_headers,
+                        json={"is_archived": True, "expected_version": 1}).status_code == 403
+        listed = browser.get("/api/admin/jobs")
+        assert listed.status_code == 200
+        row = listed.json()[0]
+        assert set(row) == {"id", "title", "created_by", "creator_login", "is_archived", "version", "application_count"}
+        assert row["creator_login"] == "hr"
+        assert row["application_count"] == 0
+        assert "Python" not in listed.text
+        url = f"/api/admin/jobs/{job['id']}/archive"
+        archived = browser.patch(url, headers=admin_headers, json={"is_archived": True, "expected_version": 1})
+        assert archived.status_code == 200
+        assert archived.json()["is_archived"] is True
+        assert browser.patch(url, headers=admin_headers, json={"is_archived": False, "expected_version": 1}).status_code == 409
+        assert browser.patch(url, headers=admin_headers, json={"is_archived": False, "expected_version": 2}).json()["is_archived"] is False
+        assert browser.post("/api/jobs", headers=admin_headers, json={}).status_code == 403
+        assert browser.get("/api/applications").status_code == 403
+
+
+def test_admin_job_migration_preserves_legacy_data_and_is_idempotent(tmp_path):
+    database = tmp_path / "legacy.db"
+    with sqlite3.connect(database) as db:
+        db.executescript("""
+            CREATE TABLE jobs (
+                id TEXT PRIMARY KEY, title TEXT NOT NULL, min_experience_years REAL NOT NULL,
+                max_experience_years REAL NOT NULL, requirements_revision INTEGER NOT NULL DEFAULT 1,
+                version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE candidates (
+                id TEXT PRIMARY KEY, email_display TEXT, email_normalized TEXT UNIQUE,
+                version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE applications (
+                id TEXT PRIMARY KEY, candidate_id TEXT NOT NULL REFERENCES candidates(id),
+                job_id TEXT NOT NULL REFERENCES jobs(id), status TEXT NOT NULL DEFAULT 'New',
+                status_changed_by TEXT REFERENCES users(id), status_changed_at TEXT,
+                version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(candidate_id, job_id)
+            );
+            INSERT INTO jobs (id, title, min_experience_years, max_experience_years, version)
+                VALUES ('job', 'Legacy job', 0, 3, 4);
+            INSERT INTO candidates (id) VALUES ('candidate');
+            INSERT INTO applications (id, candidate_id, job_id, status)
+                VALUES ('application', 'candidate', 'job', 'In Review');
+        """)
+    initialize(database)
+    initialize(database)
+    with sqlite3.connect(database) as db:
+        assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert db.execute("SELECT title, version, created_by, is_archived FROM jobs").fetchone() == (
+            "Legacy job", 4, None, 0,
+        )
+        assert db.execute("SELECT status, uploaded_by FROM applications").fetchone() == ("In Review", None)
 
 
 def test_login_and_csrf_errors(client):

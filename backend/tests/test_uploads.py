@@ -679,6 +679,37 @@ def upload(client, headers, job_id, filename="01-complete.pdf"):
                        files={"file": (filename, (FIXTURES / filename).read_bytes(), "application/pdf")})
 
 
+def test_archive_blocks_upload_and_racing_upload_without_losing_existing_application(workspace, monkeypatch):
+    client, headers, database, storage = workspace
+    monkeypatch.setattr(extraction, "extract", fake_extraction())
+    job_id = job(client, headers)
+    original = upload(client, headers, job_id)
+    assert original.status_code == 201
+    with TestClient(client.app) as admin:
+        admin.post("/api/auth/login", json={"login_name": "admin", "password": "synthetic-admin-password"})
+        admin_headers = {"X-XSRF-TOKEN": admin.cookies["XSRF-TOKEN"]}
+        url = f"/api/admin/jobs/{job_id}/archive"
+
+        def archive_during_extraction(text):
+            assert admin.patch(url, headers=admin_headers, json={
+                "is_archived": True, "expected_version": 1,
+            }).status_code == 200
+            return fake_extraction(email="other@example.test")(text)
+
+        monkeypatch.setattr(extraction, "extract", archive_during_extraction)
+        raced = upload(client, headers, job_id)
+        assert raced.status_code == 409
+        assert raced.json()["error"]["code"] == "JOB_ARCHIVED"
+        assert upload(client, headers, job_id).json()["error"]["code"] == "JOB_ARCHIVED"
+        assert admin.patch(url, headers=admin_headers, json={
+            "is_archived": False, "expected_version": 2,
+        }).status_code == 200
+    assert client.get(f"/api/applications/{original.json()['id']}").status_code == 200
+    with sqlite3.connect(database) as db:
+        assert db.execute("SELECT COUNT(*) FROM applications").fetchone()[0] == 1
+    assert len(list(storage.glob("*.pdf"))) == 1
+
+
 def test_upload_verified_fields_duplicate_and_private_resume(workspace, monkeypatch):
     client, headers, database, directory = workspace
     monkeypatch.setattr(extraction, "extract", fake_extraction())
