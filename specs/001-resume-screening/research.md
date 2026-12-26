@@ -41,8 +41,8 @@ does not claim that alternatives were experimentally tested.
 
 - **Decision**: Use the Gemini API; the user supplies the credential. Text and embedding model
   names are configurable in backend-only configuration.
-- **Rationale**: Gemini is the provider selected for structured extraction, matching, neutral
-  summaries, and optional B4 embeddings. Free-tier availability and quotas can affect
+- **Rationale**: Gemini is the provider selected for structured extraction, matching,
+  and optional B4 embeddings. Summaries are deterministic. Free-tier availability and quotas can affect
   processing; failures must remain visible and permit retry/manual entry where specified.
 - **Alternatives considered**: No other provider is approved or comparatively evaluated.
 

@@ -94,26 +94,6 @@ class MatchOutput(StrictModel):
     results: list[MatchItem]
 
 
-class SummaryOutput(StrictModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    summary_text: str = Field(min_length=1)
-    evidence_ids: list[str] = Field(json_schema_extra={"uniqueItems": True})
-
-    @field_validator("summary_text")
-    @classmethod
-    def summary_not_blank(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("Summary cannot be blank.")
-        return value
-
-    @field_validator("evidence_ids")
-    @classmethod
-    def unique_evidence_ids(cls, values: list[str]) -> list[str]:
-        if len(set(values)) != len(values):
-            raise ValueError("Evidence IDs cannot be duplicated.")
-        return values
-
-
 class Extraction(StrictModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 

@@ -51,6 +51,9 @@ not preserve access after deactivation.
 The `login_backoff` table stores a login name, failed-attempt count, and optional expiry.
 Five failures block that name for ten minutes; successful login or expiry clears the count.
 
+Existing AI-generated summaries are retained and marked Outdated until regenerated as
+deterministic summaries. A persisted summary format distinguishes the two.
+
 ### Candidate
 
 | Field | Meaning and constraint |
@@ -267,7 +270,8 @@ returns `409 STALE_VERSION` without writing, even when both numeric versions are
 | Field | Meaning and constraint |
 |---|---|
 | `application_id` | Application summarized. |
-| `summary_text`, `evidence_ids` | Neutral summary and evidence references; every returned evidence ID must exist in the current application result. |
+| `summary_text`, `evidence_json` | Neutral summary and verified evidence copied from the source match results; Outdated summaries may refer to an earlier run. |
+| `format` | `deterministic` for current-format summaries; `legacy_ai` for earlier AI-generated summaries, which are always Outdated. |
 | `source_match_run_id`, `source_correction_ids` | Canonical match and HR-correction inputs used. |
 | `job_revision`, `state` | Source job revision and freshness state; `state` is `Current` or `Outdated` when a source input changes. |
 | `input_version_snapshot` | Versions/revisions of all source inputs used to generate this summary. |

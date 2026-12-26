@@ -10,16 +10,16 @@ Repository: [AI-Powered_ResumeScreening_RecruitmentPlatform](https://github.com/
 
 Angular sends same-origin `/api` requests through its development proxy to FastAPI. The backend
 authorizes requests, stores application data in SQLite and PDFs in local storage, extracts PDF
-text with pypdf, and calls Gemini for extraction, matching and summaries. Code checks proposed
-skill evidence against the resume; HR reviews the result. Resume text and relevant profile
-data are sent to Gemini.
+text with pypdf, and calls Gemini for extraction and matching. Code verifies skill evidence
+against the resume and builds summaries from the results; HR reviews them. Resume text is
+sent to Gemini for extraction and matching.
 
 | Technology | Reason |
 |---|---|
 | Angular 21.2.28 / TypeScript | Structured UI, forms, and built-in XSRF support. |
 | FastAPI / Python 3.12 | Readable API with request validation and PDF/AI integration. |
 | SQLite and local PDF files | Persistent local use without a separate database service. |
-| Gemini API | Selected provider for structured extraction, matching and neutral summaries. |
+| Gemini API | Selected provider for structured extraction and matching. |
 | pypdf | Simple text extraction from text-based PDFs. |
 | pytest / Angular CLI | Existing backend and frontend test runners. |
 
@@ -31,18 +31,18 @@ data are sent to Gemini.
 | FR2 Job openings | Complete | Versioned jobs, required skills and experience. |
 | FR3 PDF upload | Complete | PDF validation and private storage; no OCR. |
 | FR4 Extraction | Complete | Schema validation, source checks and HR corrections. |
-| FR5 Skill comparison | Partial | Evidence is checked; changed in-flight results are discarded rather than saved Outdated. |
+| FR5 Skill comparison | Complete | Evidence is checked; changed in-flight results are saved as Outdated. |
 | FR6 Profiles and status | Complete | Versioned manual status and history. |
 | FR7 Search and filters | Partial | Backend filters tested; browser verification pending. |
-| FR8 Summary | Partial | Evidence IDs are checked, but AI wording is not guaranteed accurate or complete. |
+| FR8 Summary | Complete | Deterministic summary uses skill results, experience and verified evidence. |
 | AC1 Job and upload | Complete | Job and upload APIs tested. |
 | AC2 Review and correction | Complete | Original values and HR corrections retained. |
 | AC3 Evidence and missing skills | Complete | Evidence checked against resume text. |
 | AC4 Authorized access | Complete | Server-side role checks include PDF access. |
-| AC5 Human decisions | Partial | Status changes are manual; AI wording still requires review. |
+| AC5 Human decisions | Complete | Status changes and decisions are manual. |
 
-AI output may reflect bias or mention unsupported information despite prompt instructions.
-HR must verify evidence and wording and make every decision independently.
+AI extraction and matching may be inaccurate or biased. HR must review the source evidence
+and make every decision independently.
 
 ## Data model
 
@@ -81,7 +81,7 @@ Set the values locally; never commit or share credentials.
 | `ADMIN_LOGIN` | Initial administrator login. | Required for the admin seed command. |
 | `ADMIN_PASSWORD` | Initial administrator password. | Required for the admin seed command. |
 | `GEMINI_API_KEY` | Backend credential for Gemini. | Required for AI operations. |
-| `GEMINI_MODEL` | Gemini model used by extraction, matching and summary. | Required for AI operations. |
+| `GEMINI_MODEL` | Gemini model used by extraction and matching. | Required for AI operations. |
 | `DATABASE_PATH` | SQLite file path; default `backend/data/screening.db` when unset. | Optional. |
 | `RESUME_STORAGE_PATH` | Local PDF directory; default `backend/data/resumes` when unset. | Optional. |
 | `GEMINI_EMBEDDING_MODEL` | Reserved for deferred embeddings; not used by the app. | Optional. |
@@ -128,9 +128,9 @@ Use only [synthetic PDFs](test-data/synthetic) and ensure Gemini is configured.
 6. Generate the summary and review its evidence. Manually change the status and check its history.
 7. Filter applications by job, skill and status; check the results, then clear the filters.
 
-Live matching and summary generation have been manually checked with synthetic data.
-Automated tests mock Gemini. The complete end-to-end journey and browser filter check
-remain to be verified.
+Live matching was manually checked with synthetic data. Automated tests mock Gemini.
+The new deterministic summary, complete end-to-end journey and browser filter check
+remain to be manually verified.
 
 Automated checks, starting at the project root:
 
@@ -161,15 +161,13 @@ cd ..\frontend
 
 - Skill weights and requirement types are stored, but no score or percentage is calculated.
 - Filters are implemented and covered by component/API tests; browser verification is pending.
-- Input snapshots mark existing results Outdated after changes; in-flight output is discarded
-  when its inputs change.
 
 ### Known risks
 
 - Scanned/image-only PDFs have no readable text; HR must enter details manually.
 - Candidates without email can be duplicated; an email clash is not merged or saved.
 - Total experience is not stated unless the resume explicitly states it or HR enters it.
-- AI output can be inaccurate; HR must review verified evidence and summary wording.
+- AI output can be inaccurate; HR must review the evidence and summary.
 - SQLite and local PDF storage are for local use. Deployment would need PostgreSQL and
   persistent or object storage for resumes.
 

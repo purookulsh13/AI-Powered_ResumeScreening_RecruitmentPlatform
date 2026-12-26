@@ -183,8 +183,6 @@ def run_matching(application_id: str, user=Depends(require_hr), db: sqlite3.Conn
         outcome = save_matches(db, application_id, snapshot, inputs["requirements_revision"], results, owner)
         if outcome == "expired":
             raise api_error(409, "ANALYSIS_EXPIRED", "Analysis timed out. Run matching again.")
-        if outcome == "changed":
-            raise api_error(409, "INPUT_CHANGED", "The application changed during matching. Run matching again.")
         return get_profile(db, application_id)
 
 
@@ -202,15 +200,10 @@ def generate_summary(application_id: str, user=Depends(require_hr), db: sqlite3.
                 raise api_error(409, "MATCHING_OUTDATED", "Skill comparison is outdated. Run it again first.")
             inputs, _, _ = matching_input(db, application_id)
             snapshot = summary_snapshot(db, application_id)
-        try:
-            summary_text, evidence = summary.generate(profile)
-        except matching.AnalysisError as exc:
-            raise api_error(exc.status, exc.code, exc.message) from exc
+        summary_text, evidence = summary.generate(profile)
         outcome = save_summary(db, application_id, snapshot, inputs["requirements_revision"], summary_text, evidence, owner)
         if outcome == "expired":
             raise api_error(409, "ANALYSIS_EXPIRED", "Analysis timed out. Generate the summary again.")
-        if outcome == "changed":
-            raise api_error(409, "INPUT_CHANGED", "The application changed during summary generation. Try again.")
         return get_profile(db, application_id)
 
 

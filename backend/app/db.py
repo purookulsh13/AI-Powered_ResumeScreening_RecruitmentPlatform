@@ -34,6 +34,8 @@ def initialize(path: Path) -> None:
         connection.executescript(SCHEMA)
         connection.execute("BEGIN IMMEDIATE")
         migrate_skills(connection)
+        if "format" not in {row["name"] for row in connection.execute("PRAGMA table_info(summaries)")}:
+            connection.execute("ALTER TABLE summaries ADD COLUMN format TEXT NOT NULL DEFAULT 'legacy_ai'")
 
 
 def authenticate_login(connection: sqlite3.Connection, name: str, password: str) -> tuple[str, sqlite3.Row | None]:
@@ -191,8 +193,8 @@ def get_matches(connection: sqlite3.Connection, application_id: str) -> list[dic
     rows = connection.execute(
         """SELECT m.job_skill_id, m.skill_name, m.status, m.evidence_quote, m.verification,
                   m.source_line, m.input_snapshot
-           FROM match_results m JOIN job_skills s ON s.id = m.job_skill_id
-           WHERE m.application_id = ? ORDER BY s.rowid""",
+           FROM match_results m LEFT JOIN job_skills s ON s.id = m.job_skill_id
+           WHERE m.application_id = ? ORDER BY s.id IS NULL, s.rowid, m.rowid""",
         (application_id,),
     ).fetchall()
     if not rows:
@@ -213,8 +215,7 @@ def save_matches(connection: sqlite3.Connection, application_id: str, snapshot: 
         if not owns_analysis_lock(connection, application_id, owner_token):
             return "expired"
         _, _, current_snapshot = matching_input(connection, application_id)
-        if snapshot != current_snapshot:
-            return "changed"
+        outdated = snapshot != current_snapshot
         previous = {row["job_skill_id"]: row["version"] for row in connection.execute(
             "SELECT job_skill_id, version FROM match_results WHERE application_id = ?", (application_id,)
         )}
@@ -233,7 +234,7 @@ def save_matches(connection: sqlite3.Connection, application_id: str, snapshot: 
         if not owns_analysis_lock(connection, application_id, owner_token):
             connection.rollback()
             return "expired"
-    return "saved"
+    return "outdated" if outdated else "saved"
 
 
 def summary_snapshot(connection: sqlite3.Connection, application_id: str) -> str:
@@ -247,7 +248,7 @@ def summary_snapshot(connection: sqlite3.Connection, application_id: str) -> str
 
 def get_summary(connection: sqlite3.Connection, application_id: str) -> dict | None:
     row = connection.execute(
-        "SELECT summary_text, evidence_json, input_snapshot FROM summaries WHERE application_id = ?",
+        "SELECT summary_text, evidence_json, input_snapshot, format FROM summaries WHERE application_id = ?",
         (application_id,),
     ).fetchone()
     if not row:
@@ -255,7 +256,9 @@ def get_summary(connection: sqlite3.Connection, application_id: str) -> dict | N
     return {
         "summary_text": row["summary_text"],
         "evidence": json.loads(row["evidence_json"]),
-        "freshness": "Current" if row["input_snapshot"] == summary_snapshot(connection, application_id) else "Outdated",
+        "format": row["format"],
+        "freshness": "Current" if row["format"] == "deterministic"
+        and row["input_snapshot"] == summary_snapshot(connection, application_id) else "Outdated",
     }
 
 
@@ -265,17 +268,16 @@ def save_summary(connection: sqlite3.Connection, application_id: str, snapshot: 
         connection.execute("BEGIN IMMEDIATE")
         if not owns_analysis_lock(connection, application_id, owner_token):
             return "expired"
-        if snapshot != summary_snapshot(connection, application_id):
-            return "changed"
+        outdated = snapshot != summary_snapshot(connection, application_id)
         connection.execute(
-            """INSERT INTO summaries (application_id, summary_text, evidence_json, job_revision, input_snapshot)
-               VALUES (?, ?, ?, ?, ?)
+            """INSERT INTO summaries (application_id, summary_text, evidence_json, job_revision, input_snapshot, format)
+               VALUES (?, ?, ?, ?, ?, 'deterministic')
                ON CONFLICT(application_id) DO UPDATE SET summary_text = excluded.summary_text,
                    evidence_json = excluded.evidence_json, job_revision = excluded.job_revision,
-                   input_snapshot = excluded.input_snapshot""",
+                   input_snapshot = excluded.input_snapshot, format = excluded.format""",
             (application_id, summary_text, json.dumps(evidence), job_revision, snapshot),
         )
         if not owns_analysis_lock(connection, application_id, owner_token):
             connection.rollback()
             return "expired"
-    return "saved"
+    return "outdated" if outdated else "saved"

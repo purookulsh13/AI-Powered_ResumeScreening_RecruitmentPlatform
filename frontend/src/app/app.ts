@@ -68,6 +68,7 @@ interface SkillMatch {
 interface CandidateSummary {
   summary_text: string;
   freshness: 'Current' | 'Outdated';
+  format: 'legacy_ai' | 'deterministic';
   evidence: { id: string; skill_name: string; source_line: string }[];
 }
 
@@ -580,7 +581,9 @@ export class App implements OnInit {
       next: (application) => {
         this.changeDetector.markForCheck();
         this.busy = false;
-        this.success = 'Skill comparison completed.';
+        this.success = application.matches?.some((match) => match.freshness === 'Outdated')
+          ? 'Inputs changed during comparison. The result is Outdated; run it again.'
+          : 'Skill comparison completed.';
         if (this.selectedApplication?.id === applicationId) {
           this.selectedApplication = application;
         }
@@ -603,7 +606,9 @@ export class App implements OnInit {
       next: (updated) => {
         this.changeDetector.markForCheck();
         this.busy = false;
-        this.success = 'Summary generated.';
+        this.success = updated.summary?.freshness === 'Outdated'
+          ? 'Inputs changed during summary generation. The result is Outdated; run it again.'
+          : 'Summary generated.';
         if (this.selectedApplication?.id === application.id) this.selectedApplication = updated;
         this.loadApplications();
       },

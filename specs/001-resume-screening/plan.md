@@ -60,7 +60,7 @@ Angular UI       <---->  FastAPI application
                               |              resumes, corrections, matches,
                               |              summaries, and optional chunks/vectors)
                               |
-                              +---- Gemini API (extraction, matching, summary,
+                              +---- Gemini API (extraction, matching,
                                            and optional B4 embeddings)
 ```
 
@@ -258,9 +258,9 @@ resume and preserve earlier application data.
 9. **Apply B3 corrections and calculate B4 score**: keep HR overrides separate from AI output.
    B4 counts only verified effective matches and uses positive configured weights. Recalculate
    when weights or match corrections change. Never change status.
-10. **Generate summary**: only for a complete profile; use the effective profile, experience
-   comparison, and canonical per-skill results. Render evidence from validated stored results,
-   not new quotes from the summary generator.
+10. **Generate summary**: only for a complete profile; deterministically render every canonical
+   skill result, its verified evidence, and the experience comparison and evidence. Do not
+   generate a narrative with AI. Preserve earlier AI summaries as Outdated until regenerated.
 11. **Invalidate changed requirements**: when job skills or experience bounds change, increase
    the job revision and mark associated matches, scores, and summaries `Outdated` until
    analysis is re-run. Keep B3 corrections for unchanged normalized skills. Re-run refreshes
@@ -273,7 +273,7 @@ resume and preserve earlier application data.
     publishing. If inputs changed, mark that run's match, dependent score, or summary
     `Outdated`; do not present it as current.
     The lock expires after 90 seconds. Login is blocked for ten minutes after five failed
-    attempts per login name. Summary prompts must not use or infer protected attributes;
+    attempts per login name. Summaries do not use an AI prompt;
     logs exclude resume text and personal data, and API errors do not expose stack traces.
 
 ### Evidence normalization

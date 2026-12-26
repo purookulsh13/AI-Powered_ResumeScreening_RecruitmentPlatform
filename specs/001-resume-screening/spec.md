@@ -404,8 +404,9 @@ account preference. **Out of scope**: Additional themes or animated transitions.
 - **Given** a quote that fails verification, **When** the summary is displayed, **Then** it is marked “unverified” and is not stated as proof.
 - **Given** an incomplete profile, **When** HR requests a summary, **Then** no evaluation summary is generated until the required details are supplied.
 - **Given** any summary, **When** it is displayed, **Then** it is decision support only and contains no automatic hiring decision, rejection, or final ranking.
-- **Given** a summary prompt, **When** it is sent to the AI, **Then** it instructs the model
-  not to use or infer protected attributes.
+- **Given** a summary, **When** it is generated, **Then** it is assembled deterministically
+  from the canonical results and experience comparison, without an AI-generated narrative.
+  Existing AI summaries are marked Outdated until regenerated.
 - **Given** summary generation is running, **When** any input used by that run changes before it completes, **Then** the resulting summary is marked “Outdated” and is not presented as current.
 - **Given** matching or summary is already running for an application, **When** another matching or summary is requested for it, **Then** reject the second request with “Analysis in progress”; release the lock on success, failure, or timeout.
 

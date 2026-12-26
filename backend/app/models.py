@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS match_results (
 CREATE TABLE IF NOT EXISTS summaries (
     application_id TEXT PRIMARY KEY REFERENCES applications(id),
     summary_text TEXT NOT NULL, evidence_json TEXT NOT NULL,
-    job_revision INTEGER NOT NULL, input_snapshot TEXT NOT NULL
+    job_revision INTEGER NOT NULL, input_snapshot TEXT NOT NULL,
+    format TEXT NOT NULL DEFAULT 'legacy_ai'
 );
 """
