@@ -104,4 +104,60 @@ describe('App', () => {
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('HR corrected');
   });
+
+  it('runs matching and shows verified evidence, missing skills and experience', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    const application = {
+      id: 'application', job_id: 'job', job_title: 'Engineer', status: 'New',
+      candidate_version: 1, correction_version: 1, processing_state: 'COMPLETED', failure_code: null,
+      original: {}, effective: { name: 'Synthetic', phone: '555-0101', skills: ['Python'] },
+      corrections: {}, verification: {}, missing: [], has_readable_text: true,
+      experience: { label: 'Within range', source_line: 'Total experience: 4 years' },
+      matches: [],
+    };
+    const app = fixture.componentInstance;
+    app.showApplication(application);
+    app.runMatching();
+    http.expectOne('/api/applications/application/matching').flush({
+      ...application, matches: [
+        { job_skill_id: 'one', skill_name: 'Python', status: 'matched', verification: 'verified',
+          source_line: 'Skills: Python', evidence_quote: 'Python', freshness: 'Current' },
+        { job_skill_id: 'two', skill_name: 'SQL', status: 'not_found', verification: null,
+          source_line: null, evidence_quote: null, freshness: 'Current' },
+      ],
+    });
+    http.expectOne('/api/applications').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const content = (fixture.nativeElement as HTMLElement).textContent;
+    expect(content).toContain('Matched (verified)');
+    expect(content).toContain('Skills: Python');
+    expect(content).toContain('Not found in resume');
+    expect(content).toContain('Within range');
+  });
+
+  it('labels outdated and unverified evidence and explains unreadable resumes', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    fixture.componentInstance.showApplication({
+      id: 'application', job_id: 'job', job_title: 'Engineer', status: 'New',
+      candidate_version: 1, correction_version: 1, processing_state: 'NO_READABLE_TEXT', failure_code: null,
+      original: {}, effective: {}, corrections: {}, verification: {}, missing: [], has_readable_text: false,
+      matches: [{ job_skill_id: 'one', skill_name: 'Python', status: 'unverified', verification: 'unverified',
+        source_line: null, evidence_quote: 'invented text', freshness: 'Outdated' }],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const content = (fixture.nativeElement as HTMLElement).textContent;
+    expect(content).toContain('Outdated');
+    expect(content).toContain('Unverified quote: invented text');
+    expect(content).toContain('Cannot verify - no readable text');
+  });
 });

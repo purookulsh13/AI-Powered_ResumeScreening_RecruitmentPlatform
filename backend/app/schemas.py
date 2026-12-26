@@ -78,6 +78,19 @@ class StatusUpdate(VersionInput):
     status: Literal["New", "In Review", "Shortlisted", "Interview", "Offer", "Hired", "Not Proceeding"]
 
 
+class MatchItem(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    required_skill: str
+    status: Literal["matched", "not_found"]
+    evidence_passage_id: str | None
+    evidence_quote: str | None
+
+
+class MatchOutput(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    results: list[MatchItem]
+
+
 class Extraction(StrictModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 

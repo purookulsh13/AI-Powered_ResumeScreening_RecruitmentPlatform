@@ -7,9 +7,9 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
-from ..db import ROOT, change_application_status
+from ..db import ROOT, change_application_status, matching_input, save_matches
 from ..schemas import DetailsUpdate, StatusUpdate
-from ..services import extraction
+from ..services import extraction, matching
 from ..services.pdf_processing import read_pdf
 from ..services.profile import candidate_reference, get_profile
 from .dependencies import get_db, require_hr
@@ -131,6 +131,21 @@ def update_status(application_id: str, payload: StatusUpdate, user=Depends(requi
         raise api_error(404, "NOT_FOUND", "Application not found.")
     if result == "stale":
         raise api_error(409, "STALE_VERSION", "Someone else updated this record. Reload and try again.")
+    return get_profile(db, application_id)
+
+
+@router.post("/applications/{application_id}/matching")
+def run_matching(application_id: str, user=Depends(require_hr), db: sqlite3.Connection = Depends(get_db)):
+    profile = get_profile(db, application_id)
+    if profile["missing"]:
+        raise api_error(409, "INCOMPLETE_PROFILE", "Complete the candidate details before matching.")
+    inputs, skills, snapshot = matching_input(db, application_id)
+    try:
+        results = matching.compare(skills, inputs["extracted_text"])
+    except matching.MatchingError as exc:
+        raise api_error(exc.status, exc.code, exc.message) from exc
+    if not save_matches(db, application_id, snapshot, inputs["requirements_revision"], results):
+        raise api_error(409, "INPUT_CHANGED", "The application changed during matching. Run matching again.")
     return get_profile(db, application_id)
 
 

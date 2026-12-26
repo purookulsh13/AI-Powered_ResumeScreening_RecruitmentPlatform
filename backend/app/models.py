@@ -57,4 +57,13 @@ CREATE TABLE IF NOT EXISTS field_corrections (
     corrected_values TEXT NOT NULL DEFAULT '{}', version INTEGER NOT NULL DEFAULT 1,
     editor_id TEXT REFERENCES users(id), edited_at TEXT
 );
+CREATE TABLE IF NOT EXISTS match_results (
+    application_id TEXT NOT NULL REFERENCES applications(id),
+    job_skill_id TEXT NOT NULL, skill_name TEXT NOT NULL,
+    status TEXT NOT NULL, raw_ai_label TEXT, evidence_quote TEXT, verification TEXT,
+    source_line TEXT, job_revision INTEGER NOT NULL,
+    input_snapshot TEXT NOT NULL, matching_run_id TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (application_id, job_skill_id)
+);
 """

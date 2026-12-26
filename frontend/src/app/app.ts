@@ -54,6 +54,16 @@ interface ProfileValues {
   experience_evidence?: string | null;
 }
 
+interface SkillMatch {
+  job_skill_id: string;
+  skill_name: string;
+  status: 'matched' | 'not_found' | 'unverified' | 'no_readable_text';
+  evidence_quote: string | null;
+  verification: 'verified' | 'unverified' | null;
+  source_line: string | null;
+  freshness: 'Current' | 'Outdated';
+}
+
 interface Application {
   id: string;
   job_id: string;
@@ -74,6 +84,9 @@ interface Application {
     skills?: (Verification & { value: string })[];
   };
   missing: string[];
+  has_readable_text?: boolean;
+  experience?: { label: string; source_line: string | null };
+  matches?: SkillMatch[];
 }
 
 interface ProfileDraft {
@@ -459,6 +472,24 @@ export class App implements OnInit {
         this.showError(error);
         this.staleProfile = this.stale;
       },
+    });
+  }
+
+  runMatching(): void {
+    if (!this.selectedApplication) return;
+    const applicationId = this.selectedApplication.id;
+    this.begin();
+    this.http.post<Application>(`/api/applications/${applicationId}/matching`, {}).subscribe({
+      next: (application) => {
+        this.changeDetector.markForCheck();
+        this.busy = false;
+        this.success = 'Skill comparison completed.';
+        if (this.selectedApplication?.id === applicationId) {
+          this.selectedApplication = application;
+        }
+        this.loadApplications();
+      },
+      error: (error: HttpErrorResponse) => this.showError(error),
     });
   }
 

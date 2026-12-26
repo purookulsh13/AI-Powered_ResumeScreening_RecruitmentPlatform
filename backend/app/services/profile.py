@@ -2,7 +2,7 @@ import json
 import sqlite3
 
 from ..api.errors import api_error
-from ..db import application_status_history
+from ..db import application_status_history, get_matches
 
 
 def experience_label(years: float | None, minimum: float, maximum: float) -> str:
@@ -70,6 +70,7 @@ def get_profile(db: sqlite3.Connection, application_id: str) -> dict:
         "original": original, "verification": verification, "corrections": corrections,
         "effective": effective, "missing": missing, "has_readable_text": bool(row["extracted_text"].strip()),
         "status_history": application_status_history(db, application_id),
+        "matches": get_matches(db, application_id),
         "experience": {
             "label": experience_label(effective.get("total_experience_years"),
                                       row["min_experience_years"], row["max_experience_years"]),
