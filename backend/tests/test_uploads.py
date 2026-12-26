@@ -36,6 +36,10 @@ FIXTURES = Path(__file__).resolve().parents[2] / "test-data" / "synthetic"
         ("Built .NET and Node.js", "Built .NET", ".NET", [], True),
         ("Built .NET and Node.js", "and Node.js", "Node.js", [], True),
         ("Used Python", "Used JavaScript", "JavaScript", ["JS"], False),
+        ("Built retrieval augmented generation", "retrieval augmented generation",
+         "Retrieval-Augmented Generation", ["RAG"], True),
+        ("Worked with large language models", "large language models",
+         "Large Language Model", ["LLM"], True),
         ("JavaScript appears elsewhere.\nWorked on SQL", "Worked on SQL", "JavaScript", ["JS"], False),
     ],
 )
@@ -106,6 +110,22 @@ def test_matching_unverified_and_invalid_output_preserves_previous(workspace, mo
     monkeypatch.setattr(matching, "request_matches", lambda skills, aliases, text: {"results": []})
     assert client.post(url, headers=headers).status_code == 502
     assert client.get(f"/api/applications/{profile['id']}").json()["matches"][0] == result
+
+
+def test_alias_change_marks_existing_matches_outdated(workspace, monkeypatch):
+    from app.services import matching
+
+    client, headers, _, _ = workspace
+    monkeypatch.setattr(extraction, "extract", fake_extraction())
+    profile = upload(client, headers, job(client, headers)).json()
+    monkeypatch.setattr(matching, "request_matches", lambda skills, aliases, text: {
+        "results": [{"required_skill": "Python", "status": "matched",
+                     "evidence_passage_id": "resume", "evidence_quote": "Python"}],
+    })
+    url = f"/api/applications/{profile['id']}"
+    assert client.post(f"{url}/matching", headers=headers).json()["matches"][0]["freshness"] == "Current"
+    assert client.post("/api/skills", headers=headers, json={"name": "Python", "aliases": ["PyLang"]}).status_code == 200
+    assert client.get(url).json()["matches"][0]["freshness"] == "Outdated"
 
 
 def test_matching_rejects_missing_result_when_skill_is_in_resume(workspace, monkeypatch):
@@ -556,7 +576,7 @@ def test_job_change_during_analysis_saves_results_outdated(workspace, monkeypatc
 
 
 def test_search_combines_filters_and_matches_any_profile_skill(workspace, monkeypatch):
-    client, headers, _, _ = workspace
+    client, headers, database, _ = workspace
     first_job = job(client, headers)
     second_job = job(client, headers, "Another role")
     def extracting(skills):
@@ -571,6 +591,10 @@ def test_search_combines_filters_and_matches_any_profile_skill(workspace, monkey
     second = upload(client, headers, first_job).json()
     monkeypatch.setattr(extraction, "extract", extracting(["Python"]))
     third = upload(client, headers, second_job).json()
+    with sqlite3.connect(database) as db:
+        db.executemany("UPDATE resumes SET extracted_text = ? WHERE application_id = ?", [
+            ("Used JS", first["id"]), ("Used SQL", second["id"]), ("Used Python", third["id"]),
+        ])
     client.patch(f"/api/applications/{first['id']}/status", headers=headers,
                  json={"status": "In Review", "expected_version": 1})
     client.patch(f"/api/applications/{second['id']}/details", headers=headers,
@@ -596,21 +620,54 @@ def test_search_combines_filters_and_matches_any_profile_skill(workspace, monkey
     assert third["status"] == "New"
 
 
-def test_search_uses_corrected_skills_and_rejects_invalid_filters(workspace, monkeypatch):
-    client, headers, _, _ = workspace
+def test_search_requires_resume_evidence_and_rejects_invalid_filters(workspace, monkeypatch):
+    client, headers, database, _ = workspace
     monkeypatch.setattr(extraction, "extract", fake_extraction())
     profile = upload(client, headers, job(client, headers)).json()
     client.patch(f"/api/applications/{profile['id']}/details", headers=headers,
                  json={"expected_version": 1, "skills": ["JS"]})
+    with sqlite3.connect(database) as db:
+        db.execute("UPDATE resumes SET extracted_text = 'Used Python' WHERE application_id = ?", (profile["id"],))
     js_id = next(item["id"] for item in client.get("/api/skills").json() if item["display_name"] == "JavaScript")
     result = client.get("/api/applications", params={"skill_id": js_id}).json()
-    assert [item["id"] for item in result] == [profile["id"]]
-    assert result[0]["filter_skill_matches"] == ["JavaScript"]
+    assert result == []
     assert client.get("/api/applications", params={"skill_id": "not-a-catalog-skill"}).status_code == 422
     assert client.get("/api/applications", params={"status": "Not a status"}).status_code == 422
     assert client.get("/api/applications", params={"experience": "Not a label"}).status_code == 422
     with TestClient(client.app) as anonymous:
         assert anonymous.get("/api/applications", params={"skill_id": js_id}).status_code == 401
+
+
+def test_ambiguous_abbreviation_is_unverified_in_filter_and_matching(workspace, monkeypatch):
+    from app.services import matching
+
+    client, headers, database, _ = workspace
+    monkeypatch.setattr(extraction, "extract", fake_extraction())
+    catalog = client.get("/api/skills", params={"q": "BA"}).json()
+    skill = next(item for item in catalog if item["display_name"] == "Business Analysis")
+    response = client.post("/api/jobs", headers=headers, json={
+        "title": "Synthetic", "skills": [{"catalog_skill_id": skill["id"],
+                    "requirement_type": "must_have", "weight": 1}],
+        "min_experience_years": 0, "max_experience_years": 4,
+    })
+    profile = upload(client, headers, response.json()["id"]).json()
+    with sqlite3.connect(database) as db:
+        db.execute("UPDATE resumes SET extracted_text = ? WHERE application_id = ?",
+                   ("BA in literature\nUsed Python", profile["id"]))
+    result = client.get("/api/applications", params={"skill_id": skill["id"]}).json()
+    assert result[0]["filter_skill_evidence"] == [{
+        "name": "Business Analysis", "source_line": "BA in literature", "verification": "unverified",
+    }]
+    monkeypatch.setattr(matching, "request_matches", lambda skills, aliases, text: {
+        "results": [{"required_skill": "Business Analysis", "status": "not_found",
+                     "evidence_passage_id": None, "evidence_quote": None}],
+    })
+    match = client.post(f"/api/applications/{profile['id']}/matching", headers=headers).json()["matches"][0]
+    assert match["status"] == "unverified"
+    assert match["source_line"] == "BA in literature"
+    with sqlite3.connect(database) as db:
+        db.execute("UPDATE resumes SET extracted_text = 'Bad example' WHERE application_id = ?", (profile["id"],))
+    assert client.get("/api/applications", params={"skill_id": skill["id"]}).json() == []
 
 
 def test_manual_status_history_stale_and_access(workspace, monkeypatch):

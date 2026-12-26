@@ -13,9 +13,9 @@ from ..db import (ROOT, acquire_analysis_lock, application_ids, change_applicati
                   save_matches, save_summary, summary_snapshot)
 from ..schemas import ApplicationStatus, DetailsUpdate, ExperienceLabel, StatusUpdate
 from ..services import extraction, matching, summary
+from ..services.evidence import catalog_skill_evidence
 from ..services.pdf_processing import MAX_PDF_BYTES, read_pdf
 from ..services.profile import candidate_reference, get_profile
-from ..services.skills import normalize_skill
 from .dependencies import get_db, require_hr
 from .errors import api_error
 
@@ -139,14 +139,21 @@ def list_applications(job_id: str | None = None, status: ApplicationStatus | Non
         profile = get_profile(db, application_id)
         if experience and profile["experience"]["label"] != experience:
             continue
-        candidate_skills = {normalize_skill(skill) for skill in profile["effective"].get("skills") or []}
-        matched = [
-            skill["name"] for skill in selected
-            if any(normalize_skill(variant) in candidate_skills for variant in skill["variants"])
-        ]
+        evidence = []
+        if selected:
+            row = db.execute("SELECT extracted_text FROM resumes WHERE application_id = ?", (application_id,)).fetchone()
+            text = row["extracted_text"] if row else ""
+            for skill in selected:
+                line, state = catalog_skill_evidence(
+                    text, skill["name"], skill["aliases"], skill["ambiguous_aliases"],
+                )
+                if line:
+                    evidence.append({"name": skill["name"], "source_line": line, "verification": state})
+        matched = [item["name"] for item in evidence]
         if selected and not matched:
             continue
         profile["filter_skill_matches"] = matched
+        profile["filter_skill_evidence"] = evidence
         results.append(profile)
     return results
 

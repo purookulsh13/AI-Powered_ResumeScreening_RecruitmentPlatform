@@ -158,6 +158,7 @@ interface Application {
   matches?: SkillMatch[];
   summary?: CandidateSummary | null;
   filter_skill_matches?: string[];
+  filter_skill_evidence?: { name: string; source_line: string; verification: 'verified' | 'unverified' }[];
   status_history?: {
     old_status: string;
     new_status: string;

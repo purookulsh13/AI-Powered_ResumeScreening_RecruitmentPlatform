@@ -1051,10 +1051,12 @@ describe('App', () => {
     request.flush([{
       id: 'application', job_id: 'job-one', job_title: 'Engineer', status: 'In Review', version: 1,
       effective: { name: 'Synthetic' }, filter_skill_matches: ['JavaScript'],
+      filter_skill_evidence: [{ name: 'JavaScript', source_line: 'Used JS', verification: 'verified' }],
     }]);
     await fixture.whenStable();
     fixture.detectChanges();
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Selected profile skills: JavaScript');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('JavaScript — Verified');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Source: Used JS');
     app.clearFilters();
     const unfiltered = http.expectOne('/api/applications');
     expect(unfiltered.request.params.keys()).toHaveLength(0);

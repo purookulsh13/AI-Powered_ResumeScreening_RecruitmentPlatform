@@ -10,7 +10,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from .core.security import password_hash
 from .models import SCHEMA
-from .services.skills import migrate_skills
+from .services.skills import ambiguous_aliases, migrate_skills
 
 ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(ROOT / ".env")
@@ -397,7 +397,8 @@ def filter_skills(connection: sqlite3.Connection, skill_ids: list[str]) -> list[
         aliases = [row["display_alias"] for row in connection.execute(
             "SELECT display_alias FROM skill_aliases WHERE skill_id = ?", (skill_id,)
         )]
-        results.append({"name": skill["display_name"], "variants": [skill["display_name"], *aliases]})
+        results.append({"name": skill["display_name"], "aliases": aliases,
+                        "ambiguous_aliases": ambiguous_aliases(connection, skill_id)})
     return results
 
 
@@ -442,7 +443,9 @@ def matching_input(connection: sqlite3.Connection, application_id: str) -> tuple
         raise LookupError("Application not found.")
     skills = []
     for skill in connection.execute(
-        "SELECT id, catalog_skill_id, display_name, version FROM job_skills WHERE job_id = ? ORDER BY rowid",
+        """SELECT j.id, j.catalog_skill_id, j.display_name, j.version, c.display_name AS canonical_name
+           FROM job_skills j JOIN skill_catalog c ON c.id = j.catalog_skill_id
+           WHERE j.job_id = ? ORDER BY j.rowid""",
         (row["job_id"],),
     ):
         entry = dict(skill)
@@ -450,11 +453,14 @@ def matching_input(connection: sqlite3.Connection, application_id: str) -> tuple
             "SELECT display_alias FROM skill_aliases WHERE skill_id = ? ORDER BY display_alias",
             (skill["catalog_skill_id"],),
         )]
+        if entry["canonical_name"] != entry["display_name"]:
+            entry["aliases"].insert(0, entry["canonical_name"])
+        entry["ambiguous_aliases"] = ambiguous_aliases(connection, skill["catalog_skill_id"])
         skills.append(entry)
     snapshot = json.dumps({
         "job_revision": row["requirements_revision"], "candidate_version": row["candidate_version"],
         "correction_version": row["correction_version"], "extraction_id": row["extraction_id"],
-        "skills": [(skill["id"], skill["version"]) for skill in skills],
+        "skills": [(skill["id"], skill["version"], skill["aliases"], skill["ambiguous_aliases"]) for skill in skills],
     }, sort_keys=True)
     return dict(row), skills, snapshot
 

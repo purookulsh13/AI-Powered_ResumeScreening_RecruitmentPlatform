@@ -171,6 +171,17 @@ the seven approved statuses and multi-job rule are unchanged.
 **User story**: As HR, I want to find and select individual skills so job requirements and
 later skill filters and corrections are explicit.
 
+**Approved change, 2026-12-26 — implemented**: Expand the catalog across technical,
+business and interpersonal skills. Search names and aliases ignoring case, spacing, hyphens
+and plurals; tolerate small typos only for longer terms. Show canonical names with abbreviations
+and present all meanings of an ambiguous abbreviation. On no catalog match, request a
+schema-validated Gemini suggestion using only the typed term; label it as AI-generated and
+save it only when HR selects it. Offer manual addition last. Do not silently duplicate aliases.
+Stop migration and report conflicting existing entries without merging or losing jobs.
+Matching and candidate filtering use whole-word catalog aliases and resume-line evidence;
+ambiguous abbreviated evidence is unverified and included for HR review. A corrected skill
+without a matching resume line does not satisfy the skill filter.
+
 **Acceptance criteria**:
 
 - **Given** the job form, **When** HR types a skill or an alias, **Then** matching catalog
@@ -189,7 +200,7 @@ later skill filters and corrections are explicit.
   Escape, **Then** suggestions, selection, last-chip removal, and closing are keyboard
   operable and announced with accessible combobox/listbox semantics.
 - **Given** a candidate skill filter or B3 override screen is implemented, **When** it needs
-  skill selection, **Then** reuse this picker without changing its matching/evidence rules.
+  skill selection, **Then** reuse this picker; B3 remains deferred.
 - **Given** HR corrects extracted profile skills, **When** the picker is shown, **Then**
   existing extracted or corrected skill text is retained without automatically adding it to
   the catalog; additional skills require explicit selection.
@@ -430,9 +441,8 @@ is proposed above and is not yet implemented.
 
 - **Given** the shared candidate workspace, **When** HR searches or filters by job, skill, or application status, **Then** results match the selected criteria.
 - **Given** one or more selected skills, **When** HR applies the skill filter, **Then** an
-  application is included if any selected skill appears in its effective extracted/HR-corrected
-  profile skills, including listed aliases. Show which selected skills matched; extracted
-  profile skills may be unverified and are not represented as verified job matches.
+  application is included if any selected skill or listed alias occurs as a whole term in its
+  resume. Show the source line and label ambiguous abbreviations unverified for HR review.
 - **Given** job, status, skill, or experience filters are combined, **When** HR applies them,
   **Then** the selected filter categories are combined with AND; selected skills use OR.
   Do not rank results or provide a match-all toggle.

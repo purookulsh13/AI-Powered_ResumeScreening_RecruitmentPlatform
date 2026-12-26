@@ -114,11 +114,16 @@ Job edits use `Job.version`; skill/range changes also increment `requirements_re
 
 ### SkillCatalog and SkillAlias
 
-`SkillCatalog` stores an ID, canonical display name and unique trimmed, case-folded name.
-An authenticated HR user's explicit Add selection creates an entry; the first-entered casing
-is retained. `SkillAlias` maps explicitly listed normalized variants, including JS to
-JavaScript, to a catalog entry. Search is case-insensitive and matches prefixes of names or
-aliases. Unknown skills are not implicitly created by saving a job.
+**Approved change, implemented**: catalog entries gain a category and aliases may
+refer to multiple canonical entries. An alias tied to multiple meanings is ambiguous.
+Existing job and catalog IDs remain unchanged; migration stops with a conflict report instead
+of merging ambiguous existing identities. AI proposals remain transient until HR confirms.
+
+`SkillCatalog` stores an ID, canonical display name, category and unique trimmed, case-folded
+name. `SkillAlias` maps a variant and catalog ID; several entries may share an abbreviation.
+Search also normalizes spacing, hyphens and simple plurals and tolerates limited long-term typos.
+An authenticated HR user's explicit selection creates an entry; unknown skills are not
+implicitly created by saving a job.
 
 ### JobSkill
 

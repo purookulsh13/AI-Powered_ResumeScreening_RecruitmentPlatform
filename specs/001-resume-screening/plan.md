@@ -5,6 +5,15 @@
 
 **Status**: Admin workspace implemented and automatically tested; manual UI verification remains.
 
+## Approved skill-search and evidence change — implemented
+
+Back up SQLite before changes. Add categories and shared aliases while preserving existing IDs
+and job links; stop and report conflicting legacy identities rather than merging them. Extend
+catalog search, a strictly validated backend-only Gemini fallback, and explicit confirmation in
+the existing picker. Reuse catalog aliases for whole-word matching and resume-evidence filtering,
+including unverified ambiguous abbreviations. Add focused migration, API, matching and picker
+tests; update documentation without new dependencies.
+
 ## Admin workspace expansion — approved
 
 Implement the approved scope in [spec.md](./spec.md) in the stated order.
@@ -149,7 +158,7 @@ state returns 409 even when the numeric versions coincide. A job edit is guarded
 Job.version and increments any changed existing JobSkill.version; a new skill starts at 1.
 Job deletion and independent skill-weight edits also require their respective expected versions.
 
-### Existing skill picker and deferred expansion
+### Skill picker and catalog
 
 The completed skill picker uses a persistent, normalized skill catalog and explicit aliases. A job-skill
 references its catalog entry and stores its informational requirement type and existing
@@ -165,8 +174,10 @@ user and job; deleting a job removes its bookmarks. Do not change application st
 `Hired` and `Not Proceeding` remain the closed values. Status changes remain explicit HR
 actions. T022–T029 (B3/B4) remain deferred.
 
-The shared Angular picker debounces authenticated catalog prefix searches, including aliases;
-preserves the first-entered casing of explicitly added names; and provides keyboard/ARIA
+The shared Angular picker debounces authenticated catalog searches, including aliases and
+limited long-term typo matching, and requests an unsaved AI suggestion only when there are
+no catalog matches. HR must explicitly select the suggestion or manual Add. The picker
+preserves the first-entered casing of explicitly added names and provides keyboard/ARIA
 interaction, duplicate prevention, type and weight controls. Use the same picker in the
 existing profile skill correction and the candidate skill filter. B3 override is deferred.
 Profile corrections retain pre-existing free-text skills without automatically registering
@@ -219,9 +230,9 @@ editing, deletion and bookmark actions. No database or API changes are needed.
 
 1. Sign in.
 2. Dashboard and job form: shared jobs, sequential multi-PDF upload, and job/skill/status filters.
-   The explicit optional experience filter starts off. Candidate skill filtering checks
-   effective profile skills and listed aliases, matches any selected skill, and shows which
-   selected skills matched; job, status and experience criteria combine with it using AND.
+   The explicit optional experience filter starts off. Candidate skill filtering checks resume
+   lines for whole-term catalog aliases, matches any selected skill, and shows evidence and
+   verification state; job, status and experience criteria combine with it using AND.
    The job form uses the shared skill picker and preserves the deletion rule.
    The upload queue makes one existing API request at a time, keeps per-file results, and
    uses the existing extraction-retry endpoint for saved applications. An uncertain upload
@@ -320,8 +331,8 @@ resume and preserve earlier application data.
 
 - For name, email, and phone, normalize case and whitespace; phone comparison also ignores
   display separators.
-- For skills, require the term or an explicit alias as a whole word. The small explicit alias
-  list includes `JS` / `JavaScript`; do not infer an unlisted alias.
+- For skills, require the term or a catalog alias as a whole word; normalize case, spacing,
+  hyphens and simple plurals. Ambiguous abbreviation-only evidence is unverified.
 - Check complete skill names including `C`, `C++`, `C#`, `.NET`, and `Node.js`; `C` must not
   match within `C++` or `C#`. Use boundaries appropriate to punctuation-bearing skill names.
 - For quote presence, case-fold and replace whitespace runs (including line breaks) with one

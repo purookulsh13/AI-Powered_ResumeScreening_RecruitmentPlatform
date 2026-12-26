@@ -37,6 +37,13 @@ candidate details, resume text, filenames, job skill names, credentials or arbit
 
 ## API Conventions
 
+**Approved skill-search change, implemented**: HR search supports normalized aliases,
+plural forms and limited long-term typos. An authenticated backend suggestion request sends only
+the typed term to Gemini and returns validated, unsaved name, aliases and category. Explicit
+confirmation creates the catalog entry. Candidate skill filtering returns whole-word resume-line
+evidence and labels ambiguous abbreviated matches unverified; corrected skills without source
+evidence do not satisfy the filter.
+
 - Routes are under `/api`.
 - JSON request and response bodies use explicit schemas; unknown input fields are rejected.
 - Resume upload uses multipart form data.
@@ -63,8 +70,9 @@ candidate details, resume text, filenames, job skill names, credentials or arbit
 | `POST /admin/hr-users` | Admin | Login name and initial password. | Create HR account; duplicate login name is rejected. |
 | `PATCH /admin/hr-users/{user_id}` | Admin | Activate or deactivate account. | Updated activation state; deactivation is enforced on the next protected request. |
 | `GET /jobs` | HR | Optional query parameters are not specified. | Shared jobs and required skills/experience ranges, including `Job.version` and each `JobSkill.version`. |
-| `GET /skills?q=...` | HR | Search case-insensitive canonical-name and alias prefixes. | Canonical catalog entries; `JS` finds `JavaScript`. |
-| `POST /skills` | HR | Explicitly selected, trimmed new skill name. | Create or identify its canonical catalog entry; do not silently create entries from job input. |
+| `GET /skills?q=...` | HR | Search normalized names and aliases, with limited long-term typo matching. | Canonical entries, category and aliases, including all catalog meanings of an abbreviation. |
+| `POST /skills/suggest` | HR | Typed term only; used when catalog search has no matches. | Validated unsaved AI name, aliases and category, or an explicit error. |
+| `POST /skills` | HR | Explicitly confirmed name and optional aliases and category. | Create or identify its canonical entry; conflicts return 409. |
 | `GET /jobs/saved` | HR | No account ID supplied by the client. | Only jobs bookmarked by the current HR user. |
 | `PUT /jobs/{job_id}/saved` | HR | No account ID supplied by the client. | Bookmark this shared job for the current HR user. |
 | `DELETE /jobs/{job_id}/saved` | HR | No account ID supplied by the client. | Remove only the current HR user's bookmark. |
@@ -72,7 +80,7 @@ candidate details, resume text, filenames, job skill names, credentials or arbit
 | `PATCH /jobs/{job_id}` | HR | Edited title, skills, and/or experience bounds, plus `expected_version` for the job. | Atomically update only if the job version matches, then increment it. A changed existing skill also increments its `JobSkill.version`; a new skill starts at 1. Skill/range changes increment revision and mark associated matches, scores, and summaries `Outdated`. |
 | `DELETE /jobs/{job_id}` | HR | JSON body with `expected_version`; explicit UI confirmation precedes request. | Atomically delete only if the version matches and there are no applications; otherwise return 409. |
 | `POST /jobs/{job_id}/applications` | HR | PDF upload; maximum 20 MB. | Application, extraction state, and missing details, or a conflict explaining why no profile/application was created. Newly created editable Candidate, Application, and correction-state records start at version 1. Stage and process before committing a candidate link so blocked uploads can discard the PDF without stored changes. |
-| `GET /applications` | HR | Optional `job_id`, `status`, repeated `skill_id` catalog IDs and `experience` label. Skill IDs use OR against effective profile skills and aliases; other supplied categories use AND. Experience filtering is off unless requested. B4 score sort is deferred. | Matching application list, including editable versions and `filter_skill_matches` (selected canonical skill names found in the profile); no automatic exclusion, cutoff or ranking. Unknown skill IDs are rejected. |
+| `GET /applications` | HR | Optional `job_id`, `status`, repeated `skill_id` catalog IDs and `experience` label. Skills use OR against whole-term resume evidence; other categories use AND. | Applications with `filter_skill_matches` and `filter_skill_evidence` (name, source line and verification); no automatic decision or ranking. Unknown skill IDs are rejected. |
 | `GET /applications/{application_id}` | HR | No body. | Application, candidate identity, resume-specific extracted/corrected profile, experience comparison, canonical matches, and summary state; includes `Application.version`, `Candidate.version`, correction-state version, and match versions. |
 | `GET /applications/{application_id}/resume` | HR | No body. | Stream only the authorized application’s PDF; never expose file path or static URL. |
 | `POST /applications/{application_id}/extraction/retry` | HR | No body. | Add an extraction result for the existing resume and preserve saved corrections. Check source-verified email with upload's normalized identity rule; on another candidate's clash, retain application/resume, do not set or merge the conflicting email, mark old matches and summaries `Outdated`, and return 409 with the existing candidate reference. |
@@ -253,8 +261,8 @@ Return only:
 Application code requires exactly one result per required skill, validates passage IDs, quote
 presence, and whole-word occurrence of the required skill or listed variant in the quote. It
 then checks the quote against the complete resume after case-folding, whitespace normalization,
-and trimming. A failed check is `unverified`. The small explicit alias list includes
-`JS` / `JavaScript`; the verification code does not infer aliases. Whole-term matching handles
+and trimming. A failed check or ambiguous abbreviation-only evidence is `unverified`.
+Aliases come from the catalog; the verification code does not infer aliases. Whole-term matching handles
 `C`, `C++`, `C#`, `.NET`, and `Node.js`; `C` does not match inside `C++` or `C#`. If there is
 no readable text, do not send empty text for matching or claim a missing skill: show
 `Cannot verify - no readable text` and no match percentage.

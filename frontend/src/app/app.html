@@ -550,7 +550,7 @@
           <app-skill-picker #filterSkillsPicker label="Filter by profile skills"
             [showRequirementControls]="false" [allowNew]="false" [selected]="filterSkillDraft"
             (selectedChange)="filterSkillDraft = $event"></app-skill-picker>
-          <p>Matches any selected profile skill. Extracted skills may be unverified.</p>
+          <p>Matches any selected skill found in the resume. Ambiguous terms need HR review.</p>
           <label>Experience comparison
             <select name="filterExperience" [(ngModel)]="filterExperience">
               <option value="">All experience levels</option>
@@ -574,8 +574,8 @@
               <li>
                 <div>
                   <span>{{ application.effective.name || 'Unnamed candidate' }} — {{ application.job_title }} — {{ application.status }}</span>
-                  @if (application.filter_skill_matches?.length) {
-                    <p>Selected profile skills: {{ application.filter_skill_matches?.join(', ') }}</p>
+                  @for (evidence of application.filter_skill_evidence || []; track evidence.name) {
+                    <p>{{ evidence.name }} — {{ evidence.verification === 'verified' ? 'Verified' : 'Unverified - HR to check' }}<br>Source: {{ evidence.source_line }}</p>
                   }
                 </div>
                 <button type="button" class="secondary" (click)="showApplication(application)">Review</button>
@@ -702,7 +702,7 @@
                   @switch (match.status) {
                     @case ('matched') { Matched (verified) }
                     @case ('not_found') { Not found in resume }
-                    @case ('unverified') { Unverified }
+                    @case ('unverified') { Unverified - HR to check }
                     @case ('no_readable_text') { Cannot verify - no readable text }
                   }
                   @if (match.source_line) { <br>Source: {{ match.source_line }} }

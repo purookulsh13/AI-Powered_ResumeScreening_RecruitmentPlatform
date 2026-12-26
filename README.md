@@ -12,7 +12,8 @@ Angular sends same-origin `/api` requests through its development proxy to FastA
 authorizes requests, stores application data in SQLite and PDFs in local storage, extracts PDF
 text with pypdf, and calls Gemini for extraction and matching. Code verifies skill evidence
 against the resume and builds summaries from the results; HR reviews them. Resume text is
-sent to Gemini for extraction and matching.
+sent to Gemini for extraction and matching. If skill search finds no catalog result, only the
+typed term is sent for an AI suggestion; nothing is saved until HR confirms it.
 
 HR navigation includes Dashboard, Job Openings, Saved Jobs, Upload Resume, Applications,
 Status, My Profile and Settings. Themes are saved in the browser; bookmarks belong to the
@@ -27,6 +28,10 @@ The Admin workspace provides account management, job archiving, audit logs, aggr
 overview and reports, system theme settings, and in-app account/security notifications.
 Admin cannot access candidate details or perform HR review actions. HR cannot access Admin APIs.
 Archived jobs retain applications but reject new uploads.
+
+The skill picker supports catalog aliases, plural and punctuation variants, and limited typos
+for longer terms. Candidate skill filters show resume-line evidence; ambiguous abbreviations
+are marked **Unverified - HR to check** rather than treated as proof.
 
 | Technology | Reason |
 |---|---|
@@ -69,7 +74,7 @@ deferred entities and fields.
 | `users`, `sessions`, `login_backoff` | User login, role and password hash; sessions belong to users; failed-login backoff is per login name. |
 | `jobs`, `job_skills` | Job title, experience range and revision; skills belong to a job and reference the catalog, with requirement type and weight. |
 | `saved_jobs` | Per-HR bookmarks referencing users and jobs; deleted jobs remove their bookmarks. |
-| `skill_catalog`, `skill_aliases` | Canonical skill names and aliases; aliases reference catalog skills. |
+| `skill_catalog`, `skill_aliases` | Canonical skills and categories; aliases may refer to multiple skills. |
 | `candidates`, `applications` | Candidate identity email; each application links one candidate to one job and has a status and version. |
 | `application_status_history` | Application, old and new status, HR actor and change time. |
 | `resumes`, `extraction_results`, `field_corrections` | One resume per application, extraction attempts and verification, and application-specific HR corrections. |
@@ -105,8 +110,9 @@ Set the values locally; never commit or share credentials.
 
 Relative storage paths are resolved from the project root. SQLite tables and the skill
 catalog are initialized on startup. Back up the existing database before starting this
-version: startup adds Admin tables and nullable attribution and archive columns if needed.
-The existing database has not been migrated or manually verified for this Admin update.
+version: startup adds Admin tables, attribution and archive columns, and the expanded skill
+catalog if needed. Conflicting legacy skill identities stop migration with a report; resolve
+them before retrying.
 
 Install frontend dependencies from the project root:
 
@@ -181,7 +187,8 @@ cd ..\frontend
 - Filters are implemented and covered by component/API tests; browser verification is pending.
 - Sidebar sections use in-page navigation, not separate URLs; mobile layout and theme contrast
   have not been manually verified.
-- Admin screens and the migration on an existing local database have not been manually verified.
+- Admin screens have not been manually verified; the local migration was checked for database
+  integrity and preservation of pre-existing jobs and job skills, not through an end-to-end UI run.
 - Audit and per-HR activity history start when auditing is enabled; missing historical attribution
   is not reconstructed. Deleted jobs cannot be included in historical job totals.
 - The upload queue exists only in the current page. After an uncertain upload, check Applications
@@ -194,6 +201,8 @@ cd ..\frontend
 - Candidates without email can be duplicated; an email clash is not merged or saved.
 - Total experience is not stated unless the resume explicitly states it or HR enters it.
 - AI output can be inaccurate; HR must review the evidence and summary.
+- AI skill suggestions and the catalog can be incomplete or wrong; review every suggestion and
+  ambiguous abbreviation. Automated suggestion tests mock Gemini; a live suggestion is unverified.
 - SQLite and local PDF storage are for local use. Deployment would need PostgreSQL and
   persistent or object storage for resumes.
 - Startup schema creation and column migration are separate steps, not one atomic transaction.

@@ -24,7 +24,9 @@ class HRUpdate(StrictModel):
 
 
 class SkillCreate(StrictModel):
-    name: str = Field(min_length=1)
+    name: str = Field(min_length=1, max_length=100)
+    aliases: list[str] = Field(default_factory=list, max_length=12)
+    category: str | None = Field(default=None, max_length=60)
 
     @field_validator("name")
     @classmethod
@@ -33,6 +35,37 @@ class SkillCreate(StrictModel):
         if not value:
             raise ValueError("A skill name is required.")
         return value
+
+    @field_validator("aliases")
+    @classmethod
+    def valid_aliases(cls, values: list[str]) -> list[str]:
+        if any(not value.strip() or len(value.strip()) > 100 for value in values):
+            raise ValueError("Aliases must be nonempty and at most 100 characters.")
+        return [value.strip() for value in values]
+
+    @field_validator("category")
+    @classmethod
+    def valid_category(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("Category must not be empty.")
+        return value.strip() if value is not None else None
+
+
+class SkillSuggestionRequest(StrictModel):
+    term: str = Field(min_length=1, max_length=100)
+
+    @field_validator("term")
+    @classmethod
+    def valid_term(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("A skill term is required.")
+        return value
+
+
+class SkillSuggestion(SkillCreate):
+    aliases: list[str] = Field(max_length=11)
+    category: str = Field(min_length=1, max_length=60)
 
 
 class JobSkillInput(StrictModel):

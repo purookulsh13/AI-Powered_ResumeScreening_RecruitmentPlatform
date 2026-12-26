@@ -33,6 +33,8 @@ From the repository root:
 5. Keep `.env` private and untracked. Never place credentials in frontend code.
 
 Gemini receives resume text or retrieved passages when an approved AI operation uses them.
+When catalog search returns no result, a skill suggestion sends only the typed term; HR must
+confirm it before it is saved. Do not type personal information into the skill picker.
 Uploaded PDFs and derived data otherwise remain local. Free-tier availability and quotas can
 block AI processing; the app must show failures and preserve the resume for retry/manual entry.
 
@@ -82,7 +84,9 @@ From `frontend/`:
    or resume information.
 2. Sign in as HR; create a job with required skills and inclusive experience bounds. Search
    for `JS`, select `JavaScript`, and set the skill's requirement type and positive weight.
-   Search for a new skill and explicitly choose Add; confirm duplicate selections are blocked.
+   Search for `RAG`, `LLM`, `Large Language Models`, `BA`, and `QA`; check the available
+   meanings. For an unknown term, review the labeled AI suggestion or explicitly choose Add;
+   confirm duplicate selections are blocked and a failed AI call permits manual addition.
 3. Select or drop up to ten synthetic PDFs no larger than 20 MB each; upload them sequentially.
    Check per-file outcomes and progress, then review extracted fields, source lines, verification
    flags, completeness, and the initial `New` status. For an unknown upload outcome, check the

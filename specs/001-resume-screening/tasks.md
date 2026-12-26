@@ -24,6 +24,13 @@ been separately estimated and may require additional time.
 
 **Tests**: Journey and security checks are included because the requirements require main-journey testing.
 
+## Approved skill-search change
+
+- [x] T049 Expand catalog, shared aliases and non-destructive conflict-reporting migration.
+- [x] T050 Implement normalized search and validated, confirmation-only Gemini suggestions.
+- [x] T051 Use whole-word aliases, resume evidence and ambiguous-match labels in matching and filtering.
+- [x] T052 Update picker, focused tests and documentation; verify and commit.
+
 ## Admin workspace — implemented
 
 The SQLite backup was created and integrity-checked; do not commit it. Back up again immediately
@@ -121,9 +128,9 @@ implemented or tested until those records exist in T017.
 
 **Independent test**: Search synthetic applications using job, skill, status, and optional experience filters; clear filters and verify all unfiltered candidates return.
 
-Skill filtering uses OR across selected effective profile skills, including aliases and HR
-corrections, and displays which selections matched. Job, status, skill and optional experience
-categories combine with AND; no ranking or match-all toggle.
+Skill filtering uses OR across selected catalog skills and aliases found in resume lines,
+showing the evidence and marking ambiguous abbreviations unverified. Job, status, skill and
+optional experience categories combine with AND; no ranking or match-all toggle.
 
 - [X] T020 [US4] Implement application search/filter parameters in `backend/app/api/applications.py` and `backend/app/db.py`. (Trace: FR7, AC5; Plan §5; Estimate: 15m; Check: API tests cover combined filters, no-result behavior, and experience filtering off by default.)
 - [ ] T021 [US4] Build Angular search/filter controls using the shared skill picker and empty/clear-filter states in `frontend/src/app/app.ts` and `frontend/src/app/app.html`. (Trace: FR7, AC5, UX1; Plan §5; Estimate: 10m plus picker integration; Check: browser test verifies all filters and confirms no candidate is hidden unless HR explicitly filters.)
