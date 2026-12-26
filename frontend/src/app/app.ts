@@ -37,6 +37,11 @@ interface AuditEvent {
   created_at: string;
 }
 
+interface AdminOverview {
+  counts: { active_hr: number; inactive_hr: number; jobs: number; applications: number };
+  recent_activity: AuditEvent[];
+}
+
 interface JobSkill {
   id: string;
   catalog_skill_id: string;
@@ -154,7 +159,7 @@ interface UploadRow {
 }
 
 type Section = 'dashboard' | 'jobs' | 'saved' | 'upload' | 'applications' | 'status' | 'profile' | 'settings';
-type AdminSection = 'users' | 'jobs' | 'audit' | 'profile';
+type AdminSection = 'overview' | 'users' | 'jobs' | 'audit' | 'profile';
 type Theme = 'light' | 'dark' | 'system';
 
 @Component({
@@ -182,6 +187,10 @@ export class App implements OnInit {
   newLoginName = '';
   newPassword = '';
   hrUsers: HRUser[] = [];
+  adminOverview: AdminOverview | null = null;
+  adminOverviewLoading = false;
+  adminOverviewFailed = false;
+  private adminOverviewRequest = 0;
   adminJobs: AdminJob[] = [];
   adminJobsLoading = false;
   adminJobsFailed = false;
@@ -212,7 +221,7 @@ export class App implements OnInit {
   applications: Application[] = [];
   allApplications: Application[] = [];
   section: Section = 'dashboard';
-  adminSection: AdminSection = 'users';
+  adminSection: AdminSection = 'overview';
   menuOpen = false;
   theme: Theme = this.readTheme();
   overviewLoading = false;
@@ -289,6 +298,10 @@ export class App implements OnInit {
         this.changeDetector.markForCheck();
         this.user = null;
         this.hrUsers = [];
+        this.adminOverview = null;
+        this.adminOverviewRequest++;
+        this.adminOverviewLoading = false;
+        this.adminOverviewFailed = false;
         this.adminJobs = [];
         this.adminJobsLoading = false;
         this.adminJobsFailed = false;
@@ -312,7 +325,7 @@ export class App implements OnInit {
         this.applications = [];
         this.allApplications = [];
         this.section = 'dashboard';
-        this.adminSection = 'users';
+        this.adminSection = 'overview';
         this.menuOpen = false;
         this.overviewRequest++;
         this.overviewLoading = false;
@@ -333,7 +346,10 @@ export class App implements OnInit {
   }
 
   loadWorkspace(): void {
-    if (this.user?.role === 'admin') this.loadHR();
+    if (this.user?.role === 'admin') {
+      this.loadHR();
+      this.loadAdminOverview();
+    }
     if (this.user?.role === 'hr') {
       this.loadJobs();
       this.loadApplications();
@@ -343,8 +359,29 @@ export class App implements OnInit {
   navigateAdmin(section: AdminSection): void {
     this.adminSection = section;
     this.menuOpen = false;
+    if (section === 'overview') this.loadAdminOverview();
     if (section === 'jobs') this.loadAdminJobs();
     if (section === 'audit') this.loadAudit();
+  }
+
+  loadAdminOverview(): void {
+    const requestId = ++this.adminOverviewRequest;
+    this.adminOverviewLoading = true;
+    this.adminOverviewFailed = false;
+    this.http.get<AdminOverview>('/api/admin/overview').subscribe({
+      next: (overview) => {
+        if (requestId !== this.adminOverviewRequest) return;
+        this.adminOverview = overview;
+        this.adminOverviewLoading = false;
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => {
+        if (requestId !== this.adminOverviewRequest) return;
+        this.adminOverviewLoading = false;
+        this.adminOverviewFailed = true;
+        this.showError(error);
+      },
+    });
   }
 
   loadAudit(): void {

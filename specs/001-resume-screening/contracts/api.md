@@ -26,7 +26,7 @@ upload, review, status and resume routes remain HR-only and return 403 to Admin.
 | `PATCH /admin/notifications/{id}` | Mark only the current Admin's notification read or unread. |
 | `GET /me/recruitment-analytics` | HR only; counts scoped to the signed-in creator/uploader, excluding unknown historical attribution. |
 
-The Admin job and audit endpoints above are implemented; the other new routes are pending.
+The Admin overview, job and audit endpoints above are implemented; the other new routes are pending.
 `POST /jobs/{job_id}/applications` must reject an archived job with 409 `JOB_ARCHIVED`
 and no saved application, including an archive/upload race. Existing applications remain.
 Existing `/admin/hr-users` endpoints continue to manage only HR accounts. Authentication

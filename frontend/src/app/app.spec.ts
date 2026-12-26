@@ -179,11 +179,35 @@ describe('App', () => {
 
   afterEach(() => http.verify());
 
+  it('shows real Admin overview counts and an error instead of fabricated values', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'admin', login_name: 'admin', role: 'admin' });
+    http.expectOne('/api/admin/hr-users').flush([]);
+    http.expectOne('/api/admin/overview').flush({
+      counts: { active_hr: 2, inactive_hr: 1, jobs: 3, applications: 4 }, recent_activity: [],
+    });
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.textContent).toContain('Active HR accounts');
+    expect(page.textContent).toContain('No recorded activity yet');
+    expect(page.querySelectorAll('.job-stats strong')[3]?.textContent).toBe('4');
+    fixture.componentInstance.loadAdminOverview();
+    http.expectOne('/api/admin/overview').flush({}, { status: 500, statusText: 'Server Error' });
+    fixture.detectChanges();
+    expect(page.textContent).toContain('Overview could not be loaded');
+    expect(page.querySelector('.job-stats')).toBeNull();
+  });
+
   it('lets Admin manage HR accounts and view a read-only profile', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     http.expectOne('/api/auth/me').flush({ id: 'admin', login_name: 'admin', role: 'admin' });
     http.expectOne('/api/admin/hr-users').flush([{ id: 'hr', login_name: 'hr', is_active: true }]);
+    http.expectOne('/api/admin/overview').flush({
+      counts: { active_hr: 1, inactive_hr: 0, jobs: 0, applications: 0 }, recent_activity: [],
+    });
+    fixture.componentInstance.navigateAdmin('users');
     await fixture.whenStable();
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
@@ -204,6 +228,9 @@ describe('App', () => {
     fixture.detectChanges();
     http.expectOne('/api/auth/me').flush({ id: 'admin', login_name: 'admin', role: 'admin' });
     http.expectOne('/api/admin/hr-users').flush([]);
+    http.expectOne('/api/admin/overview').flush({
+      counts: { active_hr: 0, inactive_hr: 0, jobs: 0, applications: 0 }, recent_activity: [],
+    });
     fixture.componentInstance.navigateAdmin('jobs');
     const job = { id: 'job', title: 'Engineer', created_by: null, creator_login: null,
       is_archived: false, version: 1, application_count: 2 };
@@ -227,6 +254,9 @@ describe('App', () => {
     fixture.detectChanges();
     http.expectOne('/api/auth/me').flush({ id: 'admin', login_name: 'admin', role: 'admin' });
     http.expectOne('/api/admin/hr-users').flush([{ id: 'hr', login_name: 'hr', is_active: true }]);
+    http.expectOne('/api/admin/overview').flush({
+      counts: { active_hr: 1, inactive_hr: 0, jobs: 0, applications: 0 }, recent_activity: [],
+    });
     const app = fixture.componentInstance;
     app.navigateAdmin('audit');
     http.expectOne('/api/admin/audit').flush([]);

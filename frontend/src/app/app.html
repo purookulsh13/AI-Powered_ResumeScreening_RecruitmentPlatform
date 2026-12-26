@@ -24,6 +24,9 @@
         <nav id="admin-navigation" [class.open]="menuOpen" aria-label="Admin navigation" (keydown.escape)="menuOpen = false">
           <button type="button" class="drawer-close" (click)="menuOpen = false">Close menu</button>
           <span class="nav-heading">Administration</span>
+          <button type="button" [class.active]="adminSection === 'overview'"
+            [attr.aria-current]="adminSection === 'overview' ? 'page' : null"
+            (click)="navigateAdmin('overview')">▦ &nbsp; Overview</button>
           <button type="button" [class.active]="adminSection === 'users'"
             [attr.aria-current]="adminSection === 'users' ? 'page' : null"
             (click)="navigateAdmin('users')">♙ &nbsp; Users &amp; Roles</button>
@@ -78,7 +81,31 @@
         </form>
       </section>
     } @else if (user.role === 'admin') {
-      @if (adminSection === 'users') {
+      @if (adminSection === 'overview') {
+      <section class="card">
+        <h2>Overview</h2>
+        @if (adminOverviewLoading) { <p role="status">Loading overview...</p> }
+        @else if (adminOverviewFailed || !adminOverview) {
+          <p>Overview could not be loaded. <button type="button" class="secondary" (click)="loadAdminOverview()">Retry</button></p>
+        } @else {
+          <div class="job-stats" aria-label="Platform statistics">
+            <div class="card stat"><span>Active HR accounts</span><strong>{{ adminOverview.counts.active_hr }}</strong></div>
+            <div class="card stat"><span>Inactive HR accounts</span><strong>{{ adminOverview.counts.inactive_hr }}</strong></div>
+            <div class="card stat"><span>Jobs</span><strong>{{ adminOverview.counts.jobs }}</strong></div>
+            <div class="card stat"><span>Applications</span><strong>{{ adminOverview.counts.applications }}</strong></div>
+          </div>
+          <h3>Recent activity</h3>
+          <p>Activity is available from the time auditing was enabled.</p>
+          @if (!adminOverview.recent_activity.length) { <p>No recorded activity yet.</p> }
+          @else { <ul class="list">
+            @for (event of adminOverview.recent_activity; track event.id) {
+              <li><span>{{ event.action }} — {{ event.target_type }}: {{ event.target_id || 'Unknown' }}
+                — {{ event.created_at | date:'medium' }}</span></li>
+            }
+          </ul> }
+        }
+      </section>
+      } @else if (adminSection === 'users') {
       <section class="card">
         <h2>Users &amp; Roles</h2>
         <p>Roles are fixed: Admin and HR.</p>

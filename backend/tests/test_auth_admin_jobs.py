@@ -190,6 +190,28 @@ def test_audit_failure_rolls_back_job_creation(client):
         assert db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == 0
 
 
+def test_admin_overview_returns_only_safe_counts_and_recent_events(client):
+    browser, database = client
+    _, admin_headers = create_hr(browser)
+    with TestClient(browser.app) as hr:
+        headers = login(hr, "hr", "synthetic-hr-password")
+        job = hr.post("/api/jobs", headers=headers, json={
+            "title": "Engineer", "skills": job_skills(hr, "Python"),
+            "min_experience_years": 0, "max_experience_years": 2,
+        }).json()
+        assert hr.get("/api/admin/overview").status_code == 403
+        with sqlite3.connect(database) as db:
+            db.execute("INSERT INTO candidates (id, email_display) VALUES ('candidate', 'private@example.test')")
+            db.execute("INSERT INTO applications (id, candidate_id, job_id) VALUES ('app', 'candidate', ?)", (job["id"],))
+        overview = browser.get("/api/admin/overview")
+        assert overview.status_code == 200
+        assert overview.json()["counts"] == {"active_hr": 1, "inactive_hr": 0, "jobs": 1, "applications": 1}
+        assert len(overview.json()["recent_activity"]) <= 5
+        assert "private@example.test" not in overview.text
+        assert "Python" not in overview.text
+        assert "candidate" not in overview.text
+
+
 def test_login_and_csrf_errors(client):
     browser, _ = client
     assert browser.get("/api/jobs").status_code == 401

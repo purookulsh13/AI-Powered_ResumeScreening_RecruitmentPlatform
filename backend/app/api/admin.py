@@ -4,13 +4,18 @@ from datetime import date
 
 from fastapi import APIRouter, Depends
 
-from ..db import AUDIT_TARGETS, admin_jobs, audit_events, record_audit, set_job_archived
+from ..db import AUDIT_TARGETS, admin_jobs, admin_overview, audit_events, record_audit, set_job_archived
 from ..schemas import HRCreate, HRUpdate, JobArchiveInput
 from ..core.security import password_hash
 from .dependencies import get_db, require_admin
 from .errors import api_error
 
 router = APIRouter(prefix="/api/admin")
+
+
+@router.get("/overview")
+def overview(user=Depends(require_admin), db: sqlite3.Connection = Depends(get_db)):
+    return admin_overview(db)
 
 
 @router.get("/audit")

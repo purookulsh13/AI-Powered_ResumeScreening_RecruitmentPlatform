@@ -59,7 +59,7 @@ def record_audit(connection: sqlite3.Connection, actor_id: str | None, action: s
 
 
 def audit_events(connection: sqlite3.Connection, actor_id: str | None, action: str | None,
-                 date_from: str | None, date_to: str | None) -> list[dict]:
+                 date_from: str | None, date_to: str | None, limit: int | None = None) -> list[dict]:
     clauses, values = [], []
     if actor_id:
         clauses.append("(actor_user_id = ? OR (target_type = 'user' AND target_id = ?))")
@@ -74,12 +74,27 @@ def audit_events(connection: sqlite3.Connection, actor_id: str | None, action: s
         clauses.append("date(created_at) <= ?")
         values.append(date_to)
     where = " WHERE " + " AND ".join(clauses) if clauses else ""
+    limit_clause = ""
+    if limit is not None:
+        limit_clause = " LIMIT ?"
+        values.append(limit)
     rows = connection.execute(
         "SELECT id, actor_user_id, action, target_type, target_id, changes_json, created_at "
-        "FROM audit_events" + where + " ORDER BY rowid DESC", values,
+        "FROM audit_events" + where + " ORDER BY rowid DESC" + limit_clause, values,
     )
     return [{**{key: row[key] for key in row.keys() if key != "changes_json"},
              "changes": json.loads(row["changes_json"])} for row in rows]
+
+
+def admin_overview(connection: sqlite3.Connection) -> dict:
+    counts = connection.execute(
+        """SELECT
+             (SELECT COUNT(*) FROM users WHERE role = 'hr' AND is_active = 1) AS active_hr,
+             (SELECT COUNT(*) FROM users WHERE role = 'hr' AND is_active = 0) AS inactive_hr,
+             (SELECT COUNT(*) FROM jobs) AS jobs,
+             (SELECT COUNT(*) FROM applications) AS applications"""
+    ).fetchone()
+    return {"counts": dict(counts), "recent_activity": audit_events(connection, None, None, None, None, 5)}
 
 
 def database_path() -> Path:
