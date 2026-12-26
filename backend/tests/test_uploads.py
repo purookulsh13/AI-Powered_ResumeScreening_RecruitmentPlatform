@@ -926,6 +926,48 @@ def test_corrections_clashes_versions_and_retry(workspace, monkeypatch):
     assert resolved.json()["effective"]["email"] == "different@example.test"
 
 
+def test_retry_email_clash_preserves_profile_and_marks_analysis_outdated(workspace, monkeypatch):
+    from app.services import matching
+
+    client, headers, _, _ = workspace
+    job_id = job(client, headers)
+    monkeypatch.setattr(extraction, "extract", fake_extraction())
+    first = upload(client, headers, job_id).json()
+    monkeypatch.setattr(extraction, "extract", lambda text: (None, None, "EXTRACTION_FAILED"))
+    second = upload(client, headers, job_id).json()
+    url = f"/api/applications/{second['id']}"
+    corrected = client.patch(f"{url}/details", headers=headers, json={
+        "expected_version": second["correction_version"],
+        "name": "HR corrected name", "phone": "555-0102", "skills": ["Python"],
+    })
+    assert corrected.status_code == 200
+    monkeypatch.setattr(matching, "request_matches", lambda skills, aliases, text: {
+        "results": [{"required_skill": "Python", "status": "matched",
+                     "evidence_passage_id": "resume", "evidence_quote": "Python"}],
+    })
+    match = client.post(f"{url}/matching", headers=headers)
+    assert match.status_code == 200
+    assert match.json()["matches"][0]["freshness"] == "Current"
+    summary = client.post(f"{url}/summary", headers=headers)
+    assert summary.status_code == 200
+    assert summary.json()["summary"]["freshness"] == "Current"
+
+    monkeypatch.setattr(extraction, "extract", fake_extraction())
+    retry = client.post(f"{url}/extraction/retry", headers=headers)
+    assert retry.status_code == 409
+    assert retry.json()["error"]["code"] == "EMAIL_ALREADY_IN_USE"
+    assert retry.json()["error"]["existing_candidate"]["id"] == first["candidate_id"]
+    after = client.get(url).json()
+    assert after["candidate_id"] == second["candidate_id"]
+    assert after["effective"]["email"] is None
+    assert after["corrections"] == corrected.json()["corrections"]
+    assert after["processing_state"] == "EMAIL_CONFLICT"
+    assert after["matches"][0]["freshness"] == "Outdated"
+    assert after["summary"]["freshness"] == "Outdated"
+    assert client.get(f"{url}/resume").content == (FIXTURES / "01-complete.pdf").read_bytes()
+    assert client.get(f"/api/applications/{first['id']}").json()["effective"]["email"] == first["effective"]["email"]
+
+
 def test_synthetic_pdfs_and_unsupported_experience():
     from app.services.pdf_processing import read_pdf
 
