@@ -1,8 +1,5 @@
 # Data Model: Human-Controlled Resume Screening
 
-**Status**: The skill catalog is implemented. Assessment entities remain planned;
-SavedJob, account profile/theme fields, B3 and B4 entities are deferred and not implemented.
-
 **Source**: [plan.md](./plan.md), §3
 
 ## Conventions

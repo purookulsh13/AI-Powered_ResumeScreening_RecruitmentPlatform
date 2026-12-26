@@ -1,15 +1,48 @@
 # Resume Screening
 
-Local, decision-support-only HR application. Sign-in, jobs, a searchable skill catalog,
-PDF upload, candidate review and application filters are implemented. Use synthetic data only.
+Local HR decision-support application: create jobs, upload synthetic PDF resumes, review and
+correct extracted details, compare skills with evidence, generate a summary, and manually
+change application status. It does not make hiring decisions.
 
-## Prerequisites
+Repository: [AI-Powered_ResumeScreening_RecruitmentPlatform](https://github.com/purookulsh13/AI-Powered_ResumeScreening_RecruitmentPlatform)
 
-- Windows PowerShell, Python 3.12.4, and npm. The existing system Node 20.15.1 can
-  bootstrap the project; the frontend installs its own Node 22.24.0 and Angular 21.2.28.
-- Network access to install the declared Python and npm packages.
+## Architecture and technology
 
-## Setup
+Angular sends same-origin `/api` requests through its development proxy to FastAPI. The backend
+authorizes requests, stores application data in SQLite and PDFs in local storage, extracts PDF
+text with pypdf, and calls Gemini for extraction, matching and summaries. Code checks proposed
+skill evidence against the resume; HR reviews the result. Resume text and relevant profile
+data are sent to Gemini.
+
+| Technology | Reason |
+|---|---|
+| Angular 21.2.28 / TypeScript | Structured UI, forms, and built-in XSRF support. |
+| FastAPI / Python 3.12 | Readable API with request validation and PDF/AI integration. |
+| SQLite and local PDF files | Persistent local use without a separate database service. |
+| Gemini API | Selected provider for structured extraction, matching and neutral summaries. |
+| pypdf | Simple text extraction from text-based PDFs. |
+| pytest / Angular CLI | Existing backend and frontend test runners. |
+
+## Data model
+
+The implemented SQLite tables are summarized below. See
+[data-model.md](specs/001-resume-screening/data-model.md) for the broader design; it includes
+deferred entities and fields.
+
+| Tables | Key fields and relationships |
+|---|---|
+| `users`, `sessions` | User login, role and password hash; each session belongs to a user. |
+| `jobs`, `job_skills` | Job title, experience range and revision; skills belong to a job and reference the catalog, with requirement type and weight. |
+| `skill_catalog`, `skill_aliases` | Canonical skill names and aliases; aliases reference catalog skills. |
+| `candidates`, `applications` | Candidate identity email; each application links one candidate to one job and has a status and version. |
+| `application_status_history` | Application, old and new status, HR actor and change time. |
+| `resumes`, `extraction_results`, `field_corrections` | One resume per application, extraction attempts and verification, and application-specific HR corrections. |
+| `match_results`, `summaries` | Per-application skill results and evidence, plus a summary with evidence and input snapshots. |
+
+## Prerequisites and setup
+
+Use Windows PowerShell, Python 3.12.4, npm, and network access to install dependencies and
+call Gemini. The frontend installs project-local Node 22.24.0.
 
 From the project root:
 
@@ -20,107 +53,114 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 notepad .env
 ```
 
-In `.env`, set `ADMIN_LOGIN`, `ADMIN_PASSWORD`, `GEMINI_API_KEY`, and `GEMINI_MODEL`.
-Never commit or share the key or password. `DATABASE_PATH` and `RESUME_STORAGE_PATH` default
-to private local paths under `backend/data/`; the schema is created automatically.
-`SESSION_SECRET` is currently unused. Gemini receives the synthetic resume text for extraction.
+Set the values locally; never commit or share credentials.
 
-Install the frontend dependencies from `frontend`:
+| Variable | Purpose | Required? |
+|---|---|---|
+| `ADMIN_LOGIN` | Initial administrator login. | Required for the admin seed command. |
+| `ADMIN_PASSWORD` | Initial administrator password. | Required for the admin seed command. |
+| `GEMINI_API_KEY` | Backend credential for Gemini. | Required for AI operations. |
+| `GEMINI_MODEL` | Gemini model used by extraction, matching and summary. | Required for AI operations. |
+| `DATABASE_PATH` | SQLite file path; default `backend/data/screening.db` when unset. | Optional. |
+| `RESUME_STORAGE_PATH` | Local PDF directory; default `backend/data/resumes` when unset. | Optional. |
+| `GEMINI_EMBEDDING_MODEL` | Reserved for deferred embeddings; not used by the app. | Optional. |
+
+Relative storage paths are resolved from the project root. SQLite tables and the skill
+catalog are initialized on startup.
+
+Install frontend dependencies from the project root:
 
 ```powershell
 cd frontend
 npm exec --yes --package=node@22.24.0 --package=npm@11.6.2 -- npm install --no-audit --no-fund
 ```
 
-The project-local Node runtime is used for Angular commands; no system Node installation is
-changed.
+## Run locally
 
-## Run
-
-In one PowerShell terminal:
+In a PowerShell terminal starting at the project root:
 
 ```powershell
-cd E:\HR_ResumeScreening\backend
+cd backend
 ..\.ven\Scripts\python.exe -m app.seed_admin
 ..\.ven\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-The seed command creates the first Admin only if none exists. It reads the credentials
-from `.env` and does not print the password.
-
-In a second terminal:
+The seed command creates the first Admin only if one does not already exist. In a second
+PowerShell terminal starting at the project root:
 
 ```powershell
-cd E:\HR_ResumeScreening\frontend
+cd frontend
 .\node_modules\node\bin\node.exe .\node_modules\@angular\cli\bin\ng.js serve --host 127.0.0.1
 ```
 
-Open `http://127.0.0.1:4200`. The Angular development server proxies `/api` requests to
-FastAPI. To stop either server, press `Ctrl+C` in its terminal.
+Open `http://127.0.0.1:4200`. Stop each server with `Ctrl+C`.
 
-## Check Milestone 2
+## End-to-end check
 
-1. Sign in as Admin and add an HR account. Sign in as HR and create a job. Type `JS`,
-   select `JavaScript`, and set its requirement type and weight. Add a new skill only by
-   explicitly choosing Add.
-2. Upload `test-data\synthetic\01-complete.pdf`. Review the original values and source
-   lines, correct a field, and retry extraction; confirm the correction remains.
-3. Upload the same file for the same job; confirm the duplicate is blocked.
-4. Upload `test-data\synthetic\05-scanned-image-only.pdf`; confirm the scan message
-   and manually enter the missing details.
-5. Open two sessions, edit the same profile in both, and confirm the stale save is blocked
-   while its draft remains visible.
+Use only [synthetic PDFs](test-data/synthetic) and ensure Gemini is configured.
 
-All six synthetic PDFs are in [test-data/synthetic](test-data/synthetic).
+1. Sign in as Admin, create an HR account if needed, sign out, then sign in as HR.
+2. Create a job with required skills and an experience range.
+3. Upload a synthetic PDF to that job and open **Review**.
+4. Review the extracted values and source lines; correct a field and save.
+5. Run matching; inspect matched and missing skills and verify the evidence against the PDF.
+6. Generate the summary and review its evidence. Manually change the status and check its history.
+7. Filter applications by job, skill and status; check the results, then clear the filters.
 
-Run the automated checks:
+Live matching and summary generation have been manually checked with synthetic data.
+Automated tests mock Gemini. The complete end-to-end journey and browser filter check
+remain to be verified.
+
+Automated checks, starting at the project root:
 
 ```powershell
-cd E:\HR_ResumeScreening\backend
+cd backend
 ..\.ven\Scripts\python.exe -m pytest tests -q
-
-cd E:\HR_ResumeScreening\frontend
+cd ..\frontend
 .\node_modules\node\bin\node.exe .\node_modules\@angular\cli\bin\ng.js test --watch=false
 .\node_modules\node\bin\node.exe .\node_modules\@angular\cli\bin\ng.js build
 ```
 
-## Current implementation, known limitations and next steps
+## Assumptions
 
-- FastAPI uses SQLite, server-side sessions, Argon2 password hashes, role checks, and
-  a session-bound XSRF cookie/header. The Angular app accesses the API through the proxy.
+- Local, authorized HR users use synthetic candidate data only.
+- An Admin creates HR accounts; HR users review shared jobs and applications.
+- HR makes all status and hiring decisions. A missing skill means not found in the resume,
+  not that the candidate lacks it.
+
+## Limitations
+
+### Not implemented
+
+- Candidate/application deletion; scanned-PDF OCR; B3 match overrides; B4 score and retrieval.
+- Sidebar/routed navigation, saved jobs, grouped status, multi-file upload, profile editing
+  and theme selection.
+- Shared per-application analysis lock. Concurrent matching or summary runs are not safe.
+
+### Partly implemented
+
+- Skill weights and requirement types are stored, but no score or percentage is calculated.
+- Filters are implemented and covered by component/API tests; browser verification is pending.
+- Input snapshots mark existing results Outdated after changes, but analysis concurrency
+  protection is incomplete.
+
+### Known risks
+
+- Scanned/image-only PDFs have no readable text; HR must enter details manually.
+- Candidates without email can be duplicated; an email clash is not merged or saved.
+- Total experience is not stated unless the resume explicitly states it or HR enters it.
+- AI output can be inaccurate; HR must review verified evidence and summary wording.
 - SQLite and local PDF storage are for local use. Deployment would need PostgreSQL and
-  persistent or object storage for resumes; neither is implemented in this submission.
-- Read [backend/app/main.py](backend/app/main.py), [backend/app/api](backend/app/api),
-  [backend/app/services](backend/app/services), [backend/app/db.py](backend/app/db.py),
-  [backend/app/models.py](backend/app/models.py),
-  [backend/app/core/security.py](backend/app/core/security.py), and
-  [frontend/src/app/app.ts](frontend/src/app/app.ts) for the main implementation.
-- Image-only PDFs cannot be OCRed; HR can enter the details manually. Candidates without
-  email can be duplicated. A conflicting retry leaves the application without the conflicting
-  email. Total experience is not stated unless the resume explicitly states it or HR enters it.
-- Skill comparison and experience labels are available in candidate review. Matching uses
-  Gemini and code-verifies the quoted skill evidence; an input-version check marks stored
-  results Outdated after changes. Automated checks mock Gemini; the user reported a successful
-  live synthetic-resume check. The shared analysis lock is not implemented,
-  so concurrent matching is not yet safe.
-- HR can change an application status and view its history in candidate review. Summary
-  generation and cited verified skill evidence are available; automated tests mock Gemini,
-  and the user reported a successful live summary check. AI wording may still be inaccurate;
-  HR must review it against the evidence.
-- The application list can be filtered by job, status, profile skills and experience label.
-  Any selected skill can match, including aliases and HR corrections; different filter
-  categories are combined. Extracted profile skills may be unverified. Browser verification
-  of these filters remains pending.
-- Routed navigation, saved jobs, grouped status, multi-file upload, account profile editing
-  and theme selection are deferred and not implemented. B3 and B4 are also deferred.
-  The skill picker is not yet integrated with B3 match overrides.
-  Their planned behavior and dependencies are in [tasks.md](specs/001-resume-screening/tasks.md).
-- Some submission deliverables and final verification are still pending.
-- AI tool used for development: GitHub Copilot, for specification and implementation work.
+  persistent or object storage for resumes.
 
-## Screenshots to capture
+## AI tools used
 
-After each relevant workflow is implemented, use synthetic data and capture sign-in, job
-creation with skill chips, upload and candidate review, evidence, manual status changes,
-and search/filter results. Do not capture credentials or real personal data. Screenshots
-are still to be taken by the user.
+- GitHub Copilot: specification and implementation.
+- Claude: drafting prompts and reviewing specifications, plans and progress reports.
+
+## Screenshots
+
+Capture synthetic-data screenshots of sign-in, job creation, upload/review, evidence and
+summary, status history, and filters. Do not capture credentials or real personal data.
+The intended [docs/screenshots](docs/screenshots) directory does not yet exist; create it
+when saving the screenshots.
