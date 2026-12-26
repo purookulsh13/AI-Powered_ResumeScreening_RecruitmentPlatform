@@ -2,13 +2,14 @@ import json
 import os
 import sqlite3
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 
-from ..db import (ROOT, application_ids, change_application_status, filter_skills, matching_input,
-                  save_matches, save_summary, summary_snapshot)
+from ..db import (ROOT, acquire_analysis_lock, application_ids, change_application_status, filter_skills,
+                  matching_input, release_analysis_lock, save_matches, save_summary, summary_snapshot)
 from ..schemas import ApplicationStatus, DetailsUpdate, ExperienceLabel, StatusUpdate
 from ..services import extraction, matching, summary
 from ..services.pdf_processing import read_pdf
@@ -19,6 +20,18 @@ from .errors import api_error
 
 router = APIRouter(prefix="/api")
 MAX_PDF_BYTES = 20 * 1024 * 1024
+
+
+@contextmanager
+def analysis_lock(db: sqlite3.Connection, application_id: str):
+    get_profile(db, application_id)
+    owner_token = str(uuid.uuid4())
+    if not acquire_analysis_lock(db, application_id, owner_token):
+        raise api_error(409, "ANALYSIS_IN_PROGRESS", "Analysis is already in progress.")
+    try:
+        yield owner_token
+    finally:
+        release_analysis_lock(db, application_id, owner_token)
 
 
 def email_conflict(db: sqlite3.Connection, candidate_id: str, message: str, code: str) -> HTTPException:
@@ -156,39 +169,42 @@ def update_status(application_id: str, payload: StatusUpdate, user=Depends(requi
 
 @router.post("/applications/{application_id}/matching")
 def run_matching(application_id: str, user=Depends(require_hr), db: sqlite3.Connection = Depends(get_db)):
-    profile = get_profile(db, application_id)
-    if profile["missing"]:
-        raise api_error(409, "INCOMPLETE_PROFILE", "Complete the candidate details before matching.")
-    inputs, skills, snapshot = matching_input(db, application_id)
-    try:
-        results = matching.compare(skills, inputs["extracted_text"])
-    except matching.AnalysisError as exc:
-        raise api_error(exc.status, exc.code, exc.message) from exc
-    if not save_matches(db, application_id, snapshot, inputs["requirements_revision"], results):
-        raise api_error(409, "INPUT_CHANGED", "The application changed during matching. Run matching again.")
-    return get_profile(db, application_id)
+    with analysis_lock(db, application_id) as owner:
+        with db:
+            db.execute("BEGIN")
+            profile = get_profile(db, application_id)
+            if profile["missing"]:
+                raise api_error(409, "INCOMPLETE_PROFILE", "Complete the candidate details before matching.")
+            inputs, skills, snapshot = matching_input(db, application_id)
+        try:
+            results = matching.compare(skills, inputs["extracted_text"])
+        except matching.AnalysisError as exc:
+            raise api_error(exc.status, exc.code, exc.message) from exc
+        outcome = save_matches(db, application_id, snapshot, inputs["requirements_revision"], results, owner)
+        if outcome == "expired":
+            raise api_error(409, "ANALYSIS_EXPIRED", "Analysis timed out. Run matching again.")
+        return get_profile(db, application_id)
 
 
 @router.post("/applications/{application_id}/summary")
 def generate_summary(application_id: str, user=Depends(require_hr), db: sqlite3.Connection = Depends(get_db)):
-    with db:
-        db.execute("BEGIN")
-        profile = get_profile(db, application_id)
-        if profile["missing"]:
-            raise api_error(409, "INCOMPLETE_PROFILE", "Complete the candidate details before generating a summary.")
-        if not profile["matches"]:
-            raise api_error(409, "MATCHING_REQUIRED", "Run skill comparison before generating a summary.")
-        if any(item["freshness"] != "Current" for item in profile["matches"]):
-            raise api_error(409, "MATCHING_OUTDATED", "Skill comparison is outdated. Run it again first.")
-        inputs, _, _ = matching_input(db, application_id)
-        snapshot = summary_snapshot(db, application_id)
-    try:
+    with analysis_lock(db, application_id) as owner:
+        with db:
+            db.execute("BEGIN")
+            profile = get_profile(db, application_id)
+            if profile["missing"]:
+                raise api_error(409, "INCOMPLETE_PROFILE", "Complete the candidate details before generating a summary.")
+            if not profile["matches"]:
+                raise api_error(409, "MATCHING_REQUIRED", "Run skill comparison before generating a summary.")
+            if any(item["freshness"] != "Current" for item in profile["matches"]):
+                raise api_error(409, "MATCHING_OUTDATED", "Skill comparison is outdated. Run it again first.")
+            inputs, _, _ = matching_input(db, application_id)
+            snapshot = summary_snapshot(db, application_id)
         summary_text, evidence = summary.generate(profile)
-    except matching.AnalysisError as exc:
-        raise api_error(exc.status, exc.code, exc.message) from exc
-    if not save_summary(db, application_id, snapshot, inputs["requirements_revision"], summary_text, evidence):
-        raise api_error(409, "INPUT_CHANGED", "The application changed during summary generation. Try again.")
-    return get_profile(db, application_id)
+        outcome = save_summary(db, application_id, snapshot, inputs["requirements_revision"], summary_text, evidence, owner)
+        if outcome == "expired":
+            raise api_error(409, "ANALYSIS_EXPIRED", "Analysis timed out. Generate the summary again.")
+        return get_profile(db, application_id)
 
 
 @router.patch("/applications/{application_id}/details")

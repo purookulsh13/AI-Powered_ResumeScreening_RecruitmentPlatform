@@ -1,9 +1,11 @@
 import sqlite3
+import logging
+import time
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import create_app
+from app.main import configure_privacy_logging, create_app
 from app.seed_admin import seed_admin
 
 
@@ -75,6 +77,52 @@ def test_login_and_csrf_errors(client):
     ).status_code == 403
     assert browser.post("/api/auth/logout", headers=headers).status_code == 200
     assert browser.get("/api/auth/me").status_code == 401
+
+
+@pytest.mark.parametrize("name", ["admin", "unknown"])
+def test_login_backoff_and_expiry(client, name):
+    browser, database = client
+    for _ in range(5):
+        assert browser.post("/api/auth/login", json={"login_name": name, "password": "wrong"}).status_code == 401
+    blocked = browser.post("/api/auth/login", json={"login_name": name, "password": "synthetic-admin-password"})
+    assert blocked.status_code == 429
+    with sqlite3.connect(database) as db:
+        blocked_until = db.execute("SELECT blocked_until FROM login_backoff WHERE login_name = ?", (name,)).fetchone()[0]
+        assert 590 <= blocked_until - time.time() <= 600
+        db.execute("UPDATE login_backoff SET blocked_until = 0 WHERE login_name = ?", (name,))
+    if name == "admin":
+        login(browser, "admin", "synthetic-admin-password")
+        with sqlite3.connect(database) as db:
+            assert db.execute("SELECT COUNT(*) FROM login_backoff WHERE login_name = ?", (name,)).fetchone()[0] == 0
+    else:
+        assert browser.post("/api/auth/login", json={"login_name": name, "password": "wrong"}).status_code == 401
+        with sqlite3.connect(database) as db:
+            assert db.execute("SELECT failures FROM login_backoff WHERE login_name = ?", (name,)).fetchone()[0] == 1
+
+
+def test_login_success_resets_failures(client):
+    browser, database = client
+    for _ in range(4):
+        assert browser.post("/api/auth/login", json={"login_name": "admin", "password": "wrong"}).status_code == 401
+    login(browser, "admin", "synthetic-admin-password")
+    with sqlite3.connect(database) as db:
+        assert db.execute("SELECT COUNT(*) FROM login_backoff WHERE login_name = 'admin'").fetchone()[0] == 0
+
+
+def test_unexpected_error_is_generic_and_not_logged(client, caplog):
+    browser, _ = client
+    configure_privacy_logging()
+    @browser.app.get("/api/test-error")
+    def fail():
+        logging.getLogger("pypdf._cmap").warning("Synthetic resume private@example.test")
+        logging.getLogger("google_genai.models").warning("Synthetic resume private@example.test")
+        logging.getLogger("uvicorn.access").warning("Synthetic resume private@example.test")
+        raise RuntimeError("Synthetic resume private@example.test")
+    response = browser.get("/api/test-error")
+    assert response.status_code == 500
+    assert "private@example.test" not in response.text
+    assert "Traceback" not in response.text
+    assert "private@example.test" not in caplog.text
 
 
 def test_job_validation_versions_and_deletion(client):

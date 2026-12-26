@@ -46,6 +46,14 @@ environment configuration. Admin creates HR accounts; there is no public registr
 Every protected request checks the account’s current active state; an existing session does
 not preserve access after deactivation.
 
+### LoginBackoff
+
+The `login_backoff` table stores a login name, failed-attempt count, and optional expiry.
+Five failures block that name for ten minutes; successful login or expiry clears the count.
+
+Existing AI-generated summaries are retained and marked Outdated until regenerated as
+deterministic summaries. A persisted summary format distinguishes the two.
+
 ### Candidate
 
 | Field | Meaning and constraint |
@@ -132,10 +140,10 @@ blocked, including after closure.
 |---|---|
 | `application_id` | Unique application identifier; at most one matching or summary run holds its lock. |
 | `owner_token` | Opaque, unique identifier for this run; checked atomically before committing its outputs or releasing the lock. |
-| `expires_at` | Timeout after which the lock is recoverable; expired owners cannot publish outputs. |
+| `expires_at` | 90-second timeout after which the lock is recoverable; expired owners cannot publish outputs. |
 
 Acquire atomically before matching or summary and return `409 ANALYSIS_IN_PROGRESS` if the
-application is already locked. A matching request retains the same lock through its summary.
+application is already locked. Matching and summary are separate actions using the same lock.
 Release on success, failure, or timeout. After timeout or process interruption, an expired
 lock can be replaced atomically; the previous owner cannot publish or release the replacement.
 Changes to inputs during a run make its output `Outdated`.
@@ -262,7 +270,8 @@ returns `409 STALE_VERSION` without writing, even when both numeric versions are
 | Field | Meaning and constraint |
 |---|---|
 | `application_id` | Application summarized. |
-| `summary_text`, `evidence_ids` | Neutral summary and evidence references; every returned evidence ID must exist in the current application result. |
+| `summary_text`, `evidence_json` | Neutral summary and verified evidence copied from the source match results; Outdated summaries may refer to an earlier run. |
+| `format` | `deterministic` for current-format summaries; `legacy_ai` for earlier AI-generated summaries, which are always Outdated. |
 | `source_match_run_id`, `source_correction_ids` | Canonical match and HR-correction inputs used. |
 | `job_revision`, `state` | Source job revision and freshness state; `state` is `Current` or `Outdated` when a source input changes. |
 | `input_version_snapshot` | Versions/revisions of all source inputs used to generate this summary. |

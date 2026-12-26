@@ -245,6 +245,9 @@ account preference. **Out of scope**: Additional themes or animated transitions.
 
 - **Given** an active HR account with valid credentials, **When** its user signs in, **Then** the user reaches the shared HR dashboard.
 - **Given** invalid credentials or an inactive HR account, **When** sign-in is attempted, **Then** access is denied with a clear message.
+- **Given** five failed sign-ins for the same login name, **When** another sign-in is attempted
+  within ten minutes, **Then** return HTTP 429; the same rule applies to unknown login names.
+  Reset the failure count on successful sign-in or expiry.
 - **Given** an Admin account, **When** the Admin signs in, **Then** only HR-account administration is available; candidate information and resume content are inaccessible.
 - **Given** an active HR user is deactivated, **When** the user next makes a request, **Then** access is denied immediately, including to previously available candidate and resume data.
 - **Given** no Admin account exists, **When** the initial setup is performed, **Then** the first Admin can be provisioned through the agreed seed process using credentials supplied outside the application source.
@@ -333,6 +336,8 @@ account preference. **Out of scope**: Additional themes or animated transitions.
 - **Given** an incomplete profile, **When** matching is requested, **Then** matching does not run until required profile details are complete.
 - **Given** matching is running, **When** any input used by that run changes before it completes, **Then** the resulting match and dependent score are marked “Outdated” and are not presented as current.
 - **Given** matching or summary is already running for an application, **When** another matching or summary request is made for it, **Then** reject the second request with “Analysis in progress”; release the existing run's lock on success, failure, or timeout.
+- **Given** an analysis lock has been held for 90 seconds, **When** it expires, **Then** another
+  run may acquire it; the expired owner cannot publish results or release a replacement lock.
 
 **Edge cases**: A skill is mentioned with a common variant or in a table; evidence is split across lines or differs in spacing/case; no suitable evidence is found; the resume contains prompt-like or instruction-like text; a matching run finishes after its inputs change.
 
@@ -399,6 +404,9 @@ account preference. **Out of scope**: Additional themes or animated transitions.
 - **Given** a quote that fails verification, **When** the summary is displayed, **Then** it is marked “unverified” and is not stated as proof.
 - **Given** an incomplete profile, **When** HR requests a summary, **Then** no evaluation summary is generated until the required details are supplied.
 - **Given** any summary, **When** it is displayed, **Then** it is decision support only and contains no automatic hiring decision, rejection, or final ranking.
+- **Given** a summary, **When** it is generated, **Then** it is assembled deterministically
+  from the canonical results and experience comparison, without an AI-generated narrative.
+  Existing AI summaries are marked Outdated until regenerated.
 - **Given** summary generation is running, **When** any input used by that run changes before it completes, **Then** the resulting summary is marked “Outdated” and is not presented as current.
 - **Given** matching or summary is already running for an application, **When** another matching or summary is requested for it, **Then** reject the second request with “Analysis in progress”; release the lock on success, failure, or timeout.
 
@@ -522,6 +530,9 @@ Authorization, account roles, shared HR visibility, and private resume access ar
 FR1, FR3, and AC4. The first Admin is seeded; Admin manages HR accounts only; there is no public
 signup. Inputs are validated, job deletion requires confirmation, and candidate deletion is
 excluded and listed as a known limitation.
+
+- Application logs must not contain resume text or personal data, and API error responses
+  must not expose stack traces.
 
 ## Key Entities
 

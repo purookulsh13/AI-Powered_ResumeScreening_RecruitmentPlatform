@@ -276,7 +276,7 @@
             </ul>
           }
           <h3>Evaluation summary</h3>
-          <p>Review AI-generated text against the evidence. Decision support only.</p>
+          <p>Review the summary against the evidence. Decision support only.</p>
           <button type="button" class="secondary" [disabled]="busy || !canSummarize(application)"
             (click)="runSummary()">{{ busy ? 'Processing...' : 'Generate summary' }}</button>
           @if (!application.summary) {
@@ -285,7 +285,12 @@
             @if (application.summary.freshness === 'Outdated') {
               <p class="notice error">Outdated — rerun the comparison and summary.</p>
             }
-            <p>{{ application.summary.summary_text }}</p>
+            @if (application.summary.format === 'legacy_ai') {
+              <p>Earlier AI-generated summary; regenerate it before relying on it.</p>
+            }
+            @for (line of application.summary.summary_text.split('\n'); track $index) {
+              <p>{{ line }}</p>
+            }
             @if (application.summary.evidence.length) {
               <ul>
                 @for (evidence of application.summary.evidence; track evidence.id) {

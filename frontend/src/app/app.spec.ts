@@ -252,7 +252,7 @@ describe('App', () => {
     app.statusDraft = 'Interview';
     app.runSummary();
     http.expectOne('/api/applications/application/summary').flush({
-      ...application, summary: { summary_text: 'Python is mentioned.', freshness: 'Current', evidence: [
+      ...application, summary: { summary_text: 'Experience: Within range.\nPython: Matched (verified).', freshness: 'Current', format: 'deterministic', evidence: [
         { id: 'one', skill_name: 'Python', source_line: 'Skills: Python' },
       ] },
     });
@@ -260,7 +260,8 @@ describe('App', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     const content = (fixture.nativeElement as HTMLElement).textContent;
-    expect(content).toContain('Python is mentioned.');
+    expect(content).toContain('Experience: Within range.');
+    expect(content).toContain('Python: Matched (verified).');
     expect(content).toContain('Skills: Python');
     expect(content).toContain('Decision support only');
     expect(app.selectedApplication?.status).toBe('New');
@@ -280,13 +281,72 @@ describe('App', () => {
       original: {}, effective: {}, corrections: {}, verification: {}, missing: [],
       matches: [{ job_skill_id: 'one', skill_name: 'Python', status: 'matched', verification: 'verified',
         source_line: 'Python', evidence_quote: 'Python', freshness: 'Outdated' }],
-      summary: { summary_text: 'Old summary', freshness: 'Outdated', evidence: [] },
+      summary: { summary_text: 'Old summary', freshness: 'Outdated', format: 'legacy_ai', evidence: [] },
     });
     await fixture.whenStable();
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Outdated — rerun the comparison and summary.');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Earlier AI-generated summary');
     const buttons = Array.from(fixture.nativeElement.querySelectorAll('button')) as HTMLButtonElement[];
     expect(buttons.find((button) => button.textContent?.includes('Generate summary'))?.disabled).toBe(true);
+  });
+
+  it('shows a completed in-flight comparison as outdated and keeps the unsaved draft', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    const application = {
+      id: 'application', job_id: 'job', job_title: 'Engineer', status: 'New', version: 1,
+      candidate_version: 1, correction_version: 1, processing_state: 'COMPLETED', failure_code: null,
+      original: {}, effective: { name: 'Synthetic' }, corrections: {}, verification: {}, missing: [],
+    };
+    const app = fixture.componentInstance;
+    app.showApplication(application);
+    app.profileDraft.name = 'Unsaved name';
+    app.runMatching();
+    http.expectOne('/api/applications/application/matching').flush({
+      ...application, matches: [{ job_skill_id: 'removed', skill_name: 'Python', status: 'matched',
+        verification: 'verified', source_line: 'Skills: Python', evidence_quote: 'Python', freshness: 'Outdated' }],
+    });
+    http.expectOne('/api/applications').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const content = (fixture.nativeElement as HTMLElement).textContent;
+    expect(content).toContain('Inputs changed during comparison. The result is Outdated');
+    expect(content.replace(/\s+/g, ' ')).toContain('Python — Outdated');
+    expect(app.profileDraft.name).toBe('Unsaved name');
+  });
+
+  it('warns when a just-generated summary is outdated', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    const application = {
+      id: 'application', job_id: 'job', job_title: 'Engineer', status: 'New', version: 1,
+      candidate_version: 1, correction_version: 1, processing_state: 'COMPLETED', failure_code: null,
+      original: {}, effective: {}, corrections: {}, verification: {}, missing: [],
+      matches: [{ job_skill_id: 'one', skill_name: 'Python', status: 'matched' as const,
+        verification: 'verified' as const, source_line: 'Python', evidence_quote: 'Python',
+        freshness: 'Current' as const }],
+    };
+    const app = fixture.componentInstance;
+    app.showApplication(application);
+    app.runSummary();
+    http.expectOne('/api/applications/application/summary').flush({
+      ...application, summary: { summary_text: 'Python: Matched (verified).', freshness: 'Outdated',
+        format: 'deterministic', evidence: [] },
+    });
+    http.expectOne('/api/applications').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+      'Inputs changed during summary generation. The result is Outdated',
+    );
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Outdated — rerun the comparison and summary.');
   });
 
   it('applies combined filters, shows selected profile skills and clears filters', async () => {
