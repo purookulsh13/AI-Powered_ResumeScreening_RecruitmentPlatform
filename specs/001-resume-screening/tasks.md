@@ -2,8 +2,8 @@
 
 **Input**: [spec.md](./spec.md), [plan.md](./plan.md), [data-model.md](./data-model.md), [contracts/api.md](./contracts/api.md), [quickstart.md](./quickstart.md), [constitution.md](../../.specify/memory/constitution.md)
 
-**Status**: Submission scope is mandatory assessment, review, search and verification.
-T022–T029 and T035–T040 are Deferred and not implemented. Completed T033–T034 remain in place.
+**Status**: Mandatory assessment, review, search and approved UI sections are implemented.
+T022–T029 (B3/B4) remain deferred. Manual UI and submission verification remain.
 
 **Prerequisites**: Approved [spec.md](./spec.md), [plan.md](./plan.md), and
 [constitution.md](../../.specify/memory/constitution.md); supporting
@@ -12,12 +12,12 @@ T022–T029 and T035–T040 are Deferred and not implemented. Completed T033–T
 
 **Order**: matching and its view; status/history controls; summary; search/filters;
 Outdated/analysis lock; then verification.
-B3, B4 and extra UX are deferred; B1 and B2 are excluded.
+B3 and B4 are deferred; B1 and B2 are excluded.
 
 **Story labels**: US1 = access and openings; US2 = upload and profile review; US3 = assessment and decision; US4 = candidate search; US5 = B3 match corrections; US6 = B4 retrieval and match percentage.
 
 **Time target**: Stop feature work by 26 December 2026, 7:30 AM IST, then run backend and
-frontend tests and the build. B3/B4 and extra UX are deferred.
+frontend tests and the build. B3/B4 remain deferred.
 
 These are the existing rough estimates; the added concurrency protections and tests have not
 been separately estimated and may require additional time.
@@ -142,11 +142,10 @@ categories combine with AND; no ranking or match-all toggle.
 **Code-freeze milestone**: Stop feature work at **26 December 2026, 7:30 AM IST**, then
 run the requested tests and build before submission.
 
-## UX expansion — completed skill picker; remaining work deferred
+## UX expansion — approved sections
 
-The existing picker is retained. The remaining expansion tasks T035–T040 are deferred and
-not implemented; T030–T032 cover submission documentation and verification. Do not mark
-a task done until its verification passes.
+The existing picker is retained. T035–T039 are implemented; manual mobile, theme contrast
+and end-to-end checks remain. T030–T032 cover submission documentation and verification.
 
 - [X] T033 Implement and test the transactional, idempotent skills catalog migration,
   explicit aliases, authenticated search/add APIs and catalog-backed job skill validation
@@ -166,50 +165,47 @@ a task done until its verification passes.
 **Skills milestone**: Complete T033–T034; run backend tests, frontend tests and build, then
 exercise create/edit using synthetic jobs. The user backs up SQLite before migration.
 
-- [ ] T035 [Deferred] Build protected routed shell, desktop sidebar/mobile drawer, Dashboard, Job
-  Openings, Applications and dedicated multi-file Upload Resume using the existing endpoint
-  per file in `frontend/src/app/`; add Saved Jobs and Status navigation only with their real
-  pages in T036/T037, not as placeholders. (Trace: UX2, FR1–FR3, FR6, AC4; Plan §§4–5, 7–8;
-  Estimate: 90–150m; Check: route protection, active navigation, keyboard/mobile layout,
-  independent file outcomes and existing upload behavior.)
-  **Actual UI**: single-file upload and a single dashboard are present. Multi-file upload,
-  the new routed navigation, sidebar and mobile drawer are deferred and not built.
-- [ ] T036 [Deferred] Implement per-user saved-job storage/API and page in `backend/app/`,
+- [ ] T035 Build protected desktop sidebar/mobile drawer, dashboard counts and recent
+  applications, job management, sequential multi-file upload and application search/review using existing
+  APIs. Add links only when each section works. Check active navigation and mobile layout.
+  Implemented; component tests pass. Manual mobile verification remains.
+  Job Openings redesign: real job/application counts, title and required-skill filtering,
+  table/details with existing edit/delete/bookmark rules, working quick links and theme toggle.
+  Implemented and component-tested; manual visual verification remains.
+  Multi-file queue: up to ten PDFs, sequential requests, individual outcomes and retries,
+  session/leave handling, and explicit verification before retrying an unknown upload outcome.
+  Implemented and component-tested; manual visual verification remains.
+- [x] T036 Implement per-user saved-job storage/API and page in `backend/app/`,
   `backend/tests/`, and `frontend/src/app/`. (Trace: UX3, FR2, AC4, C4; Plan §§3–5, 7;
   Estimate: 60–100m; Check: two HR accounts cannot see or change each other's bookmarks;
   shared job visibility and deletion behavior remain unchanged.)
-- [ ] T037 [Deferred] Implement the Status page on top of T016's manual versioned status/history API
+- [ ] T037 Implement the Status page on top of T016's manual versioned status/history API
   in `frontend/src/app/`. (Trace: UX2, FR6, AC5; Plan §§4–5, 7; Estimate: 45–75m
   after T016; Check: exactly the existing seven groups, explicit HR changes, stale conflicts,
   actor/history and no scoring-based ordering or automatic moves.)
-- [ ] T038 [Deferred] Implement own-profile, current-password-verified password change with all-session
-  invalidation, and server-side sign-out in `backend/app/` and `frontend/src/app/`.
-  (Trace: UX4, FR1, AC4, C2–C3; Plan §§3–5, 7; Estimate: 90–150m;
-  Check: optional fields, profile ownership, invalid password, all-session invalidation,
-  no exposed hash and login redirect.)
-- [ ] T039 [Deferred] Implement per-account and browser-cached light/dark/system themes using CSS
-  tokens and authenticated pre-render preference resolution in `backend/app/` and
-  `frontend/src/`. (Trace: UX5, FR1, AC4, C2; Plan §§3–5, 7–8;
-  Estimate: 60–120m; Check: persistence, stale cache, system changes, desktop/mobile contrast,
-  visible decision notice and labeled match states.)
-- [ ] T040 [Deferred] Sync `spec.md`, `plan.md`, `data-model.md`, `contracts/api.md`, `tasks.md`,
+  Implemented and component-tested; manual verification remains.
+- [x] T038 Implement read-only own login name and role; retain existing server-side sign-out.
+- [ ] T039 Implement light/dark/system themes persisted in this browser only. Check system changes,
+  desktop/mobile contrast, visible decision notice and labeled match states.
+  Implemented; automated settings checks included. Manual contrast and mobile checks remain.
+- [ ] T040 Sync `spec.md`, `plan.md`, `data-model.md`, `contracts/api.md`, `tasks.md`,
   `quickstart.md`, and `README.md`; run a cross-artifact consistency review and full
   relevant tests. (Trace: UX1–UX5, C5–C6, D1–D7; Plan §§3–9;
   Estimate: 45–90m; Check: compare implemented routes, fields, acceptance criteria,
   tests and explicitly recorded limitations; report every gap.)
 
-**Scheduling risk**: Mandatory assessment, search and verification remain unfinished. The
-7:30 AM IST feature freeze and noon submission deadline remain in effect.
+**Scheduling note**: The Job Openings redesign was requested after the earlier 7:30 AM IST
+feature freeze. Manual visual and submission checks remain.
 
 ## Requirement Traceability
 
 | Requirement | Plan | Task(s) | Verification |
 |---|---|---|---|
 | UX1 | §§3–5, 7–8 | T015, T021, T023, T027–T028, T033–T034 | Migration, alias/catalog API, keyboard picker, validation and shared result tests |
-| UX2 | §§3–5, 7–8 | T016, T020–T021, T035, T037 | Protected navigation, independent uploads, seven status groups, explicit status changes |
+| UX2 | §§3–5, 7–8 | T016, T020–T021, T035, T037 | Protected navigation, sequential uploads, seven status groups, explicit status changes |
 | UX3 | §§3–5, 7 | T036 | Per-user bookmark isolation and job deletion tests |
-| UX4 | §§3–5, 7 | T038 | Profile ownership, missing fields, password and session invalidation tests |
-| UX5 | §§3–5, 7–8 | T039 | Preference persistence, no-flash, responsive contrast and system-theme tests |
+| UX4 | §§3–5, 7 | T038 | Read-only login and role; existing sign-out |
+| UX5 | §§3–5, 7–8 | T039 | Browser preference persistence; manual responsive contrast and system-theme checks |
 | FR1, AC4 | §§4–5 | T004–T006, T008–T009 | Auth/Admin tests; unauthorized and deactivated-user checks |
 | FR2, AC1 | §§3, 5–6, 8 | T004, T007–T009, T016–T017, T030 | Job validation, stale edit/delete, and Outdated/re-run tests |
 | FR3, AC1 | §§3–4, 6, 8 | T010–T014, T030 | PDF validation, email clash, one-application-per-job, discard/preserve, and new-record version tests |
@@ -232,7 +228,7 @@ exercise create/edit using synthetic jobs. The user backs up SQLite before migra
 - Setup tasks T001–T003 precede foundational work; T001 and T002 are independent and may run in parallel.
 - Foundation T004–T005 blocks all user stories.
 - Mandatory stories run in order: US1 → US2 → US3 → US4.
-- T033–T034 are complete. T021 reuses the picker. T022–T029 and T035–T040 are deferred.
+- T033–T034 are complete. T021 reuses the picker. T022–T029 are deferred; T035–T039 are implemented.
 - Final verification and submission follow all implemented features. Feature freeze is 7:30 AM IST.
 
 ### Parallel Opportunities
@@ -251,7 +247,7 @@ exercise create/edit using synthetic jobs. The user backs up SQLite before migra
 ## MVP and Implementation Strategy
 
 - **MVP**: Setup/foundation and all mandatory FR1–FR8 and AC1–AC5. Do not begin B3 until these pass.
-- **Deferred**: B3 match corrections, B4 retrieval and score, and extra UX expansion.
+- **Deferred**: B3 match corrections and B4 retrieval and score.
 - Keep changes small and readable. Run and test each milestone before moving to the next; report failures and limitations instead of marking them complete.
 
 **Task count**: 40 total — original 32 tasks plus eight UX expansion tasks.

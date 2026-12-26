@@ -205,6 +205,40 @@ def test_seed_is_idempotent_and_job_persists_after_restart(client):
         assert restarted.get("/api/jobs").json()[0]["id"] == job["id"]
 
 
+def test_saved_jobs_are_private_and_removed_with_deleted_jobs(client):
+    browser, _ = client
+    _, admin_headers = create_hr(browser)
+    assert browser.post("/api/admin/hr-users", headers=admin_headers, json={
+        "login_name": "second-hr", "password": "synthetic-second-password",
+    }).status_code == 201
+    assert browser.get("/api/jobs/saved").status_code == 403
+    headers = login(browser, "hr", "synthetic-hr-password")
+    job = browser.post("/api/jobs", headers=headers, json={
+        "title": "Shared job", "skills": job_skills(browser, "Python"),
+        "min_experience_years": 0, "max_experience_years": 1,
+    }).json()
+    url = f"/api/jobs/{job['id']}/saved"
+    assert browser.put(url).status_code == 403
+    assert browser.put(url, headers=headers).status_code == 204
+    assert browser.put(url, headers=headers).status_code == 204
+    assert [item["id"] for item in browser.get("/api/jobs/saved").json()] == [job["id"]]
+    with TestClient(browser.app) as second:
+        second_headers = login(second, "second-hr", "synthetic-second-password")
+        assert second.get("/api/jobs/saved").json() == []
+        assert second.delete(url, headers=second_headers).status_code == 204
+        assert len(browser.get("/api/jobs/saved").json()) == 1
+        assert second.put(url, headers=second_headers).status_code == 204
+        assert browser.delete(url, headers=headers).status_code == 204
+        assert browser.get("/api/jobs/saved").json() == []
+        assert len(second.get("/api/jobs/saved").json()) == 1
+        assert browser.request("DELETE", f"/api/jobs/{job['id']}", headers=headers,
+                               json={"expected_version": 1}).status_code == 204
+        assert second.get("/api/jobs/saved").json() == []
+        assert second.put(url, headers=second_headers).status_code == 404
+    with TestClient(browser.app) as anonymous:
+        assert anonymous.get("/api/jobs/saved").status_code == 401
+
+
 def test_shared_jobs_and_stale_edit_across_hr_sessions(client):
     browser, _ = client
     _, admin_headers = create_hr(browser)

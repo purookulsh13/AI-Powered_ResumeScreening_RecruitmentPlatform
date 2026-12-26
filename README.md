@@ -14,6 +14,14 @@ text with pypdf, and calls Gemini for extraction and matching. Code verifies ski
 against the resume and builds summaries from the results; HR reviews them. Resume text is
 sent to Gemini for extraction and matching.
 
+HR navigation includes Dashboard, Job Openings, Saved Jobs, Upload Resume, Applications,
+Status, My Profile and Settings. Themes are saved in the browser; bookmarks belong to the
+signed-in HR user. Upload queues up to 10 PDFs for one job, processing them sequentially.
+
+Job Openings shows job and application totals, jobs without applications, title and
+required-skill filters, and per-job details with existing edit, delete and bookmark controls.
+Counts use the unfiltered application list; an unavailable response is not shown as zero.
+
 | Technology | Reason |
 |---|---|
 | Angular 21.2.28 / TypeScript | Structured UI, forms, and built-in XSRF support. |
@@ -54,6 +62,7 @@ deferred entities and fields.
 |---|---|
 | `users`, `sessions`, `login_backoff` | User login, role and password hash; sessions belong to users; failed-login backoff is per login name. |
 | `jobs`, `job_skills` | Job title, experience range and revision; skills belong to a job and reference the catalog, with requirement type and weight. |
+| `saved_jobs` | Per-HR bookmarks referencing users and jobs; deleted jobs remove their bookmarks. |
 | `skill_catalog`, `skill_aliases` | Canonical skill names and aliases; aliases reference catalog skills. |
 | `candidates`, `applications` | Candidate identity email; each application links one candidate to one job and has a status and version. |
 | `application_status_history` | Application, old and new status, HR actor and change time. |
@@ -87,7 +96,8 @@ Set the values locally; never commit or share credentials.
 | `GEMINI_EMBEDDING_MODEL` | Reserved for deferred embeddings; not used by the app. | Optional. |
 
 Relative storage paths are resolved from the project root. SQLite tables and the skill
-catalog are initialized on startup.
+catalog are initialized on startup. Back up the existing database before starting this
+version: startup creates the `saved_jobs` table if needed.
 
 Install frontend dependencies from the project root:
 
@@ -122,7 +132,7 @@ Use only [synthetic PDFs](test-data/synthetic) and ensure Gemini is configured.
 
 1. Sign in as Admin, create an HR account if needed, sign out, then sign in as HR.
 2. Create a job with required skills and an experience range.
-3. Upload a synthetic PDF to that job and open **Review**.
+3. Select or drop up to 10 synthetic PDFs for that job, upload them, and open **Review**.
 4. Review the extracted values and source lines; correct a field and save.
 5. Run matching; inspect matched and missing skills and verify the evidence against the PDF.
 6. Generate the summary and review its evidence. Manually change the status and check its history.
@@ -154,17 +164,21 @@ cd ..\frontend
 ### Not implemented
 
 - Candidate/application deletion; scanned-PDF OCR; B3 match overrides; B4 score and retrieval.
-- Sidebar/routed navigation, saved jobs, grouped status, multi-file upload, profile editing
-  and theme selection.
+- Profile editing or password changes.
 
 ### Partly implemented
 
 - Skill weights and requirement types are stored, but no score or percentage is calculated.
 - Filters are implemented and covered by component/API tests; browser verification is pending.
+- Sidebar sections use in-page navigation, not separate URLs; mobile layout and theme contrast
+  have not been manually verified.
+- The upload queue exists only in the current page. After an uncertain upload, check Applications
+  for that job; retry extraction there if it exists, otherwise explicitly confirm another upload.
 
 ### Known risks
 
 - Scanned/image-only PDFs have no readable text; HR must enter details manually.
+- Duplicate file selection is identified by name, size and last-modified time, not file contents.
 - Candidates without email can be duplicated; an email clash is not merged or saved.
 - Total experience is not stated unless the resume explicitly states it or HR enters it.
 - AI output can be inaccurate; HR must review the evidence and summary.

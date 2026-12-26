@@ -28,12 +28,12 @@
 | `password_hash` | Salted password hash; never returned by an API. |
 | `role` | `admin` or `hr`. |
 | `is_active` | Inactive accounts cannot access protected routes. |
-| `display_name`, `email` | Optional account details; the HR user may edit their own values. Existing missing values remain unset. |
-| `theme_preference` | `light`, `dark`, or `system`; defaults to `system`. |
 | `created_by`, `created_at`, `updated_at` | Account administration metadata. |
 
 The first Admin is provisioned by the seed process from credentials supplied through
 environment configuration. Admin creates HR accounts; there is no public registration.
+My Profile shows only login name and role. Theme preference is stored in the browser, not
+in this table.
 
 ### Session
 

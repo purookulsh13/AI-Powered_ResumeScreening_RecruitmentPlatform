@@ -1,16 +1,15 @@
 # Quickstart: Local Run and Validation
 
 This guide describes the local setup and approved main journey. Milestones 1 and 2 cover
-sign-in, HR accounts, jobs, PDF upload, extraction, and candidate-detail review. Later
-journey steps remain unimplemented.
+sign-in, HR accounts, jobs, PDF upload, extraction, candidate review and matching.
 Use only synthetic candidate data and resumes.
 
 ## UX expansion status
 
-The catalog-backed job and profile skill picker is implemented. Routed navigation, saved
-jobs, grouped status, profile page, multi-file upload and theme preference remain unimplemented
-and are tracked in [tasks.md](./tasks.md). The seven existing statuses and closed-status rules
-remain unchanged.
+The sidebar uses in-page sections for jobs, saved jobs, upload, applications, status, profile
+and browser-only theme settings. Upload queues up to ten PDFs for one job and sends them
+one at a time. Manual mobile and contrast checks remain; the seven existing statuses and
+closed-status rules remain unchanged.
 
 Before any database migration, stop the backend and back up the database identified by
 `DATABASE_PATH` using SQLite's backup operation. The user has confirmed an integrity-checked
@@ -30,7 +29,7 @@ From the repository root:
 2. Install backend dependencies from `backend/requirements.txt`.
 3. Copy `.env.example` to `.env`.
 4. Set `ADMIN_LOGIN`, `ADMIN_PASSWORD`, `GEMINI_API_KEY`, and `GEMINI_MODEL`. Optionally set
-   `DATABASE_PATH` and `RESUME_STORAGE_PATH`; `SESSION_SECRET` is currently unused.
+   `DATABASE_PATH` and `RESUME_STORAGE_PATH`.
 5. Keep `.env` private and untracked. Never place credentials in frontend code.
 
 Gemini receives resume text or retrieved passages when an approved AI operation uses them.
@@ -84,8 +83,10 @@ From `frontend/`:
 2. Sign in as HR; create a job with required skills and inclusive experience bounds. Search
    for `JS`, select `JavaScript`, and set the skill's requirement type and positive weight.
    Search for a new skill and explicitly choose Add; confirm duplicate selections are blocked.
-3. Upload a synthetic text-based PDF no larger than 20 MB; review extracted fields, source
-   lines, verification flags, completeness, and the initial `New` status.
+3. Select or drop up to ten synthetic PDFs no larger than 20 MB each; upload them sequentially.
+   Check per-file outcomes and progress, then review extracted fields, source lines, verification
+   flags, completeness, and the initial `New` status. For an unknown upload outcome, check the
+   job's Applications first; retry extraction there if saved, or confirm a new upload if not.
 4. Use synthetic scanned, empty, corrupt, encrypted, oversized, and non-PDF files to check
    clear errors and manual-entry behavior where specified.
 5. Exercise normalized email matching, same-job duplicate blocking, multi-job linking rules,

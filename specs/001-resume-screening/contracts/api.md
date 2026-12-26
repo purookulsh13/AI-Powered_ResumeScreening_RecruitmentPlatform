@@ -3,10 +3,9 @@
 **Feature**: [Human-Controlled Resume Screening](../spec.md)  
 **Design**: [plan.md](../plan.md)
 
-**Submission scope**: B3, B4, saved jobs, account profile/theme APIs and multi-file
-upload are deferred and not implemented. They remain below only as deferred design
-reference. Matching, summary, status, search and the shared analysis lock are implemented;
-browser verification of search remains pending.
+**Submission scope**: B3, B4 and profile-editing/theme APIs are deferred and not implemented.
+They remain below only as deferred design reference. Matching, summary, status, search and the
+shared analysis lock are implemented; browser verification of search remains pending.
 
 ## API Conventions
 
@@ -31,19 +30,16 @@ browser verification of search remains pending.
 |---|---|---|---|
 | `POST /auth/login` | Public | Accept `login_name` and `password`. | Establish HttpOnly session and session-bound `XSRF-TOKEN` cookies; invalid/inactive credentials return 401. After five failures per login name, attempts are blocked for ten minutes with 429 `LOGIN_BACKOFF`. |
 | `POST /auth/logout` | Signed in | No additional request fields specified. | Invalidate current session and clear session cookie. |
-| `GET /auth/me` | Signed in | No body. | Current account ID, login name, optional display name and email, role, creation date, active state, and theme preference; never the password hash. |
-| `PATCH /auth/me` | HR | Valid optional display name and email. | Updates only the current HR account. |
-| `POST /auth/password` | HR | Current password and valid new password. | Verify current password; change it atomically, invalidate all of that user's sessions, and require sign-in again. |
-| `PATCH /auth/theme` | Signed in | `light`, `dark`, or `system`. | Persist the current account's theme preference. |
+| `GET /auth/me` | Signed in | No body. | Current account ID, login name and role; never the password hash. |
 | `GET /admin/hr-users` | Admin | No body. | HR account list only, including login name and active state. |
 | `POST /admin/hr-users` | Admin | Login name and initial password. | Create HR account; duplicate login name is rejected. |
 | `PATCH /admin/hr-users/{user_id}` | Admin | Activate or deactivate account. | Updated activation state; deactivation is enforced on the next protected request. |
 | `GET /jobs` | HR | Optional query parameters are not specified. | Shared jobs and required skills/experience ranges, including `Job.version` and each `JobSkill.version`. |
 | `GET /skills?q=...` | HR | Search case-insensitive canonical-name and alias prefixes. | Canonical catalog entries; `JS` finds `JavaScript`. |
 | `POST /skills` | HR | Explicitly selected, trimmed new skill name. | Create or identify its canonical catalog entry; do not silently create entries from job input. |
-| `GET /saved-jobs` | HR | No account ID supplied by the client. | Only jobs bookmarked by the current HR user. |
-| `PUT /saved-jobs/{job_id}` | HR | No account ID supplied by the client. | Bookmark this shared job for the current HR user. |
-| `DELETE /saved-jobs/{job_id}` | HR | No account ID supplied by the client. | Remove only the current HR user's bookmark. |
+| `GET /jobs/saved` | HR | No account ID supplied by the client. | Only jobs bookmarked by the current HR user. |
+| `PUT /jobs/{job_id}/saved` | HR | No account ID supplied by the client. | Bookmark this shared job for the current HR user. |
+| `DELETE /jobs/{job_id}/saved` | HR | No account ID supplied by the client. | Remove only the current HR user's bookmark. |
 | `POST /jobs` | HR | Job title, nonempty catalog-backed skills with informational requirement type and positive weight, and minimum and maximum experience bounds. | Persisted job and skills at version 1; invalid, duplicate, or unknown skills return a clear validation error. |
 | `PATCH /jobs/{job_id}` | HR | Edited title, skills, and/or experience bounds, plus `expected_version` for the job. | Atomically update only if the job version matches, then increment it. A changed existing skill also increments its `JobSkill.version`; a new skill starts at 1. Skill/range changes increment revision and mark associated matches, scores, and summaries `Outdated`. |
 | `DELETE /jobs/{job_id}` | HR | JSON body with `expected_version`; explicit UI confirmation precedes request. | Atomically delete only if the version matches and there are no applications; otherwise return 409. |
@@ -70,8 +66,10 @@ stable for unchanged requirements. A type or weight change is versioned and mark
 analysis outdated when those analysis records exist. A selected new name is first explicitly
 registered through `/skills`; unconfirmed form input is not registered or saved.
 
-Multi-file upload is deferred. The application status contract and its seven existing values
-remain unchanged.
+The frontend queues up to ten PDFs for one job and calls the existing single-file upload endpoint
+sequentially; no batch endpoint exists. It uses extraction retry for saved applications. When an
+upload outcome is unknown, HR checks Applications before explicitly confirming another upload.
+The application status contract and its seven existing values remain unchanged.
 
 For a details edit that includes an email, `expected_version` and `candidate_expected_version`
 are checked and updated in the same database transaction.

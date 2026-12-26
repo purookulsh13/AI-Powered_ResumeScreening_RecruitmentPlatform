@@ -116,6 +116,24 @@ def application_ids(connection: sqlite3.Connection, job_id: str | None, status: 
     )]
 
 
+def saved_job_ids(connection: sqlite3.Connection, user_id: str) -> list[str]:
+    return [row["job_id"] for row in connection.execute(
+        "SELECT job_id FROM saved_jobs WHERE user_id = ? ORDER BY created_at DESC, rowid DESC", (user_id,)
+    )]
+
+
+def set_saved_job(connection: sqlite3.Connection, user_id: str, job_id: str, saved: bool) -> bool:
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        if not connection.execute("SELECT 1 FROM jobs WHERE id = ?", (job_id,)).fetchone():
+            return False
+        if saved:
+            connection.execute("INSERT OR IGNORE INTO saved_jobs (user_id, job_id) VALUES (?, ?)", (user_id, job_id))
+        else:
+            connection.execute("DELETE FROM saved_jobs WHERE user_id = ? AND job_id = ?", (user_id, job_id))
+    return True
+
+
 def filter_skills(connection: sqlite3.Connection, skill_ids: list[str]) -> list[dict] | None:
     results = []
     for skill_id in dict.fromkeys(skill_ids):

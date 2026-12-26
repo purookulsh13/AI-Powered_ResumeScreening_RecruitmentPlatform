@@ -95,20 +95,20 @@ let nextPickerId = 0;
   styles: [`
     :host { display: block; min-width: 0; }
     .picker { display: grid; gap: .45rem; position: relative; }
-    .label { color: #263650; font-size: .88rem; font-weight: 650; }
+    .label { color: var(--label); font-size: .88rem; font-weight: 650; }
     .chips { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0; padding: 0; list-style: none; }
-    .chip { width: min(100%, 240px); box-sizing: border-box; padding: .6rem; border: 1px solid #aeb8c9; border-radius: 8px; background: #f8f9fc; }
+    .chip { width: min(100%, 240px); box-sizing: border-box; padding: .6rem; border: 1px solid var(--border); border-radius: 8px; background: var(--subtle); }
     .chip-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; overflow-wrap: anywhere; }
-    .remove { padding: .15rem .5rem; border-color: #94a4bd; color: #1c3155; background: #fff; font-size: 1.1rem; }
+    .remove { padding: .15rem .5rem; border-color: var(--border); color: var(--accent-text); background: var(--surface); font-size: 1.1rem; }
     .chip-controls { display: grid; grid-template-columns: minmax(0, 1fr) 75px; gap: .5rem; margin-top: .5rem; }
     .chip-controls label { font-size: .75rem; }
     .chip-controls input, .chip-controls select { padding: .4rem; }
-    .options { display: grid; max-height: 200px; overflow-y: auto; border: 1px solid #aeb8c9; border-radius: 7px; background: #fff; }
+    .options { display: grid; max-height: 200px; overflow-y: auto; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); }
     .options[hidden] { display: none; }
-    .options button { width: 100%; max-width: none; padding: .65rem .8rem; border: 0; border-radius: 0; color: #18243a; background: #fff; text-align: left; }
-    .options button:hover, .options button.active { background: #edf1f8; }
-    .feedback { margin: 0; color: #46546c; font-size: .8rem; line-height: 1.4; }
-    .error { margin: 0; color: #81261c; font-size: .85rem; }
+    .options button { width: 100%; max-width: none; padding: .65rem .8rem; border: 0; border-radius: 0; color: var(--text); background: var(--surface); text-align: left; }
+    .options button:hover, .options button.active { background: var(--hover); }
+    .feedback { margin: 0; color: var(--muted); font-size: .8rem; line-height: 1.4; }
+    .error { margin: 0; color: var(--error-text); font-size: .85rem; }
   `],
 })
 export class SkillPicker {

@@ -11,8 +11,7 @@ Deliver a local application in which HR users create job openings, upload and re
 resumes, compare skills and experience with verifiable evidence, search applications, and
 make status decisions themselves. The approved implementation uses Angular, FastAPI, SQLite,
 private local PDF storage, and the Gemini API. Required extraction, matching, evidence checks,
-and summaries remain distinct from human decisions. B3, B4, and extra UX work are deferred
-and not implemented for this submission.
+and summaries remain distinct from human decisions. B3 and B4 remain deferred.
 
 ## 2. Technical Context and Constitution Check
 
@@ -35,7 +34,7 @@ IST; submission deadline is 26 December 2026, 12:00 PM IST.
 
 | Principle or constraint | Plan alignment |
 |---|---|
-| Approved scope and approval | Implement mandatory FRs and ACs; B3, B4 and extra UX are deferred. |
+| Approved scope and approval | Implement mandatory FRs and ACs and the approved sections; B3 and B4 are deferred. |
 | Human-controlled decisions | AI does not reject, shortlist, hire, change status, or supply a final ranking. |
 | Verified evidence and untrusted resumes | Resume content is untrusted data; evidence is checked against its source before it is shown as verified. |
 | Privacy and security | Backend authorization covers candidate records and PDFs; secrets stay backend-only; synthetic data only. |
@@ -127,11 +126,12 @@ applications and correction history. Initialize existing requirement types as mu
 Use an idempotent, transactional migration after the user backs up SQLite; do not silently
 merge legacy skills if normalized identities or aliases conflict.
 
-T035–T039 are deferred and not implemented: routed navigation, multi-file upload, saved jobs,
-the separate status board, account profile and theme preferences. Do not migrate, rename, or
-add application statuses: `Hired` and `Not Proceeding` remain the only closed values.
-Status changes remain explicit HR actions on the application review.
-T022–T029 (B3/B4) and the extra-UX-specific T040 are also deferred and not implemented.
+T035–T039 implement protected responsive section navigation, dashboard,
+status board, read-only profile, browser-only theme and per-HR saved jobs. Reuse existing
+APIs and a frontend-only sequential multi-PDF queue. Saved jobs require an authorized SQLite relationship between
+user and job; deleting a job removes its bookmarks. Do not change application statuses:
+`Hired` and `Not Proceeding` remain the closed values. Status changes remain explicit HR
+actions. T022–T029 (B3/B4) remain deferred.
 
 The shared Angular picker debounces authenticated catalog prefix searches, including aliases;
 preserves the first-entered casing of explicitly added names; and provides keyboard/ARIA
@@ -169,8 +169,11 @@ Use a responsive side-rail and card-based layout derived from the supplied produ
 reference, with the supplied website screenshots informing the navy-and-gold accents and
 typography. Use `#FFF9E5` for the base background, existing system fonts, and reusable
 Angular styles; no external assets, fonts, or libraries are required. Preserve existing
-content, controls, application behavior, and server-side access. New sidebar and drawer
-navigation are deferred.
+content, controls, application behavior, and server-side access. Sidebar sections use
+in-page navigation rather than separate URLs; the mobile menu opens as a drawer.
+Job Openings uses the existing jobs and unfiltered applications APIs for real counts, a
+title/required-skill filter and a responsive table. Details reuse the existing versioned
+editing, deletion and bookmark actions. No database or API changes are needed.
 
 ### Admin screens
 
@@ -181,11 +184,14 @@ navigation are deferred.
 ### HR screens
 
 1. Sign in.
-2. Dashboard and job form: shared jobs, single-PDF upload, and job/skill/status filters.
+2. Dashboard and job form: shared jobs, sequential multi-PDF upload, and job/skill/status filters.
    The explicit optional experience filter starts off. Candidate skill filtering checks
    effective profile skills and listed aliases, matches any selected skill, and shows which
    selected skills matched; job, status and experience criteria combine with it using AND.
    The job form uses the shared skill picker and preserves the deletion rule.
+   The upload queue makes one existing API request at a time, keeps per-file results, and
+   uses the existing extraction-retry endpoint for saved applications. An uncertain upload
+   outcome requires HR to check the job's applications before confirming a retry.
 3. Applications and review: status/history, application-specific candidate details, extraction
    provenance and corrections, each extracted value’s verification state/source line,
    experience label/evidence, canonical skill results/evidence, summary, and secure resume
@@ -338,7 +344,7 @@ resume states it or HR enters it, and AI output can be wrong.
 
 ## 9. Delivery and Approval Gates
 
-- Complete and verify mandatory requirements. B3, B4 and extra UX are deferred for submission.
+- Complete and verify mandatory requirements and approved sections. B3 and B4 are deferred.
 - Run and test each milestone independently; use synthetic resumes, bad inputs, and
   unauthorized requests.
 - The three-hour retrieval cutoff applies only after B4 starts; document the approved
