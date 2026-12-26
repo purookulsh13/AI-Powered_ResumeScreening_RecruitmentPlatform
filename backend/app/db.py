@@ -97,6 +97,55 @@ def admin_overview(connection: sqlite3.Connection) -> dict:
     return {"counts": dict(counts), "recent_activity": audit_events(connection, None, None, None, None, 5)}
 
 
+def admin_reports(connection: sqlite3.Connection) -> dict:
+    jobs = connection.execute(
+        "SELECT date(created_at) AS day, COUNT(*) AS count FROM jobs GROUP BY date(created_at) ORDER BY day"
+    )
+    applications = connection.execute(
+        "SELECT date(created_at) AS day, COUNT(*) AS count FROM applications GROUP BY date(created_at) ORDER BY day"
+    )
+    activity = connection.execute(
+        """SELECT u.id AS user_id, u.login_name, COUNT(a.id) AS count
+           FROM users u LEFT JOIN audit_events a ON a.actor_user_id = u.id
+           WHERE u.role = 'hr' GROUP BY u.id, u.login_name ORDER BY u.login_name"""
+    )
+    unknown = connection.execute(
+        """SELECT (SELECT COUNT(*) FROM jobs WHERE created_by IS NULL) AS jobs,
+                  (SELECT COUNT(*) FROM applications WHERE uploaded_by IS NULL) AS applications"""
+    ).fetchone()
+    return {"jobs_per_day": [dict(row) for row in jobs],
+            "applications_per_day": [dict(row) for row in applications],
+            "hr_activity": [dict(row) for row in activity], "unknown_attribution": dict(unknown)}
+
+
+def recruitment_analytics(connection: sqlite3.Connection, user_id: str) -> dict:
+    jobs = connection.execute("SELECT COUNT(*) FROM jobs WHERE created_by = ?", (user_id,)).fetchone()[0]
+    applications = connection.execute(
+        "SELECT COUNT(*) FROM applications WHERE uploaded_by = ?", (user_id,)
+    ).fetchone()[0]
+    no_uploads = connection.execute(
+        """SELECT COUNT(*) FROM jobs j WHERE j.created_by = ? AND NOT EXISTS
+           (SELECT 1 FROM applications a WHERE a.job_id = j.id AND a.uploaded_by = ?)""",
+        (user_id, user_id),
+    ).fetchone()[0]
+    by_status = {status: 0 for status in AUDIT_STATUSES}
+    for row in connection.execute(
+        "SELECT status, COUNT(*) AS count FROM applications WHERE uploaded_by = ? GROUP BY status", (user_id,)
+    ):
+        by_status[row["status"]] = row["count"]
+    by_job = connection.execute(
+        "SELECT job_id, COUNT(*) AS count FROM applications WHERE uploaded_by = ? GROUP BY job_id ORDER BY job_id",
+        (user_id,),
+    )
+    recent = connection.execute(
+        "SELECT id FROM applications WHERE uploaded_by = ? ORDER BY created_at DESC, rowid DESC LIMIT 5",
+        (user_id,),
+    )
+    return {"jobs": jobs, "applications": applications, "jobs_without_my_uploads": no_uploads,
+            "applications_by_status": by_status, "applications_by_job": [dict(row) for row in by_job],
+            "recent_application_ids": [row["id"] for row in recent]}
+
+
 def database_path() -> Path:
     value = os.getenv("DATABASE_PATH", "backend/data/screening.db")
     path = Path(value)

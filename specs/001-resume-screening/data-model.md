@@ -11,8 +11,8 @@ Approved in [spec.md](./spec.md):
   Implemented and migration-tested.
 - `applications.uploaded_by` references `users.id` and is nullable for historical
   applications. Personal application counts include only the signed-in user's uploads;
-  personal job counts include only their created jobs. Attribution is implemented; personal
-  counts are not yet implemented.
+  personal job counts include only their created jobs. Attribution and personal counts are
+  implemented and tested.
 - `audit_events`: opaque ID, nullable actor user ID, allowlisted action and target type,
   opaque target ID when known, structured allowlisted change metadata, and UTC timestamp.
   Entries are append-only and never contain arbitrary free text, candidate details, job skill

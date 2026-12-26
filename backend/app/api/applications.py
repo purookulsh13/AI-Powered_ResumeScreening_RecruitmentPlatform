@@ -9,7 +9,8 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 
 from ..db import (ROOT, acquire_analysis_lock, application_ids, change_application_status, filter_skills,
-                  job_archive_state, matching_input, record_audit, release_analysis_lock, save_matches, save_summary, summary_snapshot)
+                  job_archive_state, matching_input, record_audit, recruitment_analytics, release_analysis_lock,
+                  save_matches, save_summary, summary_snapshot)
 from ..schemas import ApplicationStatus, DetailsUpdate, ExperienceLabel, StatusUpdate
 from ..services import extraction, matching, summary
 from ..services.pdf_processing import read_pdf
@@ -20,6 +21,11 @@ from .errors import api_error
 
 router = APIRouter(prefix="/api")
 MAX_PDF_BYTES = 20 * 1024 * 1024
+
+
+@router.get("/me/recruitment-analytics")
+def personal_analytics(user=Depends(require_hr), db: sqlite3.Connection = Depends(get_db)):
+    return recruitment_analytics(db, user["id"])
 
 
 @contextmanager

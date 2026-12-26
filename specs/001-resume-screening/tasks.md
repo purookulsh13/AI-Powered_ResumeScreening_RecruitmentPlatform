@@ -38,7 +38,7 @@ before Angular; no placeholders.
 - [x] T043 Audit Logs: append-only allowlisted events for required actions, filters, atomic
   writes and privacy/role tests. Historical events before implementation are unavailable.
 - [x] T044 Overview: safe real aggregate counts and recent audit activity; test empty/error states.
-- [ ] T045 Reports: aggregate daily totals and per-HR activity; test personal attribution,
+- [x] T045 Reports: aggregate daily totals and per-HR activity; test personal attribution,
   personal dashboard/per-job counts, unknown history and no candidate data.
 - [ ] T046 System Settings: Admin-only platform theme and read-only security information;
   test browser-preference precedence and never expose secrets.

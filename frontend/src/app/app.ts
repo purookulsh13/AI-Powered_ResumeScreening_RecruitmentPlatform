@@ -42,6 +42,22 @@ interface AdminOverview {
   recent_activity: AuditEvent[];
 }
 
+interface AdminReports {
+  jobs_per_day: { day: string; count: number }[];
+  applications_per_day: { day: string; count: number }[];
+  hr_activity: { user_id: string; login_name: string; count: number }[];
+  unknown_attribution: { jobs: number; applications: number };
+}
+
+interface PersonalAnalytics {
+  jobs: number;
+  applications: number;
+  jobs_without_my_uploads: number;
+  applications_by_status: Record<string, number>;
+  applications_by_job: { job_id: string; count: number }[];
+  recent_application_ids: string[];
+}
+
 interface JobSkill {
   id: string;
   catalog_skill_id: string;
@@ -159,7 +175,7 @@ interface UploadRow {
 }
 
 type Section = 'dashboard' | 'jobs' | 'saved' | 'upload' | 'applications' | 'status' | 'profile' | 'settings';
-type AdminSection = 'overview' | 'users' | 'jobs' | 'audit' | 'profile';
+type AdminSection = 'overview' | 'users' | 'jobs' | 'audit' | 'reports' | 'profile';
 type Theme = 'light' | 'dark' | 'system';
 
 @Component({
@@ -191,6 +207,10 @@ export class App implements OnInit {
   adminOverviewLoading = false;
   adminOverviewFailed = false;
   private adminOverviewRequest = 0;
+  adminReports: AdminReports | null = null;
+  reportsLoading = false;
+  reportsFailed = false;
+  private reportsRequest = 0;
   adminJobs: AdminJob[] = [];
   adminJobsLoading = false;
   adminJobsFailed = false;
@@ -220,6 +240,10 @@ export class App implements OnInit {
   draft: JobDraft = this.emptyDraft();
   applications: Application[] = [];
   allApplications: Application[] = [];
+  personalAnalytics: PersonalAnalytics | null = null;
+  personalLoading = false;
+  personalFailed = false;
+  private personalRequest = 0;
   section: Section = 'dashboard';
   adminSection: AdminSection = 'overview';
   menuOpen = false;
@@ -302,6 +326,10 @@ export class App implements OnInit {
         this.adminOverviewRequest++;
         this.adminOverviewLoading = false;
         this.adminOverviewFailed = false;
+        this.adminReports = null;
+        this.reportsRequest++;
+        this.reportsLoading = false;
+        this.reportsFailed = false;
         this.adminJobs = [];
         this.adminJobsLoading = false;
         this.adminJobsFailed = false;
@@ -324,6 +352,10 @@ export class App implements OnInit {
         this.savedFailed = false;
         this.applications = [];
         this.allApplications = [];
+        this.personalAnalytics = null;
+        this.personalRequest++;
+        this.personalLoading = false;
+        this.personalFailed = false;
         this.section = 'dashboard';
         this.adminSection = 'overview';
         this.menuOpen = false;
@@ -353,6 +385,7 @@ export class App implements OnInit {
     if (this.user?.role === 'hr') {
       this.loadJobs();
       this.loadApplications();
+      this.loadPersonalAnalytics();
     }
   }
 
@@ -362,6 +395,54 @@ export class App implements OnInit {
     if (section === 'overview') this.loadAdminOverview();
     if (section === 'jobs') this.loadAdminJobs();
     if (section === 'audit') this.loadAudit();
+    if (section === 'reports') this.loadReports();
+  }
+
+  loadReports(): void {
+    const requestId = ++this.reportsRequest;
+    this.reportsLoading = true;
+    this.reportsFailed = false;
+    this.http.get<AdminReports>('/api/admin/reports').subscribe({
+      next: (reports) => {
+        if (requestId !== this.reportsRequest) return;
+        this.adminReports = reports;
+        this.reportsLoading = false;
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => {
+        if (requestId !== this.reportsRequest) return;
+        this.reportsLoading = false;
+        this.reportsFailed = true;
+        this.showError(error);
+      },
+    });
+  }
+
+  loadPersonalAnalytics(): void {
+    const requestId = ++this.personalRequest;
+    this.personalLoading = true;
+    this.personalFailed = false;
+    this.http.get<PersonalAnalytics>('/api/me/recruitment-analytics').subscribe({
+      next: (analytics) => {
+        if (requestId !== this.personalRequest) return;
+        this.personalAnalytics = analytics;
+        this.personalLoading = false;
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => {
+        if (requestId !== this.personalRequest) return;
+        this.personalLoading = false;
+        this.personalFailed = true;
+        this.showError(error);
+      },
+    });
+  }
+
+  get myRecentApplications(): Application[] {
+    if (!this.personalAnalytics) return [];
+    return this.personalAnalytics.recent_application_ids
+      .map((id) => this.allApplications.find((application) => application.id === id))
+      .filter((application): application is Application => application !== undefined);
   }
 
   loadAdminOverview(): void {
@@ -555,13 +636,8 @@ export class App implements OnInit {
     return this.overviewFailed || !this.overviewLoaded;
   }
 
-  get jobsWithoutApplications(): number {
-    const jobIds = new Set(this.allApplications.map((application) => application.job_id));
-    return this.jobs.filter((job) => !jobIds.has(job.id)).length;
-  }
-
   applicationCount(jobId: string): number {
-    return this.allApplications.filter((application) => application.job_id === jobId).length;
+    return this.personalAnalytics?.applications_by_job.find((item) => item.job_id === jobId)?.count ?? 0;
   }
 
   clearJobFilters(): void {
@@ -643,6 +719,7 @@ export class App implements OnInit {
         this.success = this.editingId ? 'Job updated.' : 'Job created.';
         this.cancelEdit();
         this.loadJobs();
+        this.loadPersonalAnalytics();
       },
       error: (error: HttpErrorResponse) => this.showError(error),
     });
@@ -660,6 +737,7 @@ export class App implements OnInit {
         this.savedJobs = this.savedJobs.filter((saved) => saved.id !== job.id);
         if (this.editingId === job.id) this.cancelEdit();
         this.loadJobs();
+        this.loadPersonalAnalytics();
       },
       error: (error: HttpErrorResponse) => this.showError(error),
     });
@@ -741,7 +819,10 @@ export class App implements OnInit {
       this.queueRunning = false;
       this.queueStopRequested = false;
       this.changeDetector.markForCheck();
-      if (this.user && this.uploadQueue.some((item) => item.application)) this.loadApplications();
+      if (this.user && this.uploadQueue.some((item) => item.application)) {
+        this.loadApplications();
+        if (this.section === 'dashboard' || this.section === 'jobs') this.loadPersonalAnalytics();
+      }
       return;
     }
     row.status = 'Uploading';
@@ -893,6 +974,7 @@ export class App implements OnInit {
     }
     this.section = section;
     this.menuOpen = false;
+    if (section === 'dashboard' || section === 'jobs') this.loadPersonalAnalytics();
     if (section === 'jobs' || section === 'saved') this.loadSavedJobs();
     if (section === 'jobs') this.loadJobs();
     if (section === 'jobs' || ((section === 'dashboard' || section === 'status') && this.filtersActive)) {

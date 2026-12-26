@@ -212,6 +212,49 @@ def test_admin_overview_returns_only_safe_counts_and_recent_events(client):
         assert "candidate" not in overview.text
 
 
+def test_reports_are_aggregate_and_hr_analytics_are_personal(client):
+    browser, database = client
+    _, admin_headers = create_hr(browser)
+    assert browser.post("/api/admin/hr-users", headers=admin_headers, json={
+        "login_name": "hr-two", "password": "synthetic-hr-password",
+    }).status_code == 201
+    with TestClient(browser.app) as first, TestClient(browser.app) as second:
+        first_headers = login(first, "hr", "synthetic-hr-password")
+        second_headers = login(second, "hr-two", "synthetic-hr-password")
+        first_id = first.get("/api/auth/me").json()["id"]
+        second_id = second.get("/api/auth/me").json()["id"]
+        payload = {"title": "Engineer", "skills": job_skills(first, "Python"),
+                   "min_experience_years": 0, "max_experience_years": 1}
+        first_job = first.post("/api/jobs", headers=first_headers, json=payload).json()["id"]
+        second_job = second.post("/api/jobs", headers=second_headers, json=payload).json()["id"]
+        with sqlite3.connect(database) as db:
+            db.execute("INSERT INTO jobs (id, title, min_experience_years, max_experience_years) VALUES ('old', 'Old', 0, 1)")
+            for candidate, application, job_id, uploader in (
+                ("c1", "a1", first_job, first_id), ("c2", "a2", second_job, second_id),
+                ("c3", "a3", first_job, None),
+            ):
+                db.execute("INSERT INTO candidates (id, email_display) VALUES (?, ?)", (candidate, "private@example.test"))
+                db.execute("INSERT INTO applications (id, candidate_id, job_id, uploaded_by) VALUES (?, ?, ?, ?)",
+                           (application, candidate, job_id, uploader))
+        analytics = first.get("/api/me/recruitment-analytics")
+        assert analytics.status_code == 200
+        assert analytics.json()["jobs"] == 1
+        assert analytics.json()["applications"] == 1
+        assert analytics.json()["applications_by_job"] == [{"job_id": first_job, "count": 1}]
+        assert analytics.json()["recent_application_ids"] == ["a1"]
+        assert second_id not in analytics.text
+        assert first.get("/api/admin/reports").status_code == 403
+        assert browser.get("/api/me/recruitment-analytics").status_code == 403
+        reports = browser.get("/api/admin/reports")
+        assert reports.status_code == 200
+        assert sum(row["count"] for row in reports.json()["jobs_per_day"]) == 3
+        assert sum(row["count"] for row in reports.json()["applications_per_day"]) == 3
+        assert reports.json()["unknown_attribution"] == {"jobs": 1, "applications": 1}
+        assert len(reports.json()["hr_activity"]) == 2
+        assert "private@example.test" not in reports.text
+        assert "candidate" not in reports.text
+
+
 def test_login_and_csrf_errors(client):
     browser, _ = client
     assert browser.get("/api/jobs").status_code == 401

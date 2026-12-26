@@ -36,6 +36,9 @@
           <button type="button" [class.active]="adminSection === 'audit'"
             [attr.aria-current]="adminSection === 'audit' ? 'page' : null"
             (click)="navigateAdmin('audit')">☷ &nbsp; Audit Logs</button>
+          <button type="button" [class.active]="adminSection === 'reports'"
+            [attr.aria-current]="adminSection === 'reports' ? 'page' : null"
+            (click)="navigateAdmin('reports')">▤ &nbsp; Reports &amp; Analytics</button>
           <button type="button" [class.active]="adminSection === 'profile'"
             [attr.aria-current]="adminSection === 'profile' ? 'page' : null"
             (click)="navigateAdmin('profile')">♙ &nbsp; Admin Profile</button>
@@ -130,6 +133,27 @@
               </li>
             }
           </ul>
+        }
+      </section>
+      } @else if (adminSection === 'reports') {
+      <section class="card">
+        <h2>Reports &amp; Analytics</h2>
+        <p>Daily totals count retained records. HR activity is available since auditing was enabled.</p>
+        @if (reportsLoading) { <p role="status">Loading reports...</p> }
+        @else if (reportsFailed || !adminReports) {
+          <p>Reports could not be loaded. <button type="button" class="secondary" (click)="loadReports()">Retry</button></p>
+        } @else {
+          <h3>Jobs created per day</h3>
+          @if (!adminReports.jobs_per_day.length) { <p>No jobs recorded.</p> }
+          @else { <ul>@for (row of adminReports.jobs_per_day; track row.day) { <li>{{ row.day }}: {{ row.count }}</li> }</ul> }
+          <h3>Applications per day</h3>
+          @if (!adminReports.applications_per_day.length) { <p>No applications recorded.</p> }
+          @else { <ul>@for (row of adminReports.applications_per_day; track row.day) { <li>{{ row.day }}: {{ row.count }}</li> }</ul> }
+          <h3>Activity per HR user</h3>
+          @if (!adminReports.hr_activity.length) { <p>No HR accounts yet.</p> }
+          @else { <ul>@for (row of adminReports.hr_activity; track row.user_id) { <li>{{ row.login_name }}: {{ row.count }} events</li> }</ul> }
+          <p>Unknown historical attribution: {{ adminReports.unknown_attribution.jobs }} jobs,
+            {{ adminReports.unknown_attribution.applications }} applications.</p>
         }
       </section>
       } @else if (adminSection === 'audit') {
@@ -244,26 +268,25 @@
       @if (section === 'dashboard') {
         <section class="card">
           <h2>Dashboard</h2>
-          @if (workspaceLoading) { <p role="status">Loading jobs...</p> }
-          @else { <p>Job openings: {{ jobs.length }}</p> }
-          @if (!workspaceLoading && !jobs.length) { <p>No jobs yet.</p> }
-          @if (applicationsLoading || overviewLoading) { <p role="status">Loading applications...</p> }
-          @else if (applicationCountsUnavailable) { <p>Applications could not be loaded.</p> }
+          @if (personalLoading) { <p role="status">Loading your analytics...</p> }
+          @else if (personalFailed || !personalAnalytics) { <p>Your analytics could not be loaded.</p> }
           @else {
-            <h3>Applications by status</h3>
+            <p>My job openings: {{ personalAnalytics.jobs }}</p>
+            @if (!personalAnalytics.jobs) { <p>No jobs yet.</p> }
+            <h3>My uploaded applications by status</h3>
             <ul>@for (status of statuses; track status) {
-              <li>{{ status }}: {{ applicationsForStatus(status).length }}</li>
+              <li>{{ status }}: {{ personalAnalytics.applications_by_status[status] }}</li>
             }</ul>
           }
         </section>
         <section class="card">
-          <h2>Recent applications</h2>
-          @if (applicationsLoading || overviewLoading) { <p role="status">Loading applications...</p> }
-          @else if (applicationCountsUnavailable) { <p>Applications could not be loaded.</p> }
-          @else if (!allApplications.length) { <p>No applications yet.</p> }
+          <h2>My recent uploads</h2>
+          @if (personalLoading || applicationsLoading || overviewLoading) { <p role="status">Loading applications...</p> }
+          @else if (personalFailed || !personalAnalytics || applicationCountsUnavailable) { <p>Applications could not be loaded.</p> }
+          @else if (!myRecentApplications.length) { <p>No applications yet.</p> }
           @else {
             <ul class="list">
-              @for (application of allApplications.slice(0, 5); track application.id) {
+              @for (application of myRecentApplications; track application.id) {
                 <li><span>{{ application.effective.name || 'Unnamed candidate' }} — {{ application.job_title }} — {{ application.status }}</span>
                   <button type="button" class="secondary" (click)="showApplication(application)">Review</button></li>
               }
@@ -282,20 +305,20 @@
           </div>
         </div>
         <div class="job-stats" aria-label="Job statistics">
-          <div class="card stat"><span>Total jobs</span>
-            @if (workspaceLoading) { <strong>Loading...</strong> }
-            @else if (jobsFailed) { <strong>Unavailable</strong> }
-            @else { <strong>{{ jobs.length }}</strong> }
+          <div class="card stat"><span>My jobs</span>
+            @if (personalLoading) { <strong>Loading...</strong> }
+            @else if (personalFailed || !personalAnalytics) { <strong>Unavailable</strong> }
+            @else { <strong>{{ personalAnalytics.jobs }}</strong> }
           </div>
-          <div class="card stat"><span>Total applications</span>
-            @if (applicationsLoading || overviewLoading) { <strong>Loading...</strong> }
-            @else if (applicationCountsUnavailable) { <strong>Unavailable</strong> }
-            @else { <strong>{{ allApplications.length }}</strong> }
+          <div class="card stat"><span>My uploaded applications</span>
+            @if (personalLoading) { <strong>Loading...</strong> }
+            @else if (personalFailed || !personalAnalytics) { <strong>Unavailable</strong> }
+            @else { <strong>{{ personalAnalytics.applications }}</strong> }
           </div>
-          <div class="card stat"><span>Jobs with no applications</span>
-            @if (workspaceLoading || applicationsLoading || overviewLoading) { <strong>Loading...</strong> }
-            @else if (jobsFailed || applicationCountsUnavailable) { <strong>Unavailable</strong> }
-            @else { <strong>{{ jobsWithoutApplications }}</strong> }
+          <div class="card stat"><span>My jobs with no uploads by me</span>
+            @if (personalLoading) { <strong>Loading...</strong> }
+            @else if (personalFailed || !personalAnalytics) { <strong>Unavailable</strong> }
+            @else { <strong>{{ personalAnalytics.jobs_without_my_uploads }}</strong> }
           </div>
         </div>
         <section class="card jobs-table-card">
@@ -320,7 +343,7 @@
             <div class="table-scroll">
               <table>
                 <thead><tr><th scope="col">Job title</th><th scope="col">Required skills</th>
-                  <th scope="col">Experience</th><th scope="col">Applications</th><th scope="col">Actions</th></tr></thead>
+                  <th scope="col">Experience</th><th scope="col">My uploads</th><th scope="col">Actions</th></tr></thead>
                 <tbody>
                   @for (job of filteredJobs; track job.id) {
                     <tr>
@@ -330,8 +353,8 @@
                       </div></td>
                       <td>{{ job.min_experience_years }}–{{ job.max_experience_years }} years</td>
                       <td>
-                        @if (applicationsLoading || overviewLoading) { Loading... }
-                        @else if (applicationCountsUnavailable) { Unavailable }
+                        @if (personalLoading) { Loading... }
+                        @else if (personalFailed || !personalAnalytics) { Unavailable }
                         @else { {{ applicationCount(job.id) }} }
                       </td>
                       <td><button type="button" class="secondary" [disabled]="jobFormOpen"
@@ -347,9 +370,9 @@
           <section class="card job-details">
             <h3>Job details: {{ job.title }}</h3>
             <p>Experience: {{ job.min_experience_years }}–{{ job.max_experience_years }} years</p>
-            <p>Applications:
-              @if (applicationsLoading || overviewLoading) { Loading... }
-              @else if (applicationCountsUnavailable) { Unavailable }
+            <p>My uploads:
+              @if (personalLoading) { Loading... }
+              @else if (personalFailed || !personalAnalytics) { Unavailable }
               @else { {{ applicationCount(job.id) }} }
             </p>
             <p>Required skills:</p>

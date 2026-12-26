@@ -1,16 +1,31 @@
-import { provideHttpClient } from '@angular/common/http';
+import { HttpResponse, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { of } from 'rxjs';
 import { vi } from 'vitest';
 import { App } from './app';
 
 describe('App', () => {
   let http: HttpTestingController;
+  let stubPersonal: boolean;
+  let personalResponse: {
+    jobs: number; applications: number; jobs_without_my_uploads: number;
+    applications_by_status: Record<string, number>;
+    applications_by_job: { job_id: string; count: number }[]; recent_application_ids: string[];
+  };
 
   beforeEach(async () => {
+    stubPersonal = true;
+    personalResponse = { jobs: 0, applications: 0, jobs_without_my_uploads: 0,
+      applications_by_status: { New: 0, 'In Review': 0, Shortlisted: 0, Interview: 0,
+        Offer: 0, Hired: 0, 'Not Proceeding': 0 },
+      applications_by_job: [], recent_application_ids: [] };
     await TestBed.configureTestingModule({
       imports: [App],
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideHttpClient(withInterceptors([(request, next) =>
+        request.url === '/api/me/recruitment-analytics' && stubPersonal
+          ? of(new HttpResponse({ status: 200, body: personalResponse })) : next(request),
+      ])), provideHttpClientTesting()],
     }).compileComponents();
     http = TestBed.inject(HttpTestingController);
   });
@@ -275,6 +290,28 @@ describe('App', () => {
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('title');
   });
 
+  it('shows aggregate Admin reports and unknown historical attribution', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'admin', login_name: 'admin', role: 'admin' });
+    http.expectOne('/api/admin/hr-users').flush([]);
+    http.expectOne('/api/admin/overview').flush({
+      counts: { active_hr: 1, inactive_hr: 0, jobs: 1, applications: 2 }, recent_activity: [],
+    });
+    fixture.componentInstance.navigateAdmin('reports');
+    http.expectOne('/api/admin/reports').flush({
+      jobs_per_day: [{ day: '2026-01-01', count: 1 }],
+      applications_per_day: [{ day: '2026-01-01', count: 2 }],
+      hr_activity: [{ user_id: 'hr', login_name: 'hr', count: 3 }],
+      unknown_attribution: { jobs: 1, applications: 0 },
+    });
+    fixture.detectChanges();
+    const text = (fixture.nativeElement as HTMLElement).textContent;
+    expect(text).toContain('2026-01-01: 2');
+    expect(text).toContain('hr: 3 events');
+    expect(text).toContain('Unknown historical attribution: 1 jobs');
+  });
+
   it('disables archived jobs in the HR upload selector', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
@@ -301,6 +338,9 @@ describe('App', () => {
   });
 
   it('navigates the protected sections and groups unfiltered status history', async () => {
+    personalResponse = { ...personalResponse, applications: 1,
+      applications_by_status: { ...personalResponse.applications_by_status, 'In Review': 1 },
+      recent_application_ids: ['one'] };
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
@@ -425,6 +465,8 @@ describe('App', () => {
   });
 
   it('shows real job statistics, filters and details with existing edit controls', async () => {
+    personalResponse = { ...personalResponse, jobs: 3, applications: 3, jobs_without_my_uploads: 1,
+      applications_by_job: [{ job_id: '1', count: 2 }, { job_id: '2', count: 1 }] };
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
@@ -521,10 +563,12 @@ describe('App', () => {
     expect(element.textContent).toContain('Upload and extract');
   });
 
-  it('does not present fabricated application counts when the refresh fails', async () => {
+  it('does not present fabricated personal counts when analytics fail', async () => {
+    stubPersonal = false;
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/me/recruitment-analytics').flush({ ...personalResponse, jobs: 1 });
     const jobs = [{ id: '1', title: 'Engineer', skills: [], min_experience_years: 0, max_experience_years: 1, version: 1 }];
     http.expectOne('/api/jobs').flush(jobs);
     http.expectOne('/api/applications').flush([{ id: 'a', job_id: '1', effective: {}, status: 'New' }]);
@@ -534,15 +578,18 @@ describe('App', () => {
     http.expectOne('/api/jobs/saved').flush([]);
     http.expectOne('/api/jobs').flush(jobs);
     http.expectOne('/api/applications').flush({}, { status: 500, statusText: 'Server Error' });
+    http.expectOne('/api/me/recruitment-analytics').flush({}, { status: 500, statusText: 'Server Error' });
     await fixture.whenStable();
     fixture.detectChanges();
     const element = fixture.nativeElement as HTMLElement;
     expect(Array.from(element.querySelectorAll('.stat strong')).map((item) => item.textContent?.trim()))
-      .toEqual(['1', 'Unavailable', 'Unavailable']);
+      .toEqual(['Unavailable', 'Unavailable', 'Unavailable']);
     expect(element.querySelector('tbody tr td:nth-child(4)')?.textContent?.trim()).toBe('Unavailable');
   });
 
-  it('uses unfiltered applications for job statistics and recovers after a failed load', async () => {
+  it('uses personal analytics for job statistics despite shared application filters', async () => {
+    personalResponse = { ...personalResponse, jobs: 1, applications: 2, jobs_without_my_uploads: 0,
+      applications_by_job: [{ job_id: '1', count: 2 }] };
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
