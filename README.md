@@ -103,8 +103,10 @@ cd E:\HR_ResumeScreening\frontend
   results Outdated after changes. Automated checks mock Gemini; the user reported a successful
   live synthetic-resume check. The shared analysis lock is not implemented,
   so concurrent matching is not yet safe.
-- HR can change an application status and view its history in candidate review. Summaries,
-  search, B3 and B4 are not implemented.
+- HR can change an application status and view its history in candidate review. Summary
+  generation and cited verified skill evidence are available; automated tests mock Gemini,
+  and live summary generation has not yet been checked. AI wording may still be inaccurate;
+  HR must review it against the evidence. Search, B3 and B4 are not implemented.
 - Routed navigation, saved jobs, grouped status, multi-file upload, account profile editing
   and theme selection are deferred and not implemented. B3 and B4 are also deferred.
   The skill picker is not yet integrated with candidate filtering or B3 match overrides.

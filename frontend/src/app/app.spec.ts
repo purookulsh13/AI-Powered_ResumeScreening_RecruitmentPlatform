@@ -231,4 +231,61 @@ describe('App', () => {
     expect(app.profileDraft.name).toBe('Unsaved name');
     expect(app.selectedApplication?.version).toBe(2);
   });
+
+  it('generates a summary with evidence without changing the status or drafts', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    const application = {
+      id: 'application', job_id: 'job', job_title: 'Engineer', status: 'New', version: 1,
+      candidate_version: 1, correction_version: 1, processing_state: 'COMPLETED', failure_code: null,
+      original: {}, effective: { name: 'Synthetic' }, corrections: {}, verification: {}, missing: [],
+      matches: [{ job_skill_id: 'one', skill_name: 'Python', status: 'matched' as const,
+        verification: 'verified' as const, source_line: 'Skills: Python', evidence_quote: 'Python',
+        freshness: 'Current' as const }],
+    };
+    const app = fixture.componentInstance;
+    app.showApplication(application);
+    app.profileDraft.name = 'Unsaved name';
+    app.statusDraft = 'Interview';
+    app.runSummary();
+    http.expectOne('/api/applications/application/summary').flush({
+      ...application, summary: { summary_text: 'Python is mentioned.', freshness: 'Current', evidence: [
+        { id: 'one', skill_name: 'Python', source_line: 'Skills: Python' },
+      ] },
+    });
+    http.expectOne('/api/applications').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const content = (fixture.nativeElement as HTMLElement).textContent;
+    expect(content).toContain('Python is mentioned.');
+    expect(content).toContain('Skills: Python');
+    expect(content).toContain('Decision support only');
+    expect(app.selectedApplication?.status).toBe('New');
+    expect(app.statusDraft).toBe('Interview');
+    expect(app.profileDraft.name).toBe('Unsaved name');
+  });
+
+  it('marks an old summary outdated and blocks regeneration from outdated matches', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    fixture.componentInstance.showApplication({
+      id: 'application', job_id: 'job', job_title: 'Engineer', status: 'New', version: 1,
+      candidate_version: 1, correction_version: 1, processing_state: 'COMPLETED', failure_code: null,
+      original: {}, effective: {}, corrections: {}, verification: {}, missing: [],
+      matches: [{ job_skill_id: 'one', skill_name: 'Python', status: 'matched', verification: 'verified',
+        source_line: 'Python', evidence_quote: 'Python', freshness: 'Outdated' }],
+      summary: { summary_text: 'Old summary', freshness: 'Outdated', evidence: [] },
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Outdated — rerun the comparison and summary.');
+    const buttons = Array.from(fixture.nativeElement.querySelectorAll('button')) as HTMLButtonElement[];
+    expect(buttons.find((button) => button.textContent?.includes('Generate summary'))?.disabled).toBe(true);
+  });
 });

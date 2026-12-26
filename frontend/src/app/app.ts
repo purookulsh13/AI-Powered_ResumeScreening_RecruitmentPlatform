@@ -65,6 +65,12 @@ interface SkillMatch {
   freshness: 'Current' | 'Outdated';
 }
 
+interface CandidateSummary {
+  summary_text: string;
+  freshness: 'Current' | 'Outdated';
+  evidence: { id: string; skill_name: string; source_line: string }[];
+}
+
 interface Application {
   id: string;
   job_id: string;
@@ -89,6 +95,7 @@ interface Application {
   has_readable_text?: boolean;
   experience?: { label: string; source_line: string | null };
   matches?: SkillMatch[];
+  summary?: CandidateSummary | null;
   status_history?: {
     old_status: string;
     new_status: string;
@@ -507,6 +514,27 @@ export class App implements OnInit {
         if (this.selectedApplication?.id === applicationId) {
           this.selectedApplication = application;
         }
+        this.loadApplications();
+      },
+      error: (error: HttpErrorResponse) => this.showError(error),
+    });
+  }
+
+  canSummarize(application: Application): boolean {
+    return application.missing.length === 0 && !!application.matches?.length
+      && application.matches.every((match) => match.freshness === 'Current');
+  }
+
+  runSummary(): void {
+    const application = this.selectedApplication;
+    if (!application || !this.canSummarize(application)) return;
+    this.begin();
+    this.http.post<Application>(`/api/applications/${application.id}/summary`, {}).subscribe({
+      next: (updated) => {
+        this.changeDetector.markForCheck();
+        this.busy = false;
+        this.success = 'Summary generated.';
+        if (this.selectedApplication?.id === application.id) this.selectedApplication = updated;
         this.loadApplications();
       },
       error: (error: HttpErrorResponse) => this.showError(error),

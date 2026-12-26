@@ -66,4 +66,9 @@ CREATE TABLE IF NOT EXISTS match_results (
     version INTEGER NOT NULL DEFAULT 1,
     PRIMARY KEY (application_id, job_skill_id)
 );
+CREATE TABLE IF NOT EXISTS summaries (
+    application_id TEXT PRIMARY KEY REFERENCES applications(id),
+    summary_text TEXT NOT NULL, evidence_json TEXT NOT NULL,
+    job_revision INTEGER NOT NULL, input_snapshot TEXT NOT NULL
+);
 """

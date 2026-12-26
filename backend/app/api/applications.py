@@ -7,9 +7,9 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
-from ..db import ROOT, change_application_status, matching_input, save_matches
+from ..db import ROOT, change_application_status, matching_input, save_matches, save_summary, summary_snapshot
 from ..schemas import DetailsUpdate, StatusUpdate
-from ..services import extraction, matching
+from ..services import extraction, matching, summary
 from ..services.pdf_processing import read_pdf
 from ..services.profile import candidate_reference, get_profile
 from .dependencies import get_db, require_hr
@@ -142,10 +142,32 @@ def run_matching(application_id: str, user=Depends(require_hr), db: sqlite3.Conn
     inputs, skills, snapshot = matching_input(db, application_id)
     try:
         results = matching.compare(skills, inputs["extracted_text"])
-    except matching.MatchingError as exc:
+    except matching.AnalysisError as exc:
         raise api_error(exc.status, exc.code, exc.message) from exc
     if not save_matches(db, application_id, snapshot, inputs["requirements_revision"], results):
         raise api_error(409, "INPUT_CHANGED", "The application changed during matching. Run matching again.")
+    return get_profile(db, application_id)
+
+
+@router.post("/applications/{application_id}/summary")
+def generate_summary(application_id: str, user=Depends(require_hr), db: sqlite3.Connection = Depends(get_db)):
+    with db:
+        db.execute("BEGIN")
+        profile = get_profile(db, application_id)
+        if profile["missing"]:
+            raise api_error(409, "INCOMPLETE_PROFILE", "Complete the candidate details before generating a summary.")
+        if not profile["matches"]:
+            raise api_error(409, "MATCHING_REQUIRED", "Run skill comparison before generating a summary.")
+        if any(item["freshness"] != "Current" for item in profile["matches"]):
+            raise api_error(409, "MATCHING_OUTDATED", "Skill comparison is outdated. Run it again first.")
+        inputs, _, _ = matching_input(db, application_id)
+        snapshot = summary_snapshot(db, application_id)
+    try:
+        summary_text, evidence = summary.generate(profile)
+    except matching.AnalysisError as exc:
+        raise api_error(exc.status, exc.code, exc.message) from exc
+    if not save_summary(db, application_id, snapshot, inputs["requirements_revision"], summary_text, evidence):
+        raise api_error(409, "INPUT_CHANGED", "The application changed during summary generation. Try again.")
     return get_profile(db, application_id)
 
 

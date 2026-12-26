@@ -238,6 +238,27 @@
               }
             </ul>
           }
+          <h3>Evaluation summary</h3>
+          <p>Review AI-generated text against the evidence. Decision support only.</p>
+          <button type="button" class="secondary" [disabled]="busy || !canSummarize(application)"
+            (click)="runSummary()">{{ busy ? 'Processing...' : 'Generate summary' }}</button>
+          @if (!application.summary) {
+            <p>Run a current skill comparison before generating a summary.</p>
+          } @else {
+            @if (application.summary.freshness === 'Outdated') {
+              <p class="notice error">Outdated — rerun the comparison and summary.</p>
+            }
+            <p>{{ application.summary.summary_text }}</p>
+            @if (application.summary.evidence.length) {
+              <ul>
+                @for (evidence of application.summary.evidence; track evidence.id) {
+                  <li>{{ evidence.skill_name }} — {{ evidence.source_line }}</li>
+                }
+              </ul>
+            } @else {
+              <p>No verified skill evidence was available for this summary.</p>
+            }
+          }
           <h3>HR corrections</h3>
           <p>Saved HR corrections are kept separately from the original extraction.</p>
           <form (ngSubmit)="saveProfile()">

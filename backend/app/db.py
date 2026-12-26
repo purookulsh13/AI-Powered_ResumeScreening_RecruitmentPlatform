@@ -146,3 +146,43 @@ def save_matches(connection: sqlite3.Connection, application_id: str, snapshot: 
              for result in results],
         )
     return True
+
+
+def summary_snapshot(connection: sqlite3.Connection, application_id: str) -> str:
+    _, _, inputs = matching_input(connection, application_id)
+    matches = [dict(row) for row in connection.execute(
+        """SELECT job_skill_id, matching_run_id, version FROM match_results
+           WHERE application_id = ? ORDER BY job_skill_id""", (application_id,),
+    )]
+    return json.dumps({"inputs": inputs, "matches": matches}, sort_keys=True)
+
+
+def get_summary(connection: sqlite3.Connection, application_id: str) -> dict | None:
+    row = connection.execute(
+        "SELECT summary_text, evidence_json, input_snapshot FROM summaries WHERE application_id = ?",
+        (application_id,),
+    ).fetchone()
+    if not row:
+        return None
+    return {
+        "summary_text": row["summary_text"],
+        "evidence": json.loads(row["evidence_json"]),
+        "freshness": "Current" if row["input_snapshot"] == summary_snapshot(connection, application_id) else "Outdated",
+    }
+
+
+def save_summary(connection: sqlite3.Connection, application_id: str, snapshot: str,
+                 job_revision: int, summary_text: str, evidence: list[dict]) -> bool:
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        if snapshot != summary_snapshot(connection, application_id):
+            return False
+        connection.execute(
+            """INSERT INTO summaries (application_id, summary_text, evidence_json, job_revision, input_snapshot)
+               VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT(application_id) DO UPDATE SET summary_text = excluded.summary_text,
+                   evidence_json = excluded.evidence_json, job_revision = excluded.job_revision,
+                   input_snapshot = excluded.input_snapshot""",
+            (application_id, summary_text, json.dumps(evidence), job_revision, snapshot),
+        )
+    return True
