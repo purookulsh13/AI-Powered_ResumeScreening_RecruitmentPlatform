@@ -109,9 +109,9 @@ An HR user searches and filters shared candidates and applications so they can f
 
 ## Approved workflow and interface changes
 
-The existing skill picker remains in place. T035–T039 cover the newly approved sidebar,
-status view, read-only profile, browser-only themes and per-HR saved jobs. They are pending
-until implemented and tested. B3 and B4 (T022–T029) remain deferred. Upload stays single-file;
+The existing skill picker remains in place. T035–T039 cover the sidebar, status view,
+read-only profile, browser-only themes and per-HR saved jobs. Automated tests pass; manual
+mobile and contrast checks remain. B3 and B4 (T022–T029) remain deferred. Upload stays single-file;
 the seven approved statuses and multi-job rule are unchanged.
 
 ### UX1 — Skill selection
@@ -151,7 +151,7 @@ their skill identities, weights, and versions must not be lost during migration.
 
 **Out of scope**: Automatic qualification, rejection, or a separate catalog-approval system.
 
-### UX2 — Navigation and status board (Pending)
+### UX2 — Navigation and status board
 
 **User story**: As HR, I want clearly labeled navigation to the existing workflows so I can
 find and review work on desktop and mobile.
@@ -172,7 +172,7 @@ find and review work on desktop and mobile.
 
 **Out of scope**: New statuses, status changes by drag-and-drop, and automatic decisions.
 
-### UX3 — Saved jobs (Pending)
+### UX3 — Saved jobs
 
 **User story**: As HR, I want to save jobs for myself so I can find them again.
 
@@ -186,7 +186,7 @@ find and review work on desktop and mobile.
 **Edge cases**: An empty saved list, repeated bookmark requests, and a deleted job.
 **Out of scope**: Shared bookmarks or candidate bookmarking.
 
-### UX4 — Account profile (Pending)
+### UX4 — Account profile
 
 **User story**: As HR, I want to view my account information and sign out securely.
 
@@ -199,7 +199,7 @@ find and review work on desktop and mobile.
 
 **Edge cases**: Expired sessions. **Out of scope**: Profile editing and password changes.
 
-### UX5 — Light, dark, and system theme (Pending)
+### UX5 — Light, dark, and system theme
 
 **User story**: As a user, I want a readable theme preference so the application is
 comfortable in different environments.

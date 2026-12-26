@@ -1,16 +1,14 @@
 # Quickstart: Local Run and Validation
 
 This guide describes the local setup and approved main journey. Milestones 1 and 2 cover
-sign-in, HR accounts, jobs, PDF upload, extraction, and candidate-detail review. Later
-journey steps remain unimplemented.
+sign-in, HR accounts, jobs, PDF upload, extraction, candidate review and matching.
 Use only synthetic candidate data and resumes.
 
 ## UX expansion status
 
-The catalog-backed job and profile skill picker is implemented. Routed navigation, saved
-jobs, grouped status, profile page, multi-file upload and theme preference remain unimplemented
-and are tracked in [tasks.md](./tasks.md). The seven existing statuses and closed-status rules
-remain unchanged.
+The sidebar uses in-page sections for jobs, saved jobs, upload, applications, status, profile
+and browser-only theme settings. Upload remains single-file. Manual mobile and contrast checks
+remain; the seven existing statuses and closed-status rules remain unchanged.
 
 Before any database migration, stop the backend and back up the database identified by
 `DATABASE_PATH` using SQLite's backup operation. The user has confirmed an integrity-checked

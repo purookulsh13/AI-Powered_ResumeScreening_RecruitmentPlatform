@@ -5,7 +5,8 @@
       @if (user?.role === 'hr') {
         <button type="button" class="menu-toggle" [attr.aria-expanded]="menuOpen"
           aria-controls="main-navigation" (click)="menuOpen = !menuOpen">☰ Menu</button>
-        <nav id="main-navigation" [class.open]="menuOpen" aria-label="Main navigation">
+        <nav id="main-navigation" [class.open]="menuOpen" aria-label="Main navigation" (keydown.escape)="menuOpen = false">
+          <button type="button" class="drawer-close" (click)="menuOpen = false">Close menu</button>
           <span class="nav-heading">Main menu</span>
           <button type="button" [class.active]="section === 'dashboard'" [attr.aria-current]="section === 'dashboard' ? 'page' : null" (click)="navigate('dashboard')">▦ &nbsp; Dashboard</button>
           <button type="button" [class.active]="section === 'jobs'" [attr.aria-current]="section === 'jobs' ? 'page' : null" (click)="navigate('jobs')">▣ &nbsp; Job Openings</button>

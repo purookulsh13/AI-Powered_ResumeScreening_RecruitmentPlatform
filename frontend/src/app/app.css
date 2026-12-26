@@ -32,6 +32,7 @@
 }
 .app-rail nav button:hover, .app-rail nav button.active { background: #31568d; }
 .menu-toggle { display: none; }
+.app-rail nav .drawer-close { display: none; }
 .app-rail h1 {
   display: flex;
   align-items: center;
@@ -156,7 +157,13 @@ p { line-height: 1.55; }
   .app-rail p, .auth-layout .app-rail p { max-width: none; padding-top: .65rem; font-size: .85rem; }
   .menu-toggle { display: block; }
   .app-rail nav { display: none; }
-  .app-rail nav.open { display: grid; }
+  .app-rail nav.open {
+    display: grid; align-content: start; position: fixed; z-index: 10;
+    inset: 0 auto 0 0; width: min(280px, 85vw); box-sizing: border-box;
+    overflow-y: auto; padding: 1.25rem; background: #15284e;
+    box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .45);
+  }
+  .app-rail nav.open .drawer-close { display: block; }
   .session { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; padding-top: .8rem; }
   .workspace { padding: 1.2rem; }
   .auth-layout .workspace { justify-content: flex-start; }

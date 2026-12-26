@@ -14,6 +14,10 @@ text with pypdf, and calls Gemini for extraction and matching. Code verifies ski
 against the resume and builds summaries from the results; HR reviews them. Resume text is
 sent to Gemini for extraction and matching.
 
+HR navigation includes Dashboard, Job Openings, Saved Jobs, Upload Resume, Applications,
+Status, My Profile and Settings. Themes are saved in the browser; bookmarks belong to the
+signed-in HR user. Upload accepts one PDF at a time.
+
 | Technology | Reason |
 |---|---|
 | Angular 21.2.28 / TypeScript | Structured UI, forms, and built-in XSRF support. |
@@ -54,6 +58,7 @@ deferred entities and fields.
 |---|---|
 | `users`, `sessions`, `login_backoff` | User login, role and password hash; sessions belong to users; failed-login backoff is per login name. |
 | `jobs`, `job_skills` | Job title, experience range and revision; skills belong to a job and reference the catalog, with requirement type and weight. |
+| `saved_jobs` | Per-HR bookmarks referencing users and jobs; deleted jobs remove their bookmarks. |
 | `skill_catalog`, `skill_aliases` | Canonical skill names and aliases; aliases reference catalog skills. |
 | `candidates`, `applications` | Candidate identity email; each application links one candidate to one job and has a status and version. |
 | `application_status_history` | Application, old and new status, HR actor and change time. |
@@ -87,7 +92,8 @@ Set the values locally; never commit or share credentials.
 | `GEMINI_EMBEDDING_MODEL` | Reserved for deferred embeddings; not used by the app. | Optional. |
 
 Relative storage paths are resolved from the project root. SQLite tables and the skill
-catalog are initialized on startup.
+catalog are initialized on startup. Back up the existing database before starting this
+version: startup creates the `saved_jobs` table if needed.
 
 Install frontend dependencies from the project root:
 
@@ -154,13 +160,14 @@ cd ..\frontend
 ### Not implemented
 
 - Candidate/application deletion; scanned-PDF OCR; B3 match overrides; B4 score and retrieval.
-- Sidebar/routed navigation, saved jobs, grouped status, multi-file upload, profile editing
-  and theme selection.
+- Multi-file upload and profile editing or password changes.
 
 ### Partly implemented
 
 - Skill weights and requirement types are stored, but no score or percentage is calculated.
 - Filters are implemented and covered by component/API tests; browser verification is pending.
+- Sidebar sections use in-page navigation, not separate URLs; mobile layout and theme contrast
+  have not been manually verified.
 
 ### Known risks
 
