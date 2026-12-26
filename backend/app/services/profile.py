@@ -2,6 +2,17 @@ import json
 import sqlite3
 
 from ..api.errors import api_error
+from ..db import application_status_history
+
+
+def experience_label(years: float | None, minimum: float, maximum: float) -> str:
+    if years is None:
+        return "Not stated / not comparable"
+    if years < minimum:
+        return "Below range"
+    if years > maximum:
+        return "Above range"
+    return "Within range"
 
 
 def candidate_reference(db: sqlite3.Connection, candidate_id: str) -> dict:
@@ -23,7 +34,8 @@ def candidate_reference(db: sqlite3.Connection, candidate_id: str) -> dict:
 def get_profile(db: sqlite3.Connection, application_id: str) -> dict:
     row = db.execute(
         """SELECT a.id, a.candidate_id, a.job_id, a.status, a.version,
-                  j.title AS job_title, c.email_display, c.version AS candidate_version,
+                  j.title AS job_title, j.min_experience_years, j.max_experience_years,
+                  c.email_display, c.version AS candidate_version,
                   r.id AS resume_id, r.processing_state, r.extracted_text,
                   f.corrected_values, f.version AS correction_version
            FROM applications a JOIN candidates c ON c.id = a.candidate_id
@@ -57,4 +69,11 @@ def get_profile(db: sqlite3.Connection, application_id: str) -> dict:
         "failure_code": attempt["failure_code"] if attempt else None,
         "original": original, "verification": verification, "corrections": corrections,
         "effective": effective, "missing": missing, "has_readable_text": bool(row["extracted_text"].strip()),
+        "status_history": application_status_history(db, application_id),
+        "experience": {
+            "label": experience_label(effective.get("total_experience_years"),
+                                      row["min_experience_years"], row["max_experience_years"]),
+            "source_line": None if "total_experience_years" in corrections else
+                verification.get("experience", {}).get("source_line"),
+        },
     }

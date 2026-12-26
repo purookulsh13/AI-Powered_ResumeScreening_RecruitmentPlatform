@@ -1,0 +1,27 @@
+[project]
+name = "backend"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "purookulsh13", email = "purookulshrestha012@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115,<1",
+    "google-genai>=1,<2",
+    "httpx>=0.27,<1",
+    "pwdlib[argon2]>=0.2,<1",
+    "pypdf>=5,<7",
+    "pytest>=8,<10",
+    "python-dotenv>=1,<2",
+    "python-multipart>=0.0.9,<1",
+    "uvicorn[standard]>=0.30,<1",
+]
+
+[project.scripts]
+backend = "backend:main"
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15.0"]
+build-backend = "uv_build"

@@ -1,6 +1,7 @@
 # Data Model: Human-Controlled Resume Screening
 
-**Status**: Amended from the approved UX proposal; implementation is pending.
+**Status**: The skill catalog is implemented. Assessment entities remain planned;
+SavedJob, account profile/theme fields, B3 and B4 entities are deferred and not implemented.
 
 **Source**: [plan.md](./plan.md), §3
 
@@ -107,7 +108,7 @@ During migration retain existing skill IDs, names, weights and versions. Existin
 are registered in the catalog without silently merging conflicting identities. An ambiguity
 aborts migration without partial changes.
 
-### SavedJob
+### SavedJob (Deferred; not implemented)
 
 `user_id`, `job_id`, and `created_at`; `(user_id, job_id)` is unique. Both identifiers are
 foreign keys. Saving and listing always use the authenticated user's ID; deleting a job
@@ -236,7 +237,7 @@ An absent skill in readable text is worded “not found in resume”; if there i
 text, show “Cannot verify - no readable text” and no match percentage. A quote that fails verification is
 “unverified” and does not count as a verified match or B4 score match.
 
-### MatchCorrection (B3)
+### MatchCorrection (B3, Deferred; not implemented)
 
 | Field | Meaning and constraint |
 |---|---|

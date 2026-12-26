@@ -3,6 +3,10 @@
 **Feature**: [Human-Controlled Resume Screening](../spec.md)  
 **Design**: [plan.md](../plan.md)
 
+**Submission scope**: B3, B4, saved jobs, account profile/theme APIs and multi-file
+upload are deferred and not implemented. They remain below only as deferred design
+reference. Matching, summary, status and search are planned mandatory work, not yet complete.
+
 ## API Conventions
 
 - Routes are under `/api`.
@@ -65,9 +69,8 @@ stable for unchanged requirements. A type or weight change is versioned and mark
 analysis outdated when those analysis records exist. A selected new name is first explicitly
 registered through `/skills`; unconfirmed form input is not registered or saved.
 
-The multi-file upload screen sends each selected PDF separately to the existing upload route
-and displays an independent result. The application status contract and its seven existing
-values remain unchanged.
+Multi-file upload is deferred. The application status contract and its seven existing values
+remain unchanged.
 
 For a details edit that includes an email, `expected_version` and `candidate_expected_version`
 are checked and updated in the same database transaction.

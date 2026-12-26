@@ -8,6 +8,14 @@
 
 **Input**: Build a local-first recruitment application for HR users to manage job openings, upload PDF resumes, review extracted candidate details, compare skills with evidence, and make all hiring decisions themselves.
 
+## Visual presentation
+
+Use the supplied product reference for layout and hierarchy, and the supplied website
+screenshots for color mood and typography feel: cream `#FFF9E5`, navy, and gold. Keep the
+same visual language across existing and future screens. At laptop and mobile widths, all
+labels, decision-support notice, controls, and feedback must remain readable and aligned with
+sufficient contrast. Reference images determine styling only, not features or statuses.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Manage access and openings (Priority: P1)
@@ -70,9 +78,9 @@ An HR user searches and filters shared candidates and applications so they can f
 1. **Given** applications across jobs, skills, and statuses, **When** HR applies any supported filters, **Then** only matching results are shown and HR can clear the filters.
 2. **Given** experience comparisons are available, **When** HR applies the optional experience filter, **Then** the filtered results are shown and the filter is off by default.
 
-### User Story 5 - Correct a skill match (Priority: P2)
+### User Story 5 - Correct a skill match (Priority: P2, Deferred)
 
-After all mandatory journeys pass, an HR user corrects an incorrect skill-match result while keeping the original AI result distinguishable.
+**Deferred; not implemented.** After all mandatory journeys pass, an HR user could correct an incorrect skill-match result while keeping the original AI result distinguishable.
 
 **Why this priority**: Human correction is useful only after mandatory extraction and evidence handling are reliable and tested.
 
@@ -84,9 +92,9 @@ After all mandatory journeys pass, an HR user corrects an incorrect skill-match 
 2. **Given** HR marks a skill matched, **When** the correction is saved, **Then** its quote must exist in the resume and contain the skill or a listed variant as a whole word; failed verification is shown as “unverified.”
 3. **Given** the profile is reprocessed or unchanged job skills are re-run, **When** new AI results are received, **Then** the HR correction is retained for unchanged normalized requirements and does not change application status.
 
-### User Story 6 - Review a weighted match percentage (Priority: P2)
+### User Story 6 - Review a weighted match percentage (Priority: P2, Deferred)
 
-After mandatory requirements and B3 pass, an HR user reviews relevant resume passages through the same canonical matching result and may sort by a transparent weighted percentage.
+**Deferred; not implemented.** After mandatory requirements and B3 pass, an HR user could review relevant resume passages through the same canonical matching result and sort by a transparent weighted percentage.
 
 **Why this priority**: Retrieval and a percentage are optional decision-support aids and must not precede reliable mandatory review or B3 correction.
 
@@ -101,8 +109,13 @@ After mandatory requirements and B3 pass, an HR user reviews relevant resume pas
 
 ## Approved workflow and interface changes
 
-These requested changes extend the existing requirements. They do not change the seven
-approved application statuses, the multi-job rule, or the mandatory → B3 → B4 gates.
+The existing skill picker remains in place. The additional navigation, multi-file upload,
+saved jobs, separate status board, account profile and themes are **Deferred; not
+implemented**. B3 and B4 are **Deferred; not implemented**. Status remains visible and
+manually changeable in the mandatory application review. The seven approved statuses and
+the multi-job rule are unchanged.
+
+Tasks T022–T029 (B3/B4) and T035–T040 (remaining extra UX) are deferred and not implemented.
 
 ### UX1 — Skill selection
 
@@ -141,7 +154,7 @@ their skill identities, weights, and versions must not be lost during migration.
 
 **Out of scope**: Automatic qualification, rejection, or a separate catalog-approval system.
 
-### UX2 — Navigation, upload, and status
+### UX2 — Navigation, multi-file upload, and separate status board (Deferred)
 
 **User story**: As HR, I want clearly labeled navigation to the existing workflows so I can
 find and review work on desktop and mobile.
@@ -165,7 +178,7 @@ and stale status edits.
 
 **Out of scope**: New statuses, status changes by drag-and-drop, and automatic decisions.
 
-### UX3 — Saved jobs
+### UX3 — Saved jobs (Deferred)
 
 **User story**: As HR, I want to save jobs for myself so I can find them again.
 
@@ -179,7 +192,7 @@ and stale status edits.
 **Edge cases**: An empty saved list, repeated bookmark requests, and a deleted job.
 **Out of scope**: Shared bookmarks or candidate bookmarking.
 
-### UX4 — Account profile
+### UX4 — Account profile (Deferred)
 
 **User story**: As HR, I want to view and maintain my own profile and sign out securely.
 
@@ -200,7 +213,7 @@ and stale status edits.
 **Edge cases**: Accounts without name/email, invalid fields, incorrect current password, and
 expired sessions. **Out of scope**: Viewing another user's private profile.
 
-### UX5 — Light, dark, and system theme
+### UX5 — Light, dark, and system theme (Deferred)
 
 **User story**: As a user, I want a readable theme preference so the application is
 comfortable in different environments.
@@ -434,7 +447,7 @@ account preference. **Out of scope**: Additional themes or animated transitions.
 
 ### Approved Optional Bonuses
 
-#### B3 — HR correction of matching results
+#### B3 — HR correction of matching results (Deferred; not implemented)
 
 **User story**: As an HR user, I want to correct an incorrect skill match so the displayed comparison reflects my review as well as the original system result.
 
@@ -452,7 +465,7 @@ account preference. **Out of scope**: Additional themes or animated transitions.
 
 **Out of scope**: B1 interview questions and B2 duplicate detection.
 
-#### B4 — Evidence-retrieved weighted match percentage
+#### B4 — Evidence-retrieved weighted match percentage (Deferred; not implemented)
 
 **User story**: As an HR user, I want a transparent weighted skills-match percentage with evidence so I can sort a review list without treating the score as a decision.
 

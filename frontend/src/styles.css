@@ -1,1 +1,56 @@
-body { margin: 0; font-family: Arial, sans-serif; color: #1d2b3c; background: #f3f6fa; }
+body {
+  margin: 0;
+  color: #1a2841;
+  background: #fff9e5;
+  font-family: "Segoe UI", "Trebuchet MS", Arial, sans-serif;
+}
+
+form { display: grid; gap: 1rem; margin-top: 1.2rem; }
+label { display: grid; gap: .4rem; min-width: 0; color: #263650; font-size: .88rem; font-weight: 650; }
+input, textarea, select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: .7rem .8rem;
+  border: 1px solid #aeb8c9;
+  border-radius: 7px;
+  color: #18243a;
+  background: #fff;
+  font: inherit;
+  font-weight: 400;
+}
+
+textarea { resize: vertical; }
+input::placeholder, textarea::placeholder { color: #5b6779; opacity: 1; }
+input[type='file'] { padding: .55rem; }
+input[type='file']::file-selector-button {
+  margin-right: .7rem;
+  padding: .45rem .65rem;
+  border: 1px solid #a6b0c1;
+  border-radius: 5px;
+  color: #192743;
+  background: #f4f6fa;
+  font: inherit;
+  cursor: pointer;
+}
+
+button {
+  width: fit-content;
+  max-width: 100%;
+  padding: .7rem 1rem;
+  border: 1px solid #bf950d;
+  border-radius: 7px;
+  color: #18233d;
+  background: #e0b42b;
+  font: inherit;
+  font-size: .9rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+button:hover { background: #efc747; }
+button:disabled { opacity: .6; cursor: not-allowed; }
+.secondary { color: #1c3155; border-color: #94a4bd; background: #fff; }
+.secondary:hover { background: #f0f3f8; }
+:is(button, input, textarea, select, a):focus-visible { outline: 3px solid #bd8f00; outline-offset: 3px; }
+a { color: #1b457c; font-weight: 650; }

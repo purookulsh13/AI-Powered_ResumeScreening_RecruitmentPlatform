@@ -2,15 +2,16 @@
 
 **Input**: [spec.md](./spec.md), [plan.md](./plan.md), [data-model.md](./data-model.md), [contracts/api.md](./contracts/api.md), [quickstart.md](./quickstart.md), [constitution.md](../../.specify/memory/constitution.md)
 
-**Status**: Amended from the approved UX proposal. Completed original tasks remain
-marked as recorded; new UX work below has not been implemented.
+**Status**: Submission scope is mandatory assessment, review, search and verification.
+T022–T029 and T035–T040 are Deferred and not implemented. Completed T033–T034 remain in place.
 
 **Prerequisites**: Approved [spec.md](./spec.md), [plan.md](./plan.md), and
 [constitution.md](../../.specify/memory/constitution.md); supporting
 [research.md](./research.md), [data-model.md](./data-model.md),
 [contracts/api.md](./contracts/api.md), and [quickstart.md](./quickstart.md).
 
-**Order**: Mandatory requirements first, then B3, then B4. B1 and B2 are excluded.
+**Order**: T015–T017 and remaining T011–T014 checks; T018–T019; T020–T021; T030–T032.
+B3, B4 and extra UX are deferred; B1 and B2 are excluded.
 
 **Story labels**: US1 = access and openings; US2 = upload and profile review; US3 = assessment and decision; US4 = candidate search; US5 = B3 match corrections; US6 = B4 retrieval and match percentage.
 
@@ -94,46 +95,45 @@ implemented or tested until those records exist in T017.
 - [ ] T020 [US4] Implement application search/filter parameters in `backend/app/api/applications.py` and `backend/app/services/search.py`. (Trace: FR7, AC5; Plan §5; Estimate: 15m; Check: API tests cover combined filters, no-result behavior, and experience filtering off by default.)
 - [ ] T021 [US4] Build Angular search/filter controls using the shared skill picker and empty/clear-filter states in `frontend/src/app/features/applications/`. (Trace: FR7, AC5, UX1; Plan §5; Estimate: 10m plus picker integration; Check: browser test verifies all filters and confirms no candidate is hidden unless HR explicitly filters.)
 
-## Phase 7: Approved Bonus B3 — Correct matching results (P2)
+## Phase 7: Bonus B3 — Deferred; not implemented
 
 **Prerequisite**: All mandatory milestones and tests pass.
 
 **Independent test**: Override a false positive and false negative; verify original AI output remains visible and corrected results never change status.
 
-- [ ] T022 [US5] Implement separate versioned HR match corrections and unchanged-skill correction preservation in `backend/app/services/matching.py` and `backend/app/api/applications.py`, following [data-model.md](./data-model.md) for `MatchResult.version`, `MatchCorrection.match_result_id`, `MatchCorrection.hr_user_id`, `MatchCorrection.corrected_label`, `MatchCorrection.evidence`, `MatchCorrection.created_at`, and `MatchCorrection.version`. Atomically determine correction existence and require `expected_match_version` or `expected_correction_version` for the state found. (Trace: B3, FR5, FR6, C2; Plan §§3–4, 6, 8; Estimate: 15m; Check: a stale first-correction request is rejected even when both record versions equal 1; valid subsequent edits and unchanged-skill correction preservation work, and HR `matched` overrides require verified whole-word evidence.)
-- [ ] T023 [US5] Add Angular match-correction controls and provenance display in `frontend/src/app/features/applications/`, reusing the shared picker where skill selection is needed. (Trace: B3, FR5, FR8, C2, UX1; Plan §§5–6, 8; Estimate: 15m plus picker integration; Check: HR can distinguish AI results from corrections, correct a result without changing status, and resolve stale edits through the conflict message and Reload action without losing input.)
-- [ ] T024 [US5] Add B3 persistence and evidence tests in `backend/tests/test_match_corrections.py`. (Trace: B3, FR5, AC3, AC5, C2; Plan §§3–4, 6, 8; Estimate: 15m; Check: test two first-correction requests using match version 1: the first succeeds, the second returns 409 even though correction version is 1, and a fresh correction-version edit succeeds; verify no stale mutation, original output retention, evidence, and correction preservation.)
+- [ ] T022 [Deferred] [US5] Implement separate versioned HR match corrections and unchanged-skill correction preservation in `backend/app/services/matching.py` and `backend/app/api/applications.py`, following [data-model.md](./data-model.md) for `MatchResult.version`, `MatchCorrection.match_result_id`, `MatchCorrection.hr_user_id`, `MatchCorrection.corrected_label`, `MatchCorrection.evidence`, `MatchCorrection.created_at`, and `MatchCorrection.version`. Atomically determine correction existence and require `expected_match_version` or `expected_correction_version` for the state found. (Trace: B3, FR5, FR6, C2; Plan §§3–4, 6, 8; Estimate: 15m; Check: a stale first-correction request is rejected even when both record versions equal 1; valid subsequent edits and unchanged-skill correction preservation work, and HR `matched` overrides require verified whole-word evidence.)
+- [ ] T023 [Deferred] [US5] Add Angular match-correction controls and provenance display in `frontend/src/app/features/applications/`, reusing the shared picker where skill selection is needed. (Trace: B3, FR5, FR8, C2, UX1; Plan §§5–6, 8; Estimate: 15m plus picker integration; Check: HR can distinguish AI results from corrections, correct a result without changing status, and resolve stale edits through the conflict message and Reload action without losing input.)
+- [ ] T024 [Deferred] [US5] Add B3 persistence and evidence tests in `backend/tests/test_match_corrections.py`. (Trace: B3, FR5, AC3, AC5, C2; Plan §§3–4, 6, 8; Estimate: 15m; Check: test two first-correction requests using match version 1: the first succeeds, the second returns 409 even though correction version is 1, and a fresh correction-version edit succeeds; verify no stale mutation, original output retention, evidence, and correction preservation.)
 
 **Milestone 4 — B3 run and test**: Run `python -m pytest tests/test_match_corrections.py` and review both AI and HR values in the Angular application screen. Only proceed to B4 if B3 passes.
 
-## Phase 8: Approved Bonus B4 — Weighted retrieval and match percentage (P2)
+## Phase 8: Bonus B4 — Deferred; not implemented
 
 **Prerequisite**: B3 passes. Start the three-hour retrieval cutoff when this phase begins.
 
 **Independent test**: Verify per-skill retrieval uses the application’s resume and canonical matching step, check score arithmetic, sort without a cutoff, and confirm statuses remain unchanged.
 
-- [ ] T025 [US6] Implement resume-aware chunking, configurable Gemini embeddings, SQLite vector persistence, and per-skill retrieval in `backend/app/services/retrieval.py` and `backend/app/models.py`, following [data-model.md](./data-model.md) for `ResumeChunk.resume_id`, `ResumeChunk.chunk_order`, `ResumeChunk.text`, `ResumeChunk.embedding_model_name`, and `ResumeChunk.embedding_vector`. (Trace: B4, FR5; Plan §§3, 6; Estimate: 25m; Check: tests confirm chunks/embeddings are isolated by application resume and retrieved passages come from that resume.)
-- [ ] T026 [US6] Pass retrieved passages into the existing canonical matching service and implement the full-resume fallback in `backend/app/services/analysis.py`, following [data-model.md](./data-model.md) for `MatchResult.evidence_quote` and `MatchResult.matching_run_id`. (Trace: B4, FR5, FR8; Plan §§6, 8; Estimate: 20m; Check: retrieval and fallback update the same match result; if retrieval is not functional within three hours, switch to full-resume input and record the limitation.)
-- [ ] T027 [US6] Implement positive per-skill weights, code-calculated percentages, and score sorting in `backend/app/services/scoring.py` and `backend/app/api/jobs.py`, following [data-model.md](./data-model.md) for `JobSkill.weight` and `JobSkill.version`. (Trace: B4, FR6, FR7, AC5, C2; Plan §§3–6, 8; Estimate: 15m; Check: tests verify `matched weight / total weight × 100`, atomic stale-weight rejection, recalculation, and no score-driven status change or cutoff.)
-- [ ] T028 [US6] Integrate the existing job-picker weights with score display/sorting and decision-support disclosure in `frontend/src/app/features/jobs/` and `frontend/src/app/features/applications/`. (Trace: B4, FR7, AC5, C2, UX1; Plan §§5, 8; Estimate: 20m; Check: browser test shows calculation inputs, keeps all candidates available, displays the disclaimer, and retains unsaved weight input on a stale-version conflict with a Reload action.)
-- [ ] T029 [US6] Add retrieval, score, fallback, and status-invariance tests in `backend/tests/test_retrieval_scoring.py`. (Trace: B4, FR5, FR6, FR8, AC5, C2; Plan §§3–6, 8; Estimate: 20m; Check: cover relevant evidence, quote verification, formula, ties, atomic stale-weight rejection, full-resume fallback, input changes during analysis marking outputs Outdated, and unchanged application status.)
+- [ ] T025 [Deferred] [US6] Implement resume-aware chunking, configurable Gemini embeddings, SQLite vector persistence, and per-skill retrieval in `backend/app/services/retrieval.py` and `backend/app/models.py`, following [data-model.md](./data-model.md) for `ResumeChunk.resume_id`, `ResumeChunk.chunk_order`, `ResumeChunk.text`, `ResumeChunk.embedding_model_name`, and `ResumeChunk.embedding_vector`. (Trace: B4, FR5; Plan §§3, 6; Estimate: 25m; Check: tests confirm chunks/embeddings are isolated by application resume and retrieved passages come from that resume.)
+- [ ] T026 [Deferred] [US6] Pass retrieved passages into the existing canonical matching service and implement the full-resume fallback in `backend/app/services/analysis.py`, following [data-model.md](./data-model.md) for `MatchResult.evidence_quote` and `MatchResult.matching_run_id`. (Trace: B4, FR5, FR8; Plan §§6, 8; Estimate: 20m; Check: retrieval and fallback update the same match result; if retrieval is not functional within three hours, switch to full-resume input and record the limitation.)
+- [ ] T027 [Deferred] [US6] Implement positive per-skill weights, code-calculated percentages, and score sorting in `backend/app/services/scoring.py` and `backend/app/api/jobs.py`, following [data-model.md](./data-model.md) for `JobSkill.weight` and `JobSkill.version`. (Trace: B4, FR6, FR7, AC5, C2; Plan §§3–6, 8; Estimate: 15m; Check: tests verify `matched weight / total weight × 100`, atomic stale-weight rejection, recalculation, and no score-driven status change or cutoff.)
+- [ ] T028 [Deferred] [US6] Integrate the existing job-picker weights with score display/sorting and decision-support disclosure in `frontend/src/app/features/jobs/` and `frontend/src/app/features/applications/`. (Trace: B4, FR7, AC5, C2, UX1; Plan §§5, 8; Estimate: 20m; Check: browser test shows calculation inputs, keeps all candidates available, displays the disclaimer, and retains unsaved weight input on a stale-version conflict with a Reload action.)
+- [ ] T029 [Deferred] [US6] Add retrieval, score, fallback, and status-invariance tests in `backend/tests/test_retrieval_scoring.py`. (Trace: B4, FR5, FR6, FR8, AC5, C2; Plan §§3–6, 8; Estimate: 20m; Check: cover relevant evidence, quote verification, formula, ties, atomic stale-weight rejection, full-resume fallback, input changes during analysis marking outputs Outdated, and unchanged application status.)
 
 **Milestone 5 — B4 run and test**: Run `python -m pytest tests/test_retrieval_scoring.py` and `npm test -- --watch=false` from `frontend/`. Manually sort all synthetic applications by score, check the calculation and evidence, and verify a low score does not change status or remove a candidate.
 
 ## Phase 9: Final Verification and Submission
 
-- [ ] T030 Run the full synthetic-data journey, two-session stale-save test, and bad-input/authorization regression checks in `backend/tests/` and `frontend/`. (Trace: FR1–FR8, AC1–AC5, C1–C6; Plan §§3–8; Estimate: 25m; Check: two sessions read the same record version; the first edit succeeds and the second receives 409 `STALE_VERSION`, changes nothing, and shows “Someone else updated this record. Reload and try again.” with unsaved input retained and Reload offered. Exercise job edit/delete, details plus candidate email versions atomically, status, first and subsequent B3 correction, and B4 weight; also record blocked-upload discard, field/evidence verification, Outdated analysis, and unauthorized PDF access.)
+- [ ] T030 Run the full synthetic-data journey, two-session stale-save test, and bad-input/authorization regression checks in `backend/tests/` and `frontend/`. (Trace: FR1–FR8, AC1–AC5, C1–C6; Plan §§3–8; Estimate: 25m; Check: two sessions read the same record version; the first edit succeeds and the second receives 409 `STALE_VERSION`, changes nothing, and shows “Someone else updated this record. Reload and try again.” with unsaved input retained and Reload offered. Exercise job edit/delete, details plus candidate email versions atomically, and status; record blocked-upload discard, field/evidence verification, Outdated analysis, and unauthorized PDF access. B3 and B4 checks are deferred.)
 - [ ] T031 Complete setup, environment, database, run/test, architecture, data model, AI-tool-use, known-limitation, and incomplete-feature documentation in `README.md`. (Trace: C3, C6, D1–D3, D5–D7; Plan §§2–3, 9; Estimate: 25m; Check: follow the README from a clean local setup without relying on real personal data or a committed secret.)
-- [ ] T032 Capture or document the synthetic main-workflow screenshots and verify the Git repository deliverable in `README.md`, `docs/screenshots/`, and `.gitignore`. (Trace: C1, C6–C7, D2, D4; Plan §9; Estimate: 15m; Check: capture or list the exact screens for login, job creation, upload/review, evidence, filters, status history, and approved bonuses; verify source is tracked and `.env` is excluded.)
+- [ ] T032 Capture or document the synthetic main-workflow screenshots and verify the Git repository deliverable in `README.md`, `docs/screenshots/`, and `.gitignore`. (Trace: C1, C6–C7, D2, D4; Plan §9; Estimate: 15m; Check: capture or list the exact screens for login, job creation, upload/review, evidence, filters, and status history; verify source is tracked and `.env` is excluded.)
 
 **Code-freeze milestone**: Finish all implementation tasks no later than **26 December 2026, 8:00 AM IST**. Keep the remaining time before the 12:00 PM submission deadline for final verification and deliverables.
 
-## Approved UX expansion — mandatory work before B3/B4
+## UX expansion — completed skill picker; remaining work deferred
 
-The expansion is additional scope, not included in the original estimates. Execute in the
-requested sequence below, with the original mandatory prerequisites implemented before B3
-or B4. Report and stop for approval after each runnable milestone. Do not mark a task done
-until its verification passes.
+The existing picker is retained. The remaining expansion tasks T035–T040 are deferred and
+not implemented; T030–T032 cover submission documentation and verification. Do not mark
+a task done until its verification passes.
 
 - [X] T033 Implement and test the transactional, idempotent skills catalog migration,
   explicit aliases, authenticated search/add APIs and catalog-backed job skill validation
@@ -153,39 +153,38 @@ until its verification passes.
 **Skills milestone**: Complete T033–T034; run backend tests, frontend tests and build, then
 exercise create/edit using synthetic jobs. The user backs up SQLite before migration.
 
-- [ ] T035 Build protected routed shell, desktop sidebar/mobile drawer, Dashboard, Job
+- [ ] T035 [Deferred] Build protected routed shell, desktop sidebar/mobile drawer, Dashboard, Job
   Openings, Applications and dedicated multi-file Upload Resume using the existing endpoint
   per file in `frontend/src/app/`; add Saved Jobs and Status navigation only with their real
   pages in T036/T037, not as placeholders. (Trace: UX2, FR1–FR3, FR6, AC4; Plan §§4–5, 7–8;
   Estimate: 90–150m; Check: route protection, active navigation, keyboard/mobile layout,
   independent file outcomes and existing upload behavior.)
-- [ ] T036 Implement per-user saved-job storage/API and page in `backend/app/`,
+- [ ] T036 [Deferred] Implement per-user saved-job storage/API and page in `backend/app/`,
   `backend/tests/`, and `frontend/src/app/`. (Trace: UX3, FR2, AC4, C4; Plan §§3–5, 7;
   Estimate: 60–100m; Check: two HR accounts cannot see or change each other's bookmarks;
   shared job visibility and deletion behavior remain unchanged.)
-- [ ] T037 Implement the Status page on top of T016's manual versioned status/history API
+- [ ] T037 [Deferred] Implement the Status page on top of T016's manual versioned status/history API
   in `frontend/src/app/`. (Trace: UX2, FR6, AC5; Plan §§4–5, 7; Estimate: 45–75m
   after T016; Check: exactly the existing seven groups, explicit HR changes, stale conflicts,
   actor/history and no scoring-based ordering or automatic moves.)
-- [ ] T038 Implement own-profile, current-password-verified password change with all-session
+- [ ] T038 [Deferred] Implement own-profile, current-password-verified password change with all-session
   invalidation, and server-side sign-out in `backend/app/` and `frontend/src/app/`.
   (Trace: UX4, FR1, AC4, C2–C3; Plan §§3–5, 7; Estimate: 90–150m;
   Check: optional fields, profile ownership, invalid password, all-session invalidation,
   no exposed hash and login redirect.)
-- [ ] T039 Implement per-account and browser-cached light/dark/system themes using CSS
+- [ ] T039 [Deferred] Implement per-account and browser-cached light/dark/system themes using CSS
   tokens and authenticated pre-render preference resolution in `backend/app/` and
   `frontend/src/`. (Trace: UX5, FR1, AC4, C2; Plan §§3–5, 7–8;
   Estimate: 60–120m; Check: persistence, stale cache, system changes, desktop/mobile contrast,
   visible decision notice and labeled match states.)
-- [ ] T040 Sync `spec.md`, `plan.md`, `data-model.md`, `contracts/api.md`, `tasks.md`,
+- [ ] T040 [Deferred] Sync `spec.md`, `plan.md`, `data-model.md`, `contracts/api.md`, `tasks.md`,
   `quickstart.md`, and `README.md`; run a cross-artifact consistency review and full
   relevant tests. (Trace: UX1–UX5, C5–C6, D1–D7; Plan §§3–9;
   Estimate: 45–90m; Check: compare implemented routes, fields, acceptance criteria,
   tests and explicitly recorded limitations; report every gap.)
 
-**Scheduling risk**: These additional estimates alone are 8h 30m–15h 25m, excluding unfinished
-mandatory matching/search and B3/B4. The existing 8:00 AM IST code freeze and noon
-submission deadline remain unchanged; scope may remain incomplete.
+**Scheduling risk**: Mandatory assessment, search and verification remain unfinished. The
+existing 8:00 AM IST code freeze and noon submission deadline remain unchanged.
 
 ## Requirement Traceability
 
@@ -218,10 +217,7 @@ submission deadline remain unchanged; scope may remain incomplete.
 - Setup tasks T001–T003 precede foundational work; T001 and T002 are independent and may run in parallel.
 - Foundation T004–T005 blocks all user stories.
 - Mandatory stories run in order: US1 → US2 → US3 → US4.
-- UX expansion follows T033 → T034 → T035 → T036/T037 → T038 → T039; T037 also
-  requires T016. Picker reuse in T021 and T023 depends on T034. T040 follows implemented work.
-- B3 starts only after all mandatory checks pass.
-- B4 starts only after B3 passes; its retrieval fallback cutoff is three hours from B4 start.
+- T033–T034 are complete. T021 reuses the picker. T022–T029 and T035–T040 are deferred.
 - Final verification and submission follow all implemented features. Code freeze is 8:00 AM IST.
 
 ### Parallel Opportunities
@@ -234,15 +230,13 @@ submission deadline remain unchanged; scope may remain incomplete.
 1. **M1 — Access and jobs**: Run FastAPI and Angular locally; verify seeded Admin, HR activation/deactivation, role separation, job create/edit, and protected job deletion.
 2. **M2 — Upload and profile review**: Upload synthetic valid, scanned, empty, corrupt, encrypted, oversized, and duplicate-email PDFs; verify extraction/manual-entry states, source lines, correction clashes, one application per job, and resume preservation.
 3. **M3 — Mandatory assessment**: Run `python -m pytest tests` from `backend/` and `npm test -- --watch=false` from `frontend/`; manually verify evidence, experience labels, Outdated/re-run behavior, filters, status history, and unauthorized file access.
-4. **M4 — B3**: Test corrections, provenance, reprocessing, and unchanged-skill correction retention before proceeding.
-5. **M5 — B4**: Test retrieval into the same matching step, weights/formula, no cutoff, evidence, status invariance, and fallback if the three-hour cutoff is reached.
-6. **M6 — Final submission**: Complete final pass/fail evidence, README, AI-tool disclosure, known limitations, screenshots/capture instructions, and code freeze by 8:00 AM IST.
+4. **M4 — Search and submission**: Complete mandatory filters, final pass/fail evidence,
+   README, AI-tool disclosure, limitations and screenshot instructions by the fixed deadline.
 
 ## MVP and Implementation Strategy
 
 - **MVP**: Setup/foundation and all mandatory FR1–FR8 and AC1–AC5. Do not begin B3 until these pass.
-- **Increment 2**: B3 match corrections; preserve AI output and test evidence verification.
-- **Increment 3**: B4 retrieval, weights, score, and sorting; use full-resume fallback if retrieval misses its cutoff.
+- **Deferred**: B3 match corrections, B4 retrieval and score, and extra UX expansion.
 - Keep changes small and readable. Run and test each milestone before moving to the next; report failures and limitations instead of marking them complete.
 
 **Task count**: 40 total — original 32 tasks plus eight UX expansion tasks.

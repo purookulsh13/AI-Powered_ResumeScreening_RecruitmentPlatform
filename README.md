@@ -84,10 +84,12 @@ cd E:\HR_ResumeScreening\frontend
 .\node_modules\node\bin\node.exe .\node_modules\@angular\cli\bin\ng.js build
 ```
 
-## Current implementation and limitations
+## Current implementation, known limitations and next steps
 
 - FastAPI uses SQLite, server-side sessions, Argon2 password hashes, role checks, and
   a session-bound XSRF cookie/header. The Angular app accesses the API through the proxy.
+- SQLite and local PDF storage are for local use. Deployment would need PostgreSQL and
+  persistent or object storage for resumes; neither is implemented in this submission.
 - Read [backend/app/main.py](backend/app/main.py), [backend/app/api](backend/app/api),
   [backend/app/services](backend/app/services), [backend/app/db.py](backend/app/db.py),
   [backend/app/models.py](backend/app/models.py),
@@ -96,11 +98,12 @@ cd E:\HR_ResumeScreening\frontend
 - Image-only PDFs cannot be OCRed; HR can enter the details manually. Candidates without
   email can be duplicated. A conflicting retry leaves the application without the conflicting
   email. Total experience is not stated unless the resume explicitly states it or HR enters it.
-- Matching, summaries, search, status changes, B3 and B4 are not implemented. Marking old
-  matches and summaries Outdated after extraction retry depends on the later analysis milestone.
+- A manual status-change API with history and experience labels is implemented and tested,
+  but the status review UI is not. Matching, summaries, search, B3 and B4 are not implemented.
+  Marking old matches and summaries Outdated after extraction retry remains unfinished.
 - Routed navigation, saved jobs, grouped status, multi-file upload, account profile editing
-  and theme selection are specified but not yet implemented. The skill picker is not yet
-  integrated with future candidate filtering or B3 match overrides.
+  and theme selection are deferred and not implemented. B3 and B4 are also deferred.
+  The skill picker is not yet integrated with candidate filtering or B3 match overrides.
   Their planned behavior and dependencies are in [tasks.md](specs/001-resume-screening/tasks.md).
 - A GitHub repository and submission deliverables are still pending.
 - AI tool used for development: GitHub Copilot, for specification and implementation work.
@@ -108,6 +111,6 @@ cd E:\HR_ResumeScreening\frontend
 ## Screenshots to capture
 
 After each relevant workflow is implemented, use synthetic data and capture sign-in, job
-creation with skill chips, the upload results and candidate review, saved jobs, the status
-view, the profile menu, and light/dark layouts. Do not capture credentials or real personal
-data. Screenshots are still to be taken by the user.
+creation with skill chips, upload and candidate review, evidence, manual status changes,
+and search/filter results. Do not capture credentials or real personal data. Screenshots
+are still to be taken by the user.

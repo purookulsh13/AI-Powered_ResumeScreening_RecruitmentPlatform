@@ -11,10 +11,76 @@ from app.main import create_app
 from app.db import connect
 from app.schemas import Extraction
 from app.seed_admin import seed_admin
-from app.services.evidence import verify_extraction
+from app.services.evidence import verify_extraction, verify_skill_quote
+from app.services.profile import experience_label
 from app.services import extraction
 
 FIXTURES = Path(__file__).resolve().parents[2] / "test-data" / "synthetic"
+
+
+@pytest.mark.parametrize(
+    "resume,quote,skill,aliases,expected",
+    [
+        ("Built with JavaScript", "built with javascript", "JavaScript", ["JS"], True),
+        ("Built with JS\nand Python", "with  js and\nPython", "JavaScript", ["JS"], True),
+        ("Built with JSX", "Built with JSX", "JavaScript", ["JS"], False),
+        ("Used C++ and C#", "Used C++ and C#", "C", [], False),
+        ("Used C, C++ and C#", "Used C, C++ and C#", "C", [], True),
+        ("Used C++ and C#", "Used C++", "C++", [], True),
+        ("Used C++ and C#", "and C#", "C#", [], True),
+        ("Built .NET and Node.js", "Built .NET", ".NET", [], True),
+        ("Built .NET and Node.js", "and Node.js", "Node.js", [], True),
+        ("Used Python", "Used JavaScript", "JavaScript", ["JS"], False),
+        ("JavaScript appears elsewhere.\nWorked on SQL", "Worked on SQL", "JavaScript", ["JS"], False),
+    ],
+)
+def test_skill_evidence_requires_resume_and_whole_term(resume, quote, skill, aliases, expected):
+    assert verify_skill_quote(resume, quote, skill, aliases) is expected
+
+
+@pytest.mark.parametrize(
+    "years,expected",
+    [(None, "Not stated / not comparable"), (0, "Within range"),
+     (4, "Within range"), (4.1, "Above range")],
+)
+def test_experience_comparison(workspace, monkeypatch, years, expected):
+    client, headers, _, _ = workspace
+    monkeypatch.setattr(extraction, "extract", fake_extraction())
+    profile = upload(client, headers, job(client, headers)).json()
+    edited = client.patch(f"/api/applications/{profile['id']}/details", headers=headers, json={
+        "expected_version": 1, "total_experience_years": years,
+    })
+    assert edited.json()["experience"]["label"] == expected
+
+
+def test_experience_below_lower_bound():
+    assert experience_label(0.9, 1, 4) == "Below range"
+    assert experience_label(1, 1, 4) == "Within range"
+
+
+def test_manual_status_history_stale_and_access(workspace, monkeypatch):
+    client, headers, _, _ = workspace
+    monkeypatch.setattr(extraction, "extract", fake_extraction())
+    profile = upload(client, headers, job(client, headers)).json()
+    url = f"/api/applications/{profile['id']}/status"
+    assert client.patch(url, headers=headers, json={"status": "In Review", "expected_version": 1}).status_code == 200
+    updated = client.get(f"/api/applications/{profile['id']}").json()
+    assert updated["status"] == "In Review"
+    assert updated["version"] == 2
+    assert updated["status_history"][0]["old_status"] == "New"
+    assert updated["status_history"][0]["new_status"] == "In Review"
+    assert updated["status_history"][0]["changed_by"]
+    assert updated["status_history"][0]["changed_at"]
+    stale = client.patch(url, headers=headers, json={"status": "Hired", "expected_version": 1})
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "STALE_VERSION"
+    assert client.get(f"/api/applications/{profile['id']}").json()["status"] == "In Review"
+    assert client.patch(url, headers=headers, json={"status": "invalid", "expected_version": 2}).status_code == 422
+    with TestClient(client.app) as anonymous:
+        assert anonymous.patch(url, json={"status": "Hired", "expected_version": 2}).status_code == 401
+        anonymous.post("/api/auth/login", json={"login_name": "admin", "password": "synthetic-admin-password"})
+        admin_headers = {"X-XSRF-TOKEN": anonymous.cookies["XSRF-TOKEN"]}
+        assert anonymous.patch(url, headers=admin_headers, json={"status": "Hired", "expected_version": 2}).status_code == 403
 
 
 @pytest.fixture

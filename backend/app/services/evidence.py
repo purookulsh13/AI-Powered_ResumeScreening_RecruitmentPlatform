@@ -3,6 +3,23 @@ import re
 from ..schemas import Extraction
 
 
+def verify_skill_quote(text: str, quote: str | None, skill: str, aliases: list[str]) -> bool:
+    if not quote or not quote.strip():
+        return False
+    normalized_text = " ".join(text.casefold().split())
+    normalized_quote = " ".join(quote.casefold().split())
+    if normalized_quote not in normalized_text:
+        return False
+    for term in (skill, *aliases):
+        normalized_term = " ".join(term.casefold().split())
+        if normalized_term and re.search(
+            r"(?<![\w.+#])" + re.escape(normalized_term) + r"(?![\w+#])",
+            normalized_quote,
+        ):
+            return True
+    return False
+
+
 def source_line(text: str, value: str | None, email: bool = False) -> str | None:
     if not value or not value.strip():
         return None

@@ -11,8 +11,8 @@ Deliver a local application in which HR users create job openings, upload and re
 resumes, compare skills and experience with verifiable evidence, search applications, and
 make status decisions themselves. The approved implementation uses Angular, FastAPI, SQLite,
 private local PDF storage, and the Gemini API. Required extraction, matching, evidence checks,
-and summaries remain distinct from human decisions. B3 and then B4 begin only after mandatory
-journeys pass.
+and summaries remain distinct from human decisions. B3, B4, and extra UX work are deferred
+and not implemented for this submission.
 
 ## 2. Technical Context and Constitution Check
 
@@ -35,7 +35,7 @@ IST; submission deadline is 26 December 2026, 12:00 PM IST.
 
 | Principle or constraint | Plan alignment |
 |---|---|
-| Approved scope and approval | This plan implements only the approved FRs, ACs, and B3/B4 in order. |
+| Approved scope and approval | Implement mandatory FRs and ACs; B3, B4 and extra UX are deferred. |
 | Human-controlled decisions | AI does not reject, shortlist, hire, change status, or supply a final ranking. |
 | Verified evidence and untrusted resumes | Resume content is untrusted data; evidence is checked against its source before it is shown as verified. |
 | Privacy and security | Backend authorization covers candidate records and PDFs; secrets stay backend-only; synthetic data only. |
@@ -43,7 +43,7 @@ IST; submission deadline is 26 December 2026, 12:00 PM IST.
 | Fixed technology and data constraints | Angular only, FastAPI, SQLite, Gemini API, local execution. |
 
 **Gate result**: Pass. No approved requirement or constitution rule is contradicted. B1 and B2
-are excluded. B3 and B4 are gated behind successful mandatory work.
+are excluded. B3 and B4 are deferred and are not implemented.
 
 ## 3. Architecture and Project Structure
 
@@ -118,29 +118,29 @@ state returns 409 even when the numeric versions coincide. A job edit is guarded
 Job.version and increments any changed existing JobSkill.version; a new skill starts at 1.
 Job deletion and independent skill-weight edits also require their respective expected versions.
 
-### Workflow expansion and migration
+### Existing skill picker and deferred expansion
 
-Implement UX1–UX5 in the existing stack without adding a frontend framework or heavyweight
-dependency. Add a persistent, normalized skill catalog and explicit aliases. A job-skill
+The completed skill picker uses a persistent, normalized skill catalog and explicit aliases. A job-skill
 references its catalog entry and stores its informational requirement type and existing
 positive weight. Preserve existing job-skill IDs, labels, weights, versions, job versions,
 applications and correction history. Initialize existing requirement types as must-have.
 Use an idempotent, transactional migration after the user backs up SQLite; do not silently
 merge legacy skills if normalized identities or aliases conflict.
 
-Add per-user saved jobs, optional account name/email, and a per-account theme preference.
-Do not migrate, rename, or add application statuses: `Hired` and `Not Proceeding` remain
-the only closed values. Account password changes require the current password and invalidate
-all sessions. Enforce all new API access and XSRF checks server-side.
+T035–T039 are deferred and not implemented: routed navigation, multi-file upload, saved jobs,
+the separate status board, account profile and theme preferences. Do not migrate, rename, or
+add application statuses: `Hired` and `Not Proceeding` remain the only closed values.
+Status changes remain explicit HR actions on the application review.
+T022–T029 (B3/B4) and the extra-UX-specific T040 are also deferred and not implemented.
 
 The shared Angular picker debounces authenticated catalog prefix searches, including aliases;
 preserves the first-entered casing of explicitly added names; and provides keyboard/ARIA
 interaction, duplicate prevention, type and weight controls. Use the same picker in the
-existing profile skill correction, the candidate skill filter and B3 override where applicable.
+existing profile skill correction and the candidate skill filter. B3 override is deferred.
 Profile corrections retain pre-existing free-text skills without automatically registering
 them in the catalog. A comma in pasted text is never silently treated as a separator.
-Each file in a multi-file upload uses the existing
-single-file endpoint independently and reports its own outcome.
+Keep new assessment database queries in the existing database layer. SQLite and local PDFs
+remain in use; PostgreSQL and persistent/object storage are deployment work, not this build.
 
 ## 4. Authentication and Authorization
 
@@ -163,6 +163,15 @@ single-file endpoint independently and reports its own outcome.
 
 ## 5. Screens and Main User Flow
 
+### Visual presentation
+
+Use a responsive side-rail and card-based layout derived from the supplied product
+reference, with the supplied website screenshots informing the navy-and-gold accents and
+typography. Use `#FFF9E5` for the base background, existing system fonts, and reusable
+Angular styles; no external assets, fonts, or libraries are required. Preserve existing
+content, controls, application behavior, and server-side access. New sidebar and drawer
+navigation are deferred.
+
 ### Admin screens
 
 1. Sign in.
@@ -172,30 +181,15 @@ single-file endpoint independently and reports its own outcome.
 ### HR screens
 
 1. Sign in.
-2. Dashboard and Job Openings: shared jobs and next-step actions; search and filters appear
-   when mandatory search is implemented. The job form uses the shared skill picker and
-   preserves delete confirmation and the no-applications deletion rule.
-3. Saved Jobs: only the current HR user's bookmarked shared jobs, with bookmark controls.
-4. Upload Resume: select a job and multiple PDFs; display each file's progress and outcome,
-   including existing invalid, oversized, encrypted, corrupt, scanned, duplicate, and service
-   failure messages.
-5. Applications and review: status/history, application-specific candidate details, extraction
+2. Dashboard and job form: shared jobs, single-PDF upload, and job/skill/status filters.
+   The job form uses the shared skill picker and preserves the deletion rule.
+3. Applications and review: status/history, application-specific candidate details, extraction
    provenance and corrections, each extracted value’s verification state/source line,
    experience label/evidence, canonical skill results/evidence, summary, and secure resume
    access. Show `Outdated` and a re-run action for stale analysis.
-6. Status: group applications by the seven existing statuses; status changes are explicit,
-   versioned HR actions with history, never drag-and-drop or score-driven.
-7. Profile: show the HR user's name, email, role and creation date; allow name/email edits,
-   current-password-verified password change and sign-out. Missing optional fields are labeled.
-8. Manual correction: edit extracted details or fill missing required details. Matching and
-   summary are available only when the profile is complete. B3 overrides and B4 scores appear
-   only after their prerequisites pass; skill weights are editable in the job picker.
-
-Use CSS custom properties for light/dark/system themes on all pages. Store an account
-preference and a browser cache; resolve the authenticated preference before showing
-authenticated content so a stale cache does not flash the wrong theme. Handle preference
-load failures explicitly. Apply a pre-render theme choice to signed-out screens and react
-to system preference changes. Keep the decision-support notice visible in both themes.
+4. Manual correction: edit extracted details or fill missing required details. Matching and
+   summary are available only when the profile is complete. B3 overrides and B4 scores are
+   deferred; existing skill weights remain editable in the job picker.
 
 When a save conflicts with a newer version, keep the unsaved input visible, show
 “Someone else updated this record. Reload and try again.”, and provide a Reload action. Do not
@@ -338,8 +332,7 @@ resume states it or HR enters it, and AI output can be wrong.
 
 ## 9. Delivery and Approval Gates
 
-- Complete mandatory requirements first; verify all main journeys before starting B3.
-- Start B3 only after mandatory checks pass. Start B4 only after B3 passes.
+- Complete and verify mandatory requirements. B3, B4 and extra UX are deferred for submission.
 - Run and test each milestone independently; use synthetic resumes, bad inputs, and
   unauthorized requests.
 - The three-hour retrieval cutoff applies only after B4 starts; document the approved

@@ -74,6 +74,10 @@ class VersionInput(StrictModel):
     expected_version: int = Field(ge=1)
 
 
+class StatusUpdate(VersionInput):
+    status: Literal["New", "In Review", "Shortlisted", "Interview", "Offer", "Hired", "Not Proceeding"]
+
+
 class Extraction(StrictModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 

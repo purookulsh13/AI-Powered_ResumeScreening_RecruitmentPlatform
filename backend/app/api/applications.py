@@ -7,8 +7,8 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
-from ..db import ROOT
-from ..schemas import DetailsUpdate
+from ..db import ROOT, change_application_status
+from ..schemas import DetailsUpdate, StatusUpdate
 from ..services import extraction
 from ..services.pdf_processing import read_pdf
 from ..services.profile import candidate_reference, get_profile
@@ -121,6 +121,17 @@ def get_resume(application_id: str, user=Depends(require_hr), db: sqlite3.Connec
     if not Path(row["private_file_path"]).is_file():
         raise api_error(404, "RESUME_MISSING", "The stored resume file could not be found.")
     return FileResponse(row["private_file_path"], media_type="application/pdf", filename="resume.pdf")
+
+
+@router.patch("/applications/{application_id}/status")
+def update_status(application_id: str, payload: StatusUpdate, user=Depends(require_hr),
+                  db: sqlite3.Connection = Depends(get_db)):
+    result = change_application_status(db, application_id, payload.status, payload.expected_version, user["id"])
+    if result == "not_found":
+        raise api_error(404, "NOT_FOUND", "Application not found.")
+    if result == "stale":
+        raise api_error(409, "STALE_VERSION", "Someone else updated this record. Reload and try again.")
+    return get_profile(db, application_id)
 
 
 @router.patch("/applications/{application_id}/details")
