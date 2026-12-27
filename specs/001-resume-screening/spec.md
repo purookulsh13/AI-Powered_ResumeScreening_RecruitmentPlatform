@@ -1,6 +1,6 @@
 # Feature Specification: Human-Controlled Resume Screening
 
-**Feature Branch**: `001-resume-screening`
+**Feature Branch**: `hr-insights`
 
 **Created**: 2026-12-25
 
@@ -8,6 +8,60 @@
 the complete synthetic browser journey and live AI behavior are not verified in this run.
 
 **Input**: Build a local-first recruitment application for HR users to manage job openings, upload PDF resumes, review extracted candidate details, compare skills with evidence, and make all hiring decisions themselves.
+
+**Implemented change**: [Admin workspace refresh](../002-admin-workspace-refresh/spec.md)
+supersedes conflicting Admin requirements below. Manual browser review remains pending.
+
+## HR insights — sections 1–4 implemented
+
+Approved on 2026-12-27. Sections 1–4 are implemented and manually approved by the user. Where older
+baseline descriptions below differ, this section specifies the approved replacement.
+
+1. **Automatic comparison**: After each saved single or bulk upload, run the existing canonical
+   matching once using readable resume text, even when other profile details are incomplete.
+   Process each upload and comparison sequentially within its queue; different HR users' queues
+   may run concurrently. A failed extraction or comparison never removes an accepted upload:
+   show the failure and offer the appropriate retry on the existing application. An unreadable
+   resume remains available for manual entry. Preserve existing duplicate-upload safeguards,
+   analysis locks, stale-result labels, corrections and manual status changes.
+2. **Must-have result**: With current results, show **All must-haves found** only if every
+   must-have has verified resume evidence. Show **Some must-haves missing** if at least one is
+   not found and none is unresolved. Show **Cannot verify** if results are missing, outdated,
+   unverified, unreadable or failed, or if no must-haves were specified. Show source evidence,
+   missing skills as “not found in resume”, and the existing experience label. This is not a
+   rejection or hiring recommendation.
+3. **Manual Not Proceeding**: HR explicitly confirms the transition and supplies a nonblank
+   reason. Store it in HR-only status history; never include it in Admin responses or audit
+   details. Existing historical transitions without a reason remain unchanged.
+4. **Suggested review order**: Per job, offer an opt-in order, off by default and labeled
+   decision support only. Calculate `sum(weights of verified matched skills) / sum(weights
+   of all job skills) × 100` in code, including must-have and nice-to-have skills, without
+   experience or AI-generated scores. Show the formula and inputs; equal values tie. List
+   applications with missing, outdated or unverified skill results separately. An otherwise
+   eligible job with no must-haves may still use the weighted order while its must-have label
+   remains Cannot verify. All applications remain available; no score changes their status.
+   No retrieval-augmented generation is included.
+5. **Vacancies**: HR may enter a positive whole-number vacancy count on a job. Existing jobs
+   retain an unset value; hired-versus-vacancy comparisons show unavailable until set.
+   Vacancies are informational and never limit applications or trigger status changes.
+6. **My Profile**: Show the signed-in HR user's counts of uploads, manual status changes,
+   existing jobs created, pending reviews and recent activity. A review is counted once per
+   HR user and application when they explicitly open the review. Pending means that user's
+   uploaded applications they have not reviewed, regardless of status. Historical activity
+   without attribution is not invented.
+7. **Admin insights**: Show per-HR counts of existing jobs created, uploads, distinct reviews
+   and current hires attributed to the HR user who last marked each application Hired.
+   Show each job's current hired count versus vacancies. A separate current-hired list exposes
+   only candidate name, email, job, HR who marked Hired and date; unknown values remain unknown.
+   Log each successful list view with the Admin actor and time, without the returned personal
+   data. This narrow list is an explicit exception to the former blanket Admin ban on candidate
+   names and contact details; all other candidate data and routes remain inaccessible to Admin.
+
+**Acceptance**: Test successful, partial, failed, scanned and simultaneous uploads; all three
+labels and their evidence; confirmed reasons and stale writes; formula, ties, default-off order,
+unverified/outdated separation and no automatic status changes; personal attribution and
+unavailable history; vacancy migration; Admin/HR role denials, hired-only field allowlists and
+privacy-safe audit entries. Build in order 1–4 as requested, stopping after each section for review.
 
 ## Admin workspace expansion — approved
 
@@ -27,7 +81,7 @@ mock data and features are not included. Manual visual verification remains.
 4. **Overview**: Show real active/inactive HR, job and application counts and recent safe
    audit activity; unavailable data is an error, not a fabricated zero.
 5. **Reports**: Show aggregate jobs created and applications per day and activity per HR user;
-   never return applicant records or candidate attributes to Admin. Historical data that cannot
+   currently returns no applicant records or candidate attributes to Admin. Historical data that cannot
    be reconstructed must be identified, not invented.
 6. **System Settings**: Admin can set a default theme and see read-only session duration and
    upload limit; never show or change secrets. HR retains personal browser preferences.
@@ -36,7 +90,7 @@ mock data and features are not included. Manual visual verification remains.
 8. **Admin Profile and Sign Out**: Show the signed-in Admin's existing login name and role
    read-only; sign-out invalidates the server session.
 
-All Admin endpoints are server-authorized. Admin cannot access candidate profiles, upload,
+Currently, all Admin endpoints are server-authorized. Admin cannot access candidate profiles, upload,
 review, change application status or obtain candidate names, contacts, skills, resume content,
 files, summaries or evidence through any endpoint, audit, report or notification. HR cannot
 access Admin routes, audit logs or platform settings. Status decisions remain exclusively manual.
@@ -72,7 +126,7 @@ sufficient contrast. Reference images determine styling only, not features or st
 
 ### User Story 1 - Manage access and openings (Priority: P1)
 
-An authorized HR user signs in, creates a job opening with its required skills and inclusive experience range, and sees it on the dashboard. An Admin provisions HR accounts but cannot see candidate or resume information.
+An authorized HR user signs in, creates a job opening with its required skills and inclusive experience range, and sees it on the dashboard. Currently, an Admin provisions HR accounts but cannot see candidate or resume information.
 
 **Why this priority**: Controlled access and job requirements are prerequisites for every candidate workflow.
 
@@ -114,7 +168,7 @@ An HR user reviews each candidate’s skill and experience comparison, checks ev
 
 1. **Given** a complete profile and a job with required skills, **When** matching runs on readable text, **Then** each required skill is shown as matched with evidence or “not found in resume”; without readable text show “Cannot verify - no readable text” and no match percentage.
 2. **Given** a proposed evidence quote that is absent from the resume text, **When** the result is displayed, **Then** the quote is labeled “unverified” and is not represented as verified evidence.
-3. **Given** an incomplete profile, **When** matching or summary generation is requested, **Then** neither runs until required details are supplied.
+3. **Given** an incomplete profile with readable resume text, **When** matching runs, **Then** matching proceeds; summary generation still requires a complete profile.
 4. **Given** any application status, **When** an HR user changes it, **Then** the selected status, HR user, and change time are shown; no AI result or score changes it.
 
 ### User Story 4 - Find candidates (Priority: P1)
@@ -323,13 +377,13 @@ personal theme preferences or additional themes. The Admin platform default is i
 - **Given** five failed sign-ins for the same login name, **When** another sign-in is attempted
   within ten minutes, **Then** return HTTP 429; the same rule applies to unknown login names.
   Reset the failure count on successful sign-in or expiry.
-- **Given** an Admin account, **When** the Admin signs in, **Then** the implemented workspace provides HR-account administration and the safe Admin sections above. Candidate information and resume content remain inaccessible.
+- **Given** an Admin account, **When** the Admin signs in, **Then** the workspace provides HR-account administration and the safe Admin sections above. Candidate profiles and resume content remain inaccessible; the hired-list exception is described above.
 - **Given** an active HR user is deactivated, **When** the user next makes a request, **Then** access is denied immediately, including to previously available candidate and resume data.
 - **Given** no Admin account exists, **When** the initial setup is performed, **Then** the first Admin can be provisioned through the agreed seed process using credentials supplied outside the application source.
 
 **Edge cases**: Repeated sign-in attempts with inactive credentials; a user session that remains open when that user is deactivated.
 
-**Out of scope**: Public signup; Admin access to candidate data; multiple role levels beyond Admin and HR.
+**Out of scope**: Public signup; Admin access to candidate data other than the hired-list exception; multiple role levels beyond Admin and HR.
 
 #### FR2 — Create and manage job openings
 
@@ -393,7 +447,7 @@ personal theme preferences or additional themes. The Admin platform default is i
 - **Given** an extraction retry produces a verified email, **When** that email matches another existing candidate after trimming surrounding spaces and ignoring case, **Then** retain the application and its resume, do not set or merge the conflicting email, show the existing candidate, and mark the application's old matches and summaries “Outdated.”
 - **Given** HR enters or corrects an email, **When** it matches another candidate’s email after ignoring letter case and surrounding spaces, **Then** the save is blocked and the existing candidate is shown; candidate profiles are not merged.
 - **Given** HR edits candidate details, **When** the application correction version is stale, or the candidate version is stale while email is included, **Then** neither change is saved and HR sees “Someone else updated this record. Reload and try again.”
-- **Given** a profile without a name, without at least one of email or phone, or without any skill, **When** completeness is evaluated, **Then** it is marked “Incomplete,” lists each missing required detail, remains visible, and does not proceed to skill matching or evaluation summary.
+- **Given** a profile without a name, without at least one of email or phone, or without any skill, **When** completeness is evaluated, **Then** it is marked “Incomplete,” lists each missing required detail and remains visible. Readable text can be matched; summary still requires completeness.
 - **Given** HR enters the missing required details, **When** HR saves them, **Then** the profile can proceed to matching.
 - **Given** experience is absent, **When** the profile is shown, **Then** experience reads “Not stated” and does not prevent processing.
 - **Given** extraction fails or reaches an AI service limit, **When** the failure is returned, **Then** the resume remains stored, the profile shows “Extraction failed,” and HR can retry or enter details manually.
@@ -408,7 +462,7 @@ personal theme preferences or additional themes. The Admin platform default is i
 
 **Acceptance criteria**:
 
-- **Given** a complete profile and readable resume text, **When** required skills are compared, **Then** every job skill is identified as matched or “not found in resume.”
+- **Given** readable resume text, **When** required skills are compared, **Then** every job skill is identified as matched, “not found in resume,” or unverified.
 - **Given** a resume has no readable text, **When** its skills are reviewed, **Then** show “Cannot verify - no readable text” instead of “not found in resume,” and do not show a match percentage.
 - **Given** a required skill and a common variant such as “JS” for “JavaScript,” **When** the resume contains that variant, **Then** it counts as a match and the resume line containing the variant is shown.
 - **Given** a matched skill, **When** evidence is shown, **Then** the quote exists in the resume and contains the required skill or a listed variant as a whole word. Verification ignores letter-case, spacing, and line-break differences, and the source line is shown.
@@ -418,7 +472,7 @@ personal theme preferences or additional themes. The Admin platform default is i
 - **Given** candidate experience and job experience bounds, **When** experience is compared, **Then** it is labeled “Within range,” “Below range,” “Above range,” or “Not stated / not comparable,” using inclusive bounds; show the resume line as evidence when experience is stated. This label never hides a candidate or changes application status.
 - **Given** B4 evidence retrieval is enabled, **When** a skill comparison is performed, **Then** retrieved passages supply evidence to this same matching step; B4 does not create a separate matching result.
 - **Given** a candidate application has a matching result, **When** the profile, summary, or B4 score is displayed, **Then** all three use the same per-skill results.
-- **Given** an incomplete profile, **When** matching is requested, **Then** matching does not run until required profile details are complete.
+- **Given** an incomplete profile, **When** matching is requested, **Then** readable resume text can be compared without requiring the other profile fields.
 - **Given** matching is running, **When** any input used by that run changes before it completes, **Then** the resulting match and dependent score are marked “Outdated” and are not presented as current.
 - **Given** matching or summary is already running for an application, **When** another matching or summary request is made for it, **Then** reject the second request with “Analysis in progress”; release the existing run's lock on success, failure, or timeout.
 - **Given** an analysis lock has been held for 90 seconds, **When** it expires, **Then** another
@@ -465,7 +519,8 @@ personal theme preferences or additional themes. The Admin platform default is i
   resume. Show the source line and label ambiguous abbreviations unverified for HR review.
 - **Given** job, status, skill, or experience filters are combined, **When** HR applies them,
   **Then** the selected filter categories are combined with AND; selected skills use OR.
-  Do not rank results or provide a match-all toggle.
+  The current search does not rank results or provide a match-all toggle; the implemented
+  separate opt-in per-job review order is described above.
 - **Given** experience comparisons are available, **When** HR optionally selects an experience-range filter, **Then** results reflect that filter; it is off by default.
 - **Given** no filter matches, **When** results are displayed, **Then** a clear empty state is shown and HR can clear filters.
 - **Given** any experience comparison or match score, **When** HR views the candidate list, **Then** no candidate is hidden or rejected automatically.
@@ -529,10 +584,10 @@ personal theme preferences or additional themes. The Admin platform default is i
 **User story**: As an organization, we want role-specific, server-enforced access so candidate data and resume files are available only to authorized HR users.
 
 - **Given** an active HR user, **When** they request HR workspace data or a stored resume, **Then** access is granted.
-- **Given** an Admin, inactive HR user, or unauthenticated user, **When** they request candidate data or a resume, **Then** access is denied by the protected operation.
+- **Given** an Admin, inactive HR user, or unauthenticated user, **When** they request a candidate profile or resume, **Then** access is denied by the protected operation. The Admin hired-list exception is limited to the fields specified above.
 - **Given** an Admin manages an HR user, **When** the Admin adds, activates, or deactivates that account, **Then** the change is reflected in access; deactivation takes effect immediately.
 - **Edge cases**: A deactivated HR user has an existing session; an Admin tries to access a candidate through a direct link.
-- **Out of scope**: Admin access to candidate or resume content.
+- **Out of scope**: Admin access to candidate profile or resume content; only the hired-list fields are excepted.
 
 #### AC5 — Keep hiring decisions with HR
 
@@ -589,7 +644,8 @@ personal theme preferences or additional themes. The Admin platform default is i
 
 - A PDF is not a PDF, exceeds 20 MB, is empty, corrupt, encrypted, or has no extractable text.
 - Extraction fails, reaches a service limit, or returns an invalid or incomplete structure; the resume remains available and the user gets a clear status and next action.
-- A profile lacks a name, at least one contact method, or at least one skill; it remains visible but cannot be matched or summarized.
+- A profile lacks a name, at least one contact method, or at least one skill; it remains visible.
+  Readable text can be matched; summary generation still requires completeness.
 - A profile has no experience statement, or its experience cannot be compared to numeric job bounds; display “Not stated / not comparable,” keep the profile visible, and do not filter it by default.
 - A candidate has several applications and any one is not Hired or Not Proceeding; another job link is blocked with an explanation.
 - An evidence quote is not found in the resume text; show “unverified.”

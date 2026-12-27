@@ -21,7 +21,7 @@ def client(tmp_path):
         admin_headers = {"X-XSRF-TOKEN": browser.cookies["XSRF-TOKEN"]}
         assert browser.get("/api/skills").status_code == 403
         browser.post("/api/admin/hr-users", headers=admin_headers,
-                     json={"login_name": "hr", "password": "synthetic-hr-password"})
+                     json={"login_name": "hr", "password": "synthetic-hr-password", "real_name": "Synthetic HR"})
         browser.post("/api/auth/login", json={"login_name": "hr", "password": "synthetic-hr-password"})
         yield browser, {"X-XSRF-TOKEN": browser.cookies["XSRF-TOKEN"]}, database
 

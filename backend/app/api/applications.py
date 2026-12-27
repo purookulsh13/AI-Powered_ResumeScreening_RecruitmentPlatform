@@ -5,13 +5,13 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from fastapi.responses import FileResponse
 
 from ..db import (ROOT, acquire_analysis_lock, application_ids, change_application_status, dashboard_data, filter_skills,
-                  job_archive_state, matching_input, record_audit, recruitment_analytics, release_analysis_lock,
+                  job_archive_state, matching_input, record_application_review, record_audit, recruitment_analytics, release_analysis_lock,
                   save_matches, save_summary, summary_snapshot)
-from ..schemas import ApplicationStatus, DetailsUpdate, ExperienceLabel, StatusUpdate
+from ..schemas import ApplicationStatus, DetailsUpdate, ExperienceLabel, ReviewInput, StatusUpdate
 from ..services import extraction, matching, summary
 from ..services.evidence import catalog_skill_evidence
 from ..services.pdf_processing import MAX_PDF_BYTES, read_pdf
@@ -131,7 +131,20 @@ def upload_application(job_id: str, file: UploadFile = File(...),
     finally:
         if saved and not committed:
             path.unlink(missing_ok=True)
-    return get_profile(db, application_id)
+    if not text.strip():
+        profile = get_profile(db, application_id)
+        profile["automatic_matching"] = {"state": "cannot_verify"}
+        return profile
+    try:
+        profile = run_matching(application_id, user, db)
+    except HTTPException as exc:
+        if exc.status_code not in (409, 502, 503):
+            raise
+        profile = get_profile(db, application_id)
+        profile["automatic_matching"] = {"state": "failed", "error": exc.detail}
+    else:
+        profile["automatic_matching"] = {"state": "completed"}
+    return profile
 
 
 @router.get("/applications")
@@ -170,6 +183,15 @@ def get_application(application_id: str, user=Depends(require_hr), db: sqlite3.C
     return get_profile(db, application_id)
 
 
+@router.post("/applications/{application_id}/review", status_code=204)
+def record_review(application_id: str, payload: ReviewInput | None = None,
+                  user=Depends(require_hr), db: sqlite3.Connection = Depends(get_db)):
+    get_profile(db, application_id)
+    if not record_application_review(db, application_id, user["id"]):
+        raise api_error(404, "NOT_FOUND", "Application not found.")
+    return Response(status_code=204)
+
+
 @router.get("/applications/{application_id}/resume")
 def get_resume(application_id: str, user=Depends(require_hr), db: sqlite3.Connection = Depends(get_db)):
     row = db.execute("SELECT private_file_path FROM resumes WHERE application_id = ?", (application_id,)).fetchone()
@@ -183,11 +205,16 @@ def get_resume(application_id: str, user=Depends(require_hr), db: sqlite3.Connec
 @router.patch("/applications/{application_id}/status")
 def update_status(application_id: str, payload: StatusUpdate, user=Depends(require_hr),
                   db: sqlite3.Connection = Depends(get_db)):
-    result = change_application_status(db, application_id, payload.status, payload.expected_version, user["id"])
+    result = change_application_status(db, application_id, payload.status, payload.expected_version, user["id"],
+                                       payload.confirmed, payload.reason)
     if result == "not_found":
         raise api_error(404, "NOT_FOUND", "Application not found.")
     if result == "stale":
         raise api_error(409, "STALE_VERSION", "Someone else updated this record. Reload and try again.")
+    if result == "confirmation_required":
+        raise api_error(422, "VALIDATION_ERROR", "Confirm the Not Proceeding status change.")
+    if result == "reason_required":
+        raise api_error(422, "VALIDATION_ERROR", "Enter a reason for Not Proceeding.")
     return get_profile(db, application_id)
 
 
@@ -196,9 +223,6 @@ def run_matching(application_id: str, user=Depends(require_hr), db: sqlite3.Conn
     with analysis_lock(db, application_id) as owner:
         with db:
             db.execute("BEGIN")
-            profile = get_profile(db, application_id)
-            if profile["missing"]:
-                raise api_error(409, "INCOMPLETE_PROFILE", "Complete the candidate details before matching.")
             inputs, skills, snapshot = matching_input(db, application_id)
         try:
             results = matching.compare(skills, inputs["extracted_text"])

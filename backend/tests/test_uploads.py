@@ -1,4 +1,5 @@
 import sqlite3
+from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
@@ -233,16 +234,18 @@ def test_matching_incomplete_and_no_readable_text(workspace, monkeypatch):
 
     client, headers, _, _ = workspace
     monkeypatch.setattr(extraction, "extract", fake_extraction())
+    def unexpected_call(*args):
+        raise AssertionError("Gemini must not receive empty resume text")
+    monkeypatch.setattr(matching, "request_matches", unexpected_call)
     profile = upload(client, headers, job(client, headers), "05-scanned-image-only.pdf").json()
+    assert profile["automatic_matching"]["state"] == "cannot_verify"
+    assert profile["must_have_result"] == "Cannot verify"
     url = f"/api/applications/{profile['id']}/matching"
-    assert client.post(url, headers=headers).status_code == 409
+    assert client.post(url, headers=headers).json()["matches"][0]["status"] == "no_readable_text"
     saved = client.patch(f"/api/applications/{profile['id']}/details", headers=headers, json={
         "expected_version": 1, "name": "Synthetic", "phone": "555-0101", "skills": ["Python"],
     })
     assert saved.status_code == 200
-    def unexpected_call(*args):
-        raise AssertionError("Gemini must not receive empty resume text")
-    monkeypatch.setattr(matching, "request_matches", unexpected_call)
     response = client.post(url, headers=headers)
     assert response.status_code == 200
     assert response.json()["matches"][0]["status"] == "no_readable_text"
@@ -698,13 +701,14 @@ def test_manual_status_history_stale_and_access(workspace, monkeypatch):
 @pytest.fixture
 def workspace(tmp_path, monkeypatch):
     database = tmp_path / "test.db"
+    monkeypatch.setenv("GEMINI_API_KEY", "")
     monkeypatch.setenv("RESUME_STORAGE_PATH", str(tmp_path / "resumes"))
     seed_admin(database, "admin", "synthetic-admin-password")
     with TestClient(create_app(database)) as client:
         client.post("/api/auth/login", json={"login_name": "admin", "password": "synthetic-admin-password"})
         admin_headers = {"X-XSRF-TOKEN": client.cookies["XSRF-TOKEN"]}
         client.post("/api/admin/hr-users", headers=admin_headers, json={
-            "login_name": "hr", "password": "synthetic-hr-password",
+            "login_name": "hr", "password": "synthetic-hr-password", "real_name": "Synthetic HR",
         })
         client.post("/api/auth/login", json={"login_name": "hr", "password": "synthetic-hr-password"})
         headers = {"X-XSRF-TOKEN": client.cookies["XSRF-TOKEN"]}
@@ -966,6 +970,316 @@ def test_retry_email_clash_preserves_profile_and_marks_analysis_outdated(workspa
     assert after["summary"]["freshness"] == "Outdated"
     assert client.get(f"{url}/resume").content == (FIXTURES / "01-complete.pdf").read_bytes()
     assert client.get(f"/api/applications/{first['id']}").json()["effective"]["email"] == first["effective"]["email"]
+
+
+def test_upload_automatically_compares_incomplete_profiles_and_labels_must_haves(workspace, monkeypatch):
+    from app.services import matching
+
+    client, headers, _, _ = workspace
+    monkeypatch.setattr(extraction, "extract", fake_extraction(name=None, email=None))
+    monkeypatch.setattr(matching, "request_matches", lambda skills, aliases, text: {
+        "results": [
+            {"required_skill": skill, "status": "matched" if skill == "Python" else "not_found",
+             "evidence_passage_id": "resume" if skill == "Python" else None,
+             "evidence_quote": "Python" if skill == "Python" else None}
+            for skill in skills
+        ],
+    })
+    catalog = {skill["display_name"]: skill["id"] for skill in client.get("/api/skills").json()}
+
+    def create_job(requirements):
+        response = client.post("/api/jobs", headers=headers, json={
+            "title": "Synthetic", "skills": [
+                {"catalog_skill_id": catalog[name], "requirement_type": kind, "weight": 1}
+                for name, kind in requirements
+            ], "min_experience_years": 0, "max_experience_years": 4,
+        })
+        assert response.status_code == 201
+        return response.json()["id"]
+
+    cases = [
+        ([("Python", "must_have")], "All must-haves found"),
+        ([("Python", "must_have"), ("C#", "must_have")], "Some must-haves missing"),
+        ([("Python", "nice_to_have")], "Cannot verify"),
+    ]
+    for requirements, label in cases:
+        response = upload(client, headers, create_job(requirements))
+        assert response.status_code == 201
+        profile = response.json()
+        assert profile["missing"]
+        assert profile["automatic_matching"]["state"] == "completed"
+        assert profile["must_have_result"] == label
+        assert profile["matches"][0]["source_line"]
+        assert profile["experience"]["label"] == "Within range"
+        assert profile["status"] == "New" and profile["status_history"] == []
+
+    last = profile["id"]
+    assert profile["must_have_detail"] == "No must-haves specified."
+    assert client.get(f"/api/applications/{last}").json()["must_have_result"] == "Cannot verify"
+
+
+def test_upload_matching_failure_keeps_resume_and_retries_existing_application(workspace, monkeypatch):
+    from app.services import matching
+
+    client, headers, _, _ = workspace
+    monkeypatch.setattr(extraction, "extract", fake_extraction())
+    def fail(*args):
+        raise matching.AnalysisError("AI_QUOTA", "The AI service quota was reached.", 503)
+    monkeypatch.setattr(matching, "request_matches", fail)
+    response = upload(client, headers, job(client, headers))
+    assert response.status_code == 201
+    profile = response.json()
+    assert profile["automatic_matching"]["state"] == "failed"
+    assert profile["automatic_matching"]["error"]["code"] == "AI_QUOTA"
+    assert profile["must_have_result"] == "Cannot verify"
+    url = f"/api/applications/{profile['id']}"
+    assert client.get(f"{url}/resume").content == (FIXTURES / "01-complete.pdf").read_bytes()
+    monkeypatch.setattr(matching, "request_matches", lambda skills, aliases, text: {
+        "results": [{"required_skill": "Python", "status": "matched",
+                     "evidence_passage_id": "resume", "evidence_quote": "Python"}],
+    })
+    retried = client.post(f"{url}/matching", headers=headers)
+    assert retried.status_code == 200
+    assert retried.json()["must_have_result"] == "All must-haves found"
+    assert retried.json()["status"] == "New"
+    assert len(client.get("/api/applications").json()) == 1
+
+
+def test_automatic_matching_holds_application_lock_until_complete(workspace, monkeypatch):
+    from app.services import matching
+
+    client, headers, database, _ = workspace
+    monkeypatch.setattr(extraction, "extract", fake_extraction())
+    job_id = job(client, headers)
+    entered, finish = Event(), Event()
+    def wait_for_matching(*args):
+        entered.set()
+        assert finish.wait(10)
+        return {"results": [{"required_skill": "Python", "status": "matched",
+                             "evidence_passage_id": "resume", "evidence_quote": "Python"}]}
+    monkeypatch.setattr(matching, "request_matches", wait_for_matching)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        running = pool.submit(upload, client, headers, job_id)
+        try:
+            assert entered.wait(10)
+            with connect(database) as db:
+                application_id = db.execute("SELECT id FROM applications").fetchone()["id"]
+            blocked = client.post(f"/api/applications/{application_id}/matching", headers=headers)
+            assert blocked.status_code == 409
+            assert blocked.json()["error"]["code"] == "ANALYSIS_IN_PROGRESS"
+        finally:
+            finish.set()
+        response = running.result(timeout=10)
+    assert response.status_code == 201
+    assert response.json()["automatic_matching"]["state"] == "completed"
+    assert response.json()["must_have_result"] == "All must-haves found"
+
+
+def test_unverified_or_outdated_must_have_is_not_presented_as_found(workspace, monkeypatch):
+    from app.services import matching
+
+    client, headers, _, _ = workspace
+    monkeypatch.setattr(extraction, "extract", fake_extraction())
+    monkeypatch.setattr(matching, "request_matches", lambda skills, aliases, text: {
+        "results": [{"required_skill": "Python", "status": "matched",
+                     "evidence_passage_id": "resume", "evidence_quote": "Invented Python"}],
+    })
+    profile = upload(client, headers, job(client, headers)).json()
+    assert profile["must_have_result"] == "Cannot verify"
+    assert profile["matches"][0]["status"] == "unverified"
+    monkeypatch.setattr(matching, "request_matches", lambda skills, aliases, text: {
+        "results": [{"required_skill": "Python", "status": "matched",
+                     "evidence_passage_id": "resume", "evidence_quote": "Python"}],
+    })
+    url = f"/api/applications/{profile['id']}"
+    assert client.post(f"{url}/matching", headers=headers).json()["must_have_result"] == "All must-haves found"
+    edited = client.patch(f"{url}/details", headers=headers, json={"expected_version": 1, "name": "HR correction"})
+    assert edited.json()["matches"][0]["freshness"] == "Outdated"
+    assert edited.json()["must_have_result"] == "Cannot verify"
+
+
+def test_not_proceeding_requires_confirmation_and_private_reason(workspace, monkeypatch):
+    client, headers, database, _ = workspace
+    monkeypatch.setattr(extraction, "extract", fake_extraction())
+    profile = upload(client, headers, job(client, headers)).json()
+    url = f"/api/applications/{profile['id']}/status"
+    assert client.patch(url, headers=headers, json={
+        "status": "Not Proceeding", "expected_version": 1, "reason": "Synthetic reason",
+    }).status_code == 422
+    assert client.patch(url, headers=headers, json={
+        "status": "Not Proceeding", "expected_version": 1, "confirmed": True, "reason": "  ",
+    }).status_code == 422
+    assert client.patch(url, headers=headers, json={
+        "status": "Not Proceeding", "expected_version": 2, "confirmed": True, "reason": "Synthetic reason",
+    }).status_code == 409
+    updated = client.patch(url, headers=headers, json={
+        "status": "Not Proceeding", "expected_version": 1, "confirmed": True, "reason": " Synthetic reason ",
+    })
+    assert updated.status_code == 200
+    assert updated.json()["status_history"][0]["reason"] == "Synthetic reason"
+    with connect(database) as db:
+        assert "Synthetic reason" not in str([dict(row) for row in db.execute("SELECT * FROM audit_events")])
+    with TestClient(client.app) as admin:
+        admin.post("/api/auth/login", json={"login_name": "admin", "password": "synthetic-admin-password"})
+        admin_headers = {"X-XSRF-TOKEN": admin.cookies["XSRF-TOKEN"]}
+        assert admin.patch(url, headers=admin_headers, json={
+            "status": "Not Proceeding", "expected_version": 2, "confirmed": True, "reason": "x",
+        }).status_code == 403
+        assert "Synthetic reason" not in str(admin.get("/api/admin/audit").json())
+
+
+def test_status_reason_migration_preserves_legacy_history(workspace, monkeypatch):
+    from app.db import initialize
+
+    client, headers, database, _ = workspace
+    monkeypatch.setattr(extraction, "extract", fake_extraction())
+    profile = upload(client, headers, job(client, headers)).json()
+    assert client.patch(f"/api/applications/{profile['id']}/status", headers=headers, json={
+        "status": "In Review", "expected_version": 1,
+    }).status_code == 200
+    with connect(database) as db:
+        db.execute("ALTER TABLE application_status_history DROP COLUMN reason")
+    initialize(database)
+    initialize(database)
+    history = client.get(f"/api/applications/{profile['id']}").json()["status_history"]
+    assert len(history) == 1 and history[0]["reason"] is None
+    with connect(database) as db:
+        assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_review_order_includes_all_applications_and_preserves_matching_on_vacancy_edit(workspace, monkeypatch):
+    from app.services import matching
+
+    client, headers, database, _ = workspace
+    catalog = {item["display_name"]: item["id"] for item in client.get("/api/skills").json()}
+    skills = [
+        {"catalog_skill_id": catalog[name], "requirement_type": kind, "weight": weight}
+        for name, kind, weight in [
+            ("Python", "must_have", 2), ("SQL", "nice_to_have", 1), ("JavaScript", "nice_to_have", 3)
+        ]
+    ]
+    payload = {"title": "Synthetic", "skills": skills, "min_experience_years": 0, "max_experience_years": 4}
+    job_record = client.post("/api/jobs", headers=headers, json=payload).json()
+    job_id = job_record["id"]
+
+    def run_matches(skills, aliases, text, unverified=False):
+        return {"results": [
+            {"required_skill": skill, "status": "matched" if skill in text else "not_found",
+             "evidence_passage_id": "resume" if skill in text else None,
+             "evidence_quote": ("Invented Python" if unverified and skill == "Python" else skill)
+             if skill in text else None}
+            for skill in skills
+        ]}
+
+    profiles = {}
+    cases = [
+        ("full1", "01-complete.pdf"), ("full2", "01-complete.pdf"),
+        ("partial", "02-missing-contact.pdf"), ("lower", "03-no-stated-experience.pdf"),
+        ("unverified", "01-complete.pdf"), ("outdated", "01-complete.pdf"),
+        ("missing", "01-complete.pdf"), ("scanned", "05-scanned-image-only.pdf"),
+    ]
+    for label, filename in cases:
+        monkeypatch.setattr(extraction, "extract", fake_extraction(
+            name=f"Synthetic {label}", email=f"{label}@example.test",
+        ))
+        if label == "missing":
+            def fail(*args):
+                raise matching.AnalysisError("AI_QUOTA", "Try later.", 503)
+            monkeypatch.setattr(matching, "request_matches", fail)
+        else:
+            monkeypatch.setattr(matching, "request_matches",
+                                lambda skills, aliases, text, flag=label == "unverified":
+                                run_matches(skills, aliases, text, flag))
+        response = upload(client, headers, job_id, filename)
+        assert response.status_code == 201
+        profiles[label] = response.json()
+    stale = profiles["outdated"]
+    assert client.patch(f"/api/applications/{stale['id']}/details", headers=headers,
+                        json={"expected_version": 1, "name": "Corrected synthetic"}).status_code == 200
+    with connect(database) as db:
+        db.execute("INSERT INTO candidates (id) VALUES ('legacy-candidate')")
+        db.execute("INSERT INTO applications (id, candidate_id, job_id) VALUES ('legacy-application', 'legacy-candidate', ?)",
+                   (job_id,))
+
+    url = f"/api/jobs/{job_id}/review-order"
+    response = client.get(url)
+    assert response.status_code == 200
+    result = response.json()
+    assert "matched skill weights" in result["formula"]
+    ordered = result["ordered"]
+    assert [item["application_id"] for item in ordered] == [
+        profiles[label]["id"] for label in ("full1", "full2", "partial", "lower")
+    ]
+    assert [(item["matched_weight"], item["total_weight"], item["percentage"], item["rank"], item["tied"])
+            for item in ordered] == [
+        ("6", "6", 100, 1, True), ("6", "6", 100, 1, True),
+        ("3", "6", 50, 3, False), ("2", "6", 33.33, 4, False),
+    ]
+    unresolved = {item["application_id"]: item["reason"] for item in result["needs_review"]}
+    assert "verification" in unresolved[profiles["unverified"]["id"]]
+    assert "outdated" in unresolved[profiles["outdated"]["id"]]
+    assert "missing" in unresolved[profiles["missing"]["id"]]
+    assert "readable" in unresolved[profiles["scanned"]["id"]]
+    assert "readable" in unresolved["legacy-application"]
+    assert len(ordered) + len(unresolved) == len(cases) + 1
+    assert all(client.get(f"/api/applications/{profiles[label]['id']}").json()["status"] == "New"
+               for label, _ in cases)
+    updated = client.patch(f"/api/jobs/{job_id}", headers=headers,
+                           json={**payload, "vacancies": 4, "expected_version": 1})
+    assert updated.status_code == 200 and updated.json()["requirements_revision"] == 1
+    assert client.get(url).json() == result
+
+
+def test_review_order_compares_unrounded_values_and_allows_only_nice_to_have(workspace, monkeypatch):
+    from app.services import matching
+
+    client, headers, _, _ = workspace
+    catalog = {item["display_name"]: item["id"] for item in client.get("/api/skills").json()}
+    skills = [{"catalog_skill_id": catalog[name], "requirement_type": "nice_to_have", "weight": weight}
+              for name, weight in [("Python", 20000), ("SQL", 1), ("JavaScript", 20001)]]
+    response = client.post("/api/jobs", headers=headers, json={
+        "title": "Synthetic", "skills": skills, "min_experience_years": 0, "max_experience_years": 4,
+    })
+    job_id = response.json()["id"]
+    monkeypatch.setattr(matching, "request_matches", lambda skills, aliases, text: {
+        "results": [{"required_skill": skill, "status": "matched" if skill in text else "not_found",
+                     "evidence_passage_id": "resume" if skill in text else None,
+                     "evidence_quote": skill if skill in text else None} for skill in skills],
+    })
+    monkeypatch.setattr(extraction, "extract", fake_extraction(email="one@example.test"))
+    first = upload(client, headers, job_id, "02-missing-contact.pdf").json()
+    monkeypatch.setattr(extraction, "extract", fake_extraction(email="two@example.test"))
+    second = upload(client, headers, job_id, "03-no-stated-experience.pdf").json()
+    assert first["must_have_result"] == second["must_have_result"] == "Cannot verify"
+    ordered = client.get(f"/api/jobs/{job_id}/review-order").json()["ordered"]
+    assert [item["application_id"] for item in ordered] == [first["id"], second["id"]]
+    assert [item["percentage"] for item in ordered] == [50, 50]
+    assert [item["tied"] for item in ordered] == [False, False]
+
+    decimal_job = client.post("/api/jobs", headers=headers, json={
+        "title": "Decimal weights", "skills": [
+            {"catalog_skill_id": catalog[name], "requirement_type": "nice_to_have", "weight": weight}
+            for name, weight in (("Python", 0.1), ("SQL", 0.2), ("JavaScript", 0.3))
+        ], "min_experience_years": 0, "max_experience_years": 4,
+    }).json()
+    decimal_profile = upload(client, headers, decimal_job["id"], "02-missing-contact.pdf").json()
+    decimal_result = client.get(f"/api/jobs/{decimal_job['id']}/review-order").json()["ordered"][0]
+    assert decimal_result["application_id"] == decimal_profile["id"]
+    assert (decimal_result["matched_weight"], decimal_result["total_weight"],
+            decimal_result["percentage"]) == ("0.3", "0.6", 50)
+
+    large_job = client.post("/api/jobs", headers=headers, json={
+        "title": "Large weights", "skills": [
+            {"catalog_skill_id": catalog[name], "requirement_type": "nice_to_have", "weight": 1e308}
+            for name in ("Python", "SQL")
+        ], "min_experience_years": 0, "max_experience_years": 4,
+    }).json()
+    large_profile = upload(client, headers, large_job["id"]).json()
+    result = client.get(f"/api/jobs/{large_job['id']}/review-order").json()["ordered"][0]
+    assert result["application_id"] == large_profile["id"]
+    assert Decimal(result["matched_weight"]) == Decimal(result["total_weight"]) == Decimal("2e308")
+    assert result["percentage"] == 100
 
 
 def test_synthetic_pdfs_and_unsupported_experience():

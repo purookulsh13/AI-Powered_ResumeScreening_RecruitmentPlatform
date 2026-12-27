@@ -25,6 +25,58 @@ been separately estimated and may require additional time.
 
 **Tests**: Journey and security checks are included because the requirements require main-journey testing.
 
+## HR insights — sections 1–4 implemented
+
+Execute sections 1–4 in order; run each section's tests and
+stop for user review before starting the next. No RAG. No candidate is automatically rejected,
+hidden or status-changed.
+
+### 1. Automatic comparison and manual reason
+
+- [x] T058 [US2] Back up and integrity-check SQLite, then migrate `ApplicationStatusHistory.reason` as specified in [data-model.md](./data-model.md), preserving old rows, in `backend/app/models.py` and `backend/app/db.py`.
+- [x] T059 [US2] In `backend/app/api/applications.py`, run canonical matching after the upload commits, permit readable incomplete profiles, preserve the application on failure and expose retry and must-have outcomes per [contracts/api.md](./contracts/api.md).
+- [x] T060 [US3] In `backend/app/api/applications.py` and `frontend/src/app/app.ts`, require explicit confirmation and a reason for new Not Proceeding transitions; keep reasons out of audit metadata and Admin responses.
+- [x] T061 [US2] Update the sequential queue and result/evidence/experience display in `frontend/src/app/app.ts` and `frontend/src/app/app.html`; handle extraction and matching failures, saved-application retries, stale results and unreadable text.
+- [x] T062 [US2] Test upload, queue sequencing, all labels, incomplete/scanned inputs, failure/retry, lock races and manual-reason authorization in `backend/tests/test_uploads.py` and `frontend/src/app/app.spec.ts`; stop for review.
+
+Section 1 verification: backend 108 passed, frontend 63 passed, and the build passed with
+existing bundle/CSS budget warnings. AI calls were mocked or disabled; no live Gemini or manual
+browser journey was run by the assistant. The user manually checked and approved section 1.
+The configured database was backed up and integrity-checked.
+
+### 2. Suggested review order and vacancies
+
+- [x] T063 [US1] Back up SQLite before migration; implement `Job.vacancies` per [data-model.md](./data-model.md) and versioned job inputs in `backend/app/models.py`, `backend/app/db.py` and `backend/app/api/jobs.py`.
+- [x] T064 [US4] Implement the per-job weighted order and separate unresolved group in `backend/app/api/jobs.py` using current canonical results and the contract in [contracts/api.md](./contracts/api.md); never filter candidates or change status.
+- [x] T065 [US4] Add vacancy editing and opt-in review order with formula, tie and unresolved displays in `frontend/src/app/app.ts` and `frontend/src/app/app.html`.
+- [x] T066 [US4] Test migration, validation, exact formula, ties, default-off behavior, stale/unverified separation, complete visibility and authorization in `backend/tests/test_auth_admin_jobs.py`, `backend/tests/test_uploads.py` and `frontend/src/app/app.spec.ts`; stop for review.
+
+Section 2 verification: backend 111 passed, frontend 65 passed and build passed with existing
+budget warnings. AI was mocked or disabled. The user manually checked and approved section 2.
+An integrity-checked database backup was made before migration; restart the updated backend
+to apply the migration to the configured database.
+
+### 3. My Profile activity
+
+- [x] T067 [US1] Back up SQLite before migration; add `ApplicationReview.application_id`, `ApplicationReview.hr_user_id` and `ApplicationReview.first_reviewed_at` per [data-model.md](./data-model.md) in `backend/app/models.py` and `backend/app/db.py`, without backfilling unknown reviews.
+- [x] T068 [US1] Add explicit idempotent review recording and scoped analytics in `backend/app/api/applications.py` and `backend/app/db.py`; present personal counts and recent activity in `frontend/src/app/app.ts` and `frontend/src/app/app.html`.
+- [x] T069 [US1] Test distinct reviews, actor attribution, pending reviews, unknown history, personal scoping and role denial in `backend/tests/test_auth_admin_jobs.py` and `frontend/src/app/app.spec.ts`; stop for review.
+
+Section 3 verification: backend 112 passed, frontend 68 passed and build passed with existing
+budget warnings. AI was mocked or disabled. The user manually checked and approved section 3.
+An integrity-checked database backup was made before migration; restart the updated backend
+to apply the migration to the configured database. No historical reviews are backfilled.
+
+### 4. Admin insights
+
+- [x] T070 [US1] Add per-HR and per-job aggregate queries and the exact hired-list allowlist in `backend/app/api/admin.py` and `backend/app/db.py`; audit every successful hired-list view without personal values and fail closed on audit failure.
+- [x] T071 [US1] Display the aggregates and hired list in `frontend/src/app/app.ts` and `frontend/src/app/app.html`; keep candidate profiles and resume controls HR-only.
+- [x] T072 [US1] Test HR/Admin/inactive access, current-hired attribution, vacancy and unknown values, exact response fields and privacy-safe view auditing in `backend/tests/test_auth_admin_jobs.py` and `frontend/src/app/app.spec.ts`; stop for review.
+
+Section 4 verification: backend 113 passed, frontend 70 passed, and the build passed with
+existing bundle/CSS budget warnings. AI was mocked or disabled. The user manually checked and
+approved section 4. No schema migration was needed.
+
 ## Approved sidebar theme change
 
 - [x] T056 Move personal theme controls to the responsive sidebar; preserve Admin defaults.
@@ -144,7 +196,8 @@ run; direct test coverage for retry-clash invalidation of both matches and summa
 
 Skill filtering uses OR across selected catalog skills and aliases found in resume lines,
 showing the evidence and marking ambiguous abbreviations unverified. Job, status, skill and
-optional experience categories combine with AND; no ranking or match-all toggle.
+optional experience categories combine with AND; the search list has no ranking or match-all
+toggle. The separately approved per-job review order is available only by explicit opt-in.
 
 - [X] T020 [US4] Implement application search/filter parameters in `backend/app/api/applications.py` and `backend/app/db.py`. (Trace: FR7, AC5; Plan §5; Estimate: 15m; Check: API tests cover combined filters, no-result behavior, and experience filtering off by default.)
 - [ ] T021 [US4] Build Angular search/filter controls using the shared skill picker and empty/clear-filter states in `frontend/src/app/app.ts` and `frontend/src/app/app.html`. (Trace: FR7, AC5, UX1; Plan §5; Estimate: 10m plus picker integration; Check: browser test verifies all filters and confirms no candidate is hidden unless HR explicitly filters.)
@@ -167,6 +220,8 @@ optional experience categories combine with AND; no ranking or match-all toggle.
 **Prerequisite**: B3 passes. Start the three-hour retrieval cutoff when this phase begins.
 
 **Independent test**: Verify per-skill retrieval uses the application’s resume and canonical matching step, check score arithmetic, sort without a cutoff, and confirm statuses remain unchanged.
+
+The separate HR-insights review order is implemented without retrieval; B4 integration remains deferred.
 
 - [ ] T025 [Deferred] [US6] Implement resume-aware chunking, configurable Gemini embeddings, SQLite vector persistence, and per-skill retrieval in `backend/app/services/retrieval.py` and `backend/app/models.py`, following [data-model.md](./data-model.md) for `ResumeChunk.resume_id`, `ResumeChunk.chunk_order`, `ResumeChunk.text`, `ResumeChunk.embedding_model_name`, and `ResumeChunk.embedding_vector`. (Trace: B4, FR5; Plan §§3, 6; Estimate: 25m; Check: tests confirm chunks/embeddings are isolated by application resume and retrieved passages come from that resume.)
 - [ ] T026 [Deferred] [US6] Pass retrieved passages into the existing canonical matching service and implement the full-resume fallback in `backend/app/services/analysis.py`, following [data-model.md](./data-model.md) for `MatchResult.evidence_quote` and `MatchResult.matching_run_id`. (Trace: B4, FR5, FR8; Plan §§6, 8; Estimate: 20m; Check: retrieval and fallback update the same match result; if retrieval is not functional within three hours, switch to full-resume input and record the limitation.)

@@ -6,6 +6,36 @@
 and legacy-column migrations in `backend/app/services/skills.py` and `backend/app/db.py`.
 B3/B4 entities below are deferred designs, not existing tables.
 
+## HR insights data changes — sections 1–4 implemented
+
+The job vacancies, status-history reason and review records below are implemented:
+
+| Entity.field | Meaning |
+|---|---|
+| `Job.vacancies` | Implemented nullable positive SQLite integer; null means not specified. Existing jobs remain null. Changes use the existing job version but do not invalidate matching or change the requirements revision. |
+| `ApplicationStatusHistory.reason` | Implemented nullable text; required and nonblank for new HR transitions to `Not Proceeding`, null for other new transitions and legacy rows. Visible only to HR. |
+| `ApplicationReview.application_id`, `ApplicationReview.hr_user_id` | Implemented foreign keys with a unique pair: one explicit review per HR user and application. |
+| `ApplicationReview.first_reviewed_at` | Implemented UTC timestamp of that user's first explicit review; repeated opens do not increment the distinct count. |
+
+Pending reviews are applications uploaded by the signed-in HR user for which that user has no
+review record, regardless of application status. No old review events are fabricated. Status
+changes are counted from history by actor; current hires are attributed to the actor on the most
+recent transition to `Hired`. Existing job/upload counts use known creator/uploader attribution;
+deleted and unattributed historical records remain unavailable.
+
+Review order is implemented as derived, not stored: for current, complete, non-unverified per-skill results,
+divide the sum of weights for verified matches by the sum of weights of all job skills and
+multiply by 100. Include both requirement types. Missing, stale, unreadable or unverified results
+are excluded from the ordered group, not from visibility. Compare unrounded values to identify
+ties and show the inputs. A job without must-haves has a Cannot verify must-have label but can
+still have an eligible weighted result if all its skill results are current and resolved.
+
+The hired-list audit event stores the Admin actor, action and time with only an opaque
+target when applicable; it never stores a returned name, email or free-text reason. The hired list
+contains only current Hired applications, using that application's effective name, the candidate
+identity email, job title, most recent Hired actor and transition time. Missing values are shown
+as unknown. Section 4 adds no schema migration.
+
 ## Admin workspace data changes — implemented
 
 Approved in [spec.md](./spec.md):
@@ -63,8 +93,8 @@ must commit together where applicable.
 
 The first Admin is provisioned by the seed process from credentials supplied through
 environment configuration. Admin creates HR accounts; there is no public registration.
-My Profile shows only login name and role. Theme preference is stored in the browser, not
-in this table.
+My Profile shows login name, role and personal activity described above. Theme preference is
+stored in the browser, not in this table.
 
 ### Session
 
@@ -193,6 +223,7 @@ Changes to inputs during a run make its output `Outdated`.
 | `old_status`, `new_status` | Values from the allowed application status set. |
 | `changed_by` | HR account that initiated the change. |
 | `changed_at` | Status-change timestamp. |
+| `reason` | HR-only reason for a new `Not Proceeding` transition; null for legacy and other changes. |
 
 Each HR status change appends one row. The latest row supplies the current status actor/time
 shown with the application. AI operations never change status.
@@ -251,7 +282,8 @@ A new application for an existing candidate gets a separate resume, extraction r
 correction set. It does not overwrite earlier resumes or corrections.
 
 Completeness is derived from the effective profile: name, at least one of email/phone, and at
-least one skill. Incomplete profiles remain visible but cannot be matched or summarized.
+least one skill. Incomplete profiles remain visible and readable text can be matched; summaries
+still require completeness.
 
 ### MatchResult
 
@@ -328,6 +360,8 @@ unexpired application lock and compare its input snapshot. If inputs changed, ma
 Retrieved passages feed the same matching call and do not create another MatchResult.
 
 ### Weighted match result (B4, Deferred; not implemented)
+
+The separate HR-insights review order above is implemented without B4 retrieval.
 
 The score is derived from the effective canonical per-skill results and current positive
 weights; it is not an LLM result or a separate match. It is tied to the job revision, weight

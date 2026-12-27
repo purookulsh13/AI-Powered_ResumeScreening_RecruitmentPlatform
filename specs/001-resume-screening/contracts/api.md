@@ -8,6 +8,36 @@ Candidate-detail corrections via `PATCH /applications/{application_id}/details` 
 They remain below only as deferred design reference. Matching, summary, status, search and the
 shared analysis lock are implemented; browser verification of search remains pending.
 
+## HR insights contracts — sections 1–4 implemented
+
+The following approved changes are implemented; older baseline descriptions below may describe
+earlier behavior. The user manually checked and approved section 4.
+
+| Route | Role | Contract |
+|---|---|---|
+| `POST /jobs/{job_id}/applications` | HR | Commit the accepted application/resume before automatic matching. Return the existing application fields plus `automatic_matching` with an explicit `state` (`completed`, `cannot_verify`, or `failed`) and an error code/message when applicable. Matching failure does not roll back the upload; retry matching on the existing application. An unknown response still requires checking Applications before re-upload. |
+| `POST /applications/{application_id}/matching` | HR | Permit readable-text matching even for an incomplete profile. Retain the canonical matcher, source verification, lock, stale checks and explicit failures. |
+| `PATCH /applications/{application_id}/status` | HR | For a new `Not Proceeding` transition, require `confirmed: true` and a nonblank `reason` alongside `expected_version`. Save the reason in HR-only history atomically; reject missing confirmation/reason or stale versions without changes. Other statuses retain their existing contract. |
+| `POST /jobs`, `PATCH /jobs/{job_id}` | HR | Accept optional nullable `vacancies`; non-null values must be positive integers within SQLite's signed 64-bit range. Edits use `expected_version`; an omitted field preserves the existing value. |
+| `GET /jobs/{job_id}/review-order` | HR | Return the displayed formula, an `ordered` list with application ID, display name, matched/total weights as decimal strings, percentage rounded to two decimals, rank and tied flag; return a separate `needs_review` list with application ID, display name and reason. Include every job application; equal unrounded values tie. Do not return an automated decision or change status. |
+| `POST /applications/{application_id}/review` | HR | After the profile has loaded for an explicit review, idempotently record the current HR user's first review of this application. Accept an empty body or `{}`, reject extra fields and return 204 for repeated opens; do not allow a client-supplied actor. |
+| `GET /me/recruitment-analytics` | HR | Preserve existing fields; add counts for distinct reviews, pending reviews and actor-attributed status changes, plus up to ten recent job creation, upload, first-review and status-change events scoped to the signed-in user. |
+| `GET /admin/jobs`, `GET /admin/reports` | Admin | Add per-job vacancies/current hired counts and per-HR existing jobs created, uploads, distinct reviews and current hires. Unknown attribution is disclosed, never invented. Return no candidate details here. |
+| `GET /admin/reports/hired` | Admin | Return only current-hired rows containing `name`, `email`, `job`, `marked_hired_by`, and `hired_at`; null represents unknown. Log every successful view with Admin actor/time before returning data. If logging fails, return an error and no list. |
+
+The automatic-match response also exposes the must-have label and existing evidence and
+experience data through the application response; no must-haves, unreadable text, a failed run,
+or unresolved/outdated must-have results produce `Cannot verify`. A missing must-have produces
+`Some must-haves missing` only when no must-have is unresolved. The order endpoint never hides
+an application, uses verified matches only and includes nice-to-have weights in the denominator.
+The UI starts with ordering off; an explicit choice invokes the order. The existing per-application
+analysis lock still prevents duplicate runs; independent upload queues can run concurrently.
+
+All HR routes below require active HR authorization; all Admin routes require an
+active Admin account and deny HR. The hired-list endpoint is the only Admin candidate
+name/email exception. Admin still receives no candidate profiles, resumes, phone, skills, evidence,
+summaries or reasons. Audit entries and application logs must not contain those list values.
+
 ## Admin workspace contracts — implemented
 
 Approved in [spec.md](../spec.md). All Admin routes require
@@ -33,8 +63,9 @@ implemented, including notification routes.
 and no saved application, including an archive/upload race. Existing applications remain.
 Existing `/admin/hr-users` endpoints continue to manage only HR accounts. Authentication
 responses provide an effective default theme without exposing Admin settings; browser-stored
-personal preferences take precedence. All responses and audit changes use explicit allowlists; never return
-candidate details, resume text, filenames, job skill names, credentials or arbitrary log input.
+personal preferences take precedence. Responses and audit changes use explicit allowlists. Except
+for the five hired-list fields above, Admin responses never return candidate details, resume text,
+filenames or job skill names; audit entries never contain candidate details or arbitrary log input.
 
 ## API Conventions
 
@@ -49,7 +80,8 @@ evidence do not satisfy the filter.
 - JSON request and response bodies use explicit schemas; unknown input fields are rejected.
 - Resume upload uses multipart form data.
 - Candidate, job, resume, and matching routes require an active HR session unless marked
-  Admin. Admin routes cannot return candidate or resume data.
+  Admin. Admin routes return no candidate or resume data except for the hired-list
+  exception is limited to the five fields above.
 - Authentication uses an HttpOnly session cookie and a separate session-bound `XSRF-TOKEN`
   cookie. Angular sends `X-XSRF-TOKEN` for mutating requests; the backend validates it.
 - Status codes include 401 for unauthenticated access, 403 for unauthorized role/access, 409
@@ -81,17 +113,17 @@ evidence do not satisfy the filter.
 | `POST /jobs` | HR | Job title, nonempty catalog-backed skills with informational requirement type and positive weight, and minimum and maximum experience bounds. | Persisted job and skills at version 1; invalid, duplicate, or unknown skills return a clear validation error. |
 | `PATCH /jobs/{job_id}` | HR | Edited title, skills, and/or experience bounds, plus `expected_version` for the job. | Atomically update only if the job version matches, then increment it. A changed existing skill also increments its `JobSkill.version`; a new skill starts at 1. Skill/range changes increment revision and make associated matches and summaries `Outdated`; scores are deferred. |
 | `DELETE /jobs/{job_id}` | HR | JSON body with `expected_version`; explicit UI confirmation precedes request. | Atomically delete only if the version matches and there are no applications; otherwise return 409. |
-| `POST /jobs/{job_id}/applications` | HR | PDF upload; maximum 20 MB. | Application, extraction state, and missing details, or a conflict explaining why no profile/application was created. Newly created editable Candidate, Application, and correction-state records start at version 1. Stage and process before committing a candidate link so blocked uploads can discard the PDF without stored changes. |
+| `POST /jobs/{job_id}/applications` | HR | PDF upload; maximum 20 MB. | Application, extraction state, missing details and automatic matching outcome, or a conflict explaining why no profile/application was created. Matching failure keeps the accepted application. Stage and process before committing a candidate link so blocked uploads can discard the PDF without stored changes. |
 | `GET /applications` | HR | Optional `job_id`, `status`, repeated `skill_id` catalog IDs and `experience` label. Skills use OR against whole-term resume evidence; other categories use AND. | Applications with `filter_skill_matches` and `filter_skill_evidence` (name, source line and verification); no automatic decision or ranking. Unknown skill IDs are rejected. |
 | `GET /applications/{application_id}` | HR | No body. | Application, candidate identity, resume-specific extracted/corrected profile, experience comparison, matches and summary freshness; includes application, candidate and correction-state versions, but not match versions. |
 | `GET /applications/{application_id}/resume` | HR | No body. | Stream only the authorized application’s PDF; never expose file path or static URL. |
 | `POST /applications/{application_id}/extraction/retry` | HR | No body. | Add an extraction result for the existing resume and preserve saved corrections. Check source-verified email with upload's normalized identity rule; on another candidate's clash, retain application/resume, do not set or merge the conflicting email, mark old matches and summaries `Outdated`, and return 409 with the existing candidate reference. |
 | `PATCH /applications/{application_id}/details` | HR | HR corrections to extracted details and `expected_version` for the application’s correction state. If email is included, also require `candidate_expected_version`. | Check all supplied versions and normalized email uniqueness atomically. Increment correction-state version and, if email changes, candidate version. If either version is stale or email conflicts, save nothing; email conflict returns 409 with the existing candidate reference and no merge. |
-| `POST /applications/{application_id}/matching` | HR | No body specified. | Acquire the application analysis lock, then run one canonical matching step, using B4 passages when enabled. Summary is a separate action. If inputs change before completion, mark results `Outdated`; if another analysis holds the lock return 409 `ANALYSIS_IN_PROGRESS`. For no readable resume text show `Cannot verify - no readable text` and no percentage. |
+| `POST /applications/{application_id}/matching` | HR | No body specified. | Acquire the application analysis lock, then run one canonical matching step, including for incomplete profiles. Summary is a separate action. If inputs change before completion, mark results `Outdated`; if another analysis holds the lock return 409 `ANALYSIS_IN_PROGRESS`. For no readable resume text show `Cannot verify - no readable text` and no percentage. |
 | `PATCH /applications/{application_id}/matches/{job_skill_id}` | HR, B3 | Deferred design; not implemented. | No match-override endpoint exists. |
 | `PATCH /jobs/{job_id}/skills/{job_skill_id}` | HR, B4 | Deferred design; not implemented. | No independent weight or scoring endpoint exists. |
 | `POST /applications/{application_id}/summary` | HR | No body specified. | Acquire the same application analysis lock and generate a neutral summary from current effective details and canonical matches; reject incomplete profiles. Return 409 `ANALYSIS_IN_PROGRESS` if locked and mark output `Outdated` if inputs changed. |
-| `PATCH /applications/{application_id}/status` | HR | Any allowed status: `New`, `In Review`, `Shortlisted`, `Interview`, `Offer`, `Hired`, `Not Proceeding`, plus `expected_version` for the application. | Atomically update status and increment application version, then append the acting HR account/time to status history. |
+| `PATCH /applications/{application_id}/status` | HR | Any allowed status plus `expected_version`; a new `Not Proceeding` transition also requires `confirmed: true` and a nonblank `reason`. | Atomically update status and append the actor, time and HR-only reason to status history. |
 
 Reads of editable resources return their current versions. Newly created editable resources
 start at version 1. A correction-state record exists for each application profile, including

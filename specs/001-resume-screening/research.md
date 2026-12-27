@@ -51,6 +51,10 @@ does not claim that alternatives were experimentally tested.
 - **Decision**: Use pypdf for ordinary PDF text extraction. Do not add OCR.
 - **Rationale**: This keeps the local PDF path simple. Image-only/scanned PDFs receive a clear
   message and can proceed through manual entry.
+- **Implementation**: The supported range is `>=7.2.0,<8`; the lockfile selects 7.2.0,
+  the first patched release for GHSA-vxwm-8m4v-3m2w. The backend tests passed with this version
+  on 2026-12-27 (102 passed), including checks for synthetic two-column and scanned PDFs.
+  The two-column check verifies selected text, not reading order or general extraction accuracy.
 - **Alternatives considered**: OCR is explicitly out of scope. Word documents and direct image
   uploads are also out of scope.
 

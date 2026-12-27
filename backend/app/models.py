@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     min_experience_years REAL NOT NULL CHECK (min_experience_years >= 0),
     max_experience_years REAL NOT NULL CHECK (max_experience_years >= min_experience_years),
     created_by TEXT REFERENCES users(id), is_archived INTEGER NOT NULL DEFAULT 0 CHECK(is_archived IN (0, 1)),
+    vacancies INTEGER CHECK(vacancies IS NULL OR (typeof(vacancies) = 'integer' AND vacancies > 0)),
     requirements_revision INTEGER NOT NULL DEFAULT 1, version INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -67,6 +68,13 @@ CREATE TABLE IF NOT EXISTS applications (
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, uploaded_by TEXT REFERENCES users(id),
     UNIQUE(candidate_id, job_id)
 );
+CREATE TABLE IF NOT EXISTS application_reviews (
+    application_id TEXT NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+    hr_user_id TEXT NOT NULL REFERENCES users(id),
+    first_reviewed_at TEXT NOT NULL,
+    PRIMARY KEY (application_id, hr_user_id)
+);
+CREATE INDEX IF NOT EXISTS application_reviews_by_hr ON application_reviews (hr_user_id, first_reviewed_at DESC);
 CREATE TABLE IF NOT EXISTS analysis_locks (
     application_id TEXT PRIMARY KEY REFERENCES applications(id),
     owner_token TEXT NOT NULL, expires_at REAL NOT NULL
@@ -75,7 +83,8 @@ CREATE TABLE IF NOT EXISTS application_status_history (
     id TEXT PRIMARY KEY, application_id TEXT NOT NULL REFERENCES applications(id),
     old_status TEXT NOT NULL CHECK (old_status IN ('New','In Review','Shortlisted','Interview','Offer','Hired','Not Proceeding')),
     new_status TEXT NOT NULL CHECK (new_status IN ('New','In Review','Shortlisted','Interview','Offer','Hired','Not Proceeding')),
-    changed_by TEXT NOT NULL REFERENCES users(id), changed_at TEXT NOT NULL
+    changed_by TEXT NOT NULL REFERENCES users(id), changed_at TEXT NOT NULL,
+    reason TEXT
 );
 CREATE TABLE IF NOT EXISTS resumes (
     id TEXT PRIMARY KEY, application_id TEXT NOT NULL UNIQUE REFERENCES applications(id),

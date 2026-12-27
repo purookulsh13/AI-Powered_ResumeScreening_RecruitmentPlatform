@@ -17,6 +17,9 @@ interface HRUser {
   id: string;
   login_name: string;
   is_active: boolean;
+  real_name: string | null;
+  role: 'hr';
+  last_activity: string | null;
 }
 
 interface AdminJob {
@@ -27,6 +30,8 @@ interface AdminJob {
   is_archived: boolean;
   version: number;
   application_count: number;
+  hired_count: number;
+  vacancies: number | null;
 }
 
 interface AuditEvent {
@@ -37,10 +42,15 @@ interface AuditEvent {
   target_id: string | null;
   changes: Record<string, string | boolean | string[]>;
   created_at: string;
+  person: string;
+  action_label: string;
+  item: string;
+  change_label: string;
 }
 
 interface AdminOverview {
   counts: { active_hr: number; inactive_hr: number; jobs: number; applications: number };
+  hr_candidates: { id: string; real_name: string | null; candidate_count: number }[];
   recent_activity: AuditEvent[];
 }
 
@@ -49,23 +59,19 @@ interface AdminReports {
   applications_per_day: { day: string; count: number }[];
   hr_activity: { user_id: string; login_name: string; count: number }[];
   unknown_attribution: { jobs: number; applications: number };
+  hr_recruitment: {
+    user_id: string; login_name: string; jobs_created: number; uploads: number;
+    reviews: number; current_hires: number;
+  }[];
+  unknown_hire_attribution: number;
 }
 
-interface AdminSettings {
-  default_theme: Theme;
-  version: number;
-  session_seconds: number;
-  upload_limit_bytes: number;
-}
-
-interface AdminNotification {
-  id: string;
-  kind: 'ACCOUNT_CHANGED' | 'LOGIN_BACKOFF';
-  event_action: string;
-  actor_user_id: string | null;
-  target_id: string | null;
-  created_at: string;
-  is_read: boolean;
+interface HiredPerson {
+  name: string | null;
+  email: string | null;
+  job: string;
+  marked_hired_by: string | null;
+  hired_at: string | null;
 }
 
 interface PersonalAnalytics {
@@ -75,6 +81,17 @@ interface PersonalAnalytics {
   applications_by_status: Record<string, number>;
   applications_by_job: { job_id: string; count: number }[];
   recent_application_ids: string[];
+  reviews: number;
+  pending_reviews: number;
+  status_changes: number;
+  recent_activity: {
+    kind: 'job_created' | 'resume_uploaded' | 'status_changed' | 'reviewed';
+    target_id: string;
+    job_title: string;
+    old_status: string | null;
+    new_status: string | null;
+    occurred_at: string;
+  }[];
 }
 
 interface JobSkill {
@@ -91,6 +108,7 @@ interface Job {
   skills: JobSkill[];
   min_experience_years: number;
   max_experience_years: number;
+  vacancies: number | null;
   version: number;
   is_archived?: boolean;
 }
@@ -100,6 +118,16 @@ interface JobDraft {
   skills: SelectedSkill[];
   minimum: number | null;
   maximum: number | null;
+  vacancies: number | null;
+}
+
+interface ReviewOrder {
+  formula: string;
+  ordered: {
+    application_id: string; display_name: string; matched_weight: string; total_weight: string;
+    percentage: number; rank: number; tied: boolean;
+  }[];
+  needs_review: { application_id: string; display_name: string; reason: string }[];
 }
 
 interface Verification {
@@ -157,6 +185,12 @@ interface Application {
   has_readable_text?: boolean;
   experience?: { label: string; source_line: string | null };
   matches?: SkillMatch[];
+  must_have_result?: 'All must-haves found' | 'Some must-haves missing' | 'Cannot verify';
+  must_have_detail?: string | null;
+  automatic_matching?: {
+    state: 'completed' | 'cannot_verify' | 'failed';
+    error?: { code: string; message: string };
+  };
   summary?: CandidateSummary | null;
   filter_skill_matches?: string[];
   filter_skill_evidence?: { name: string; source_line: string; verification: 'verified' | 'unverified' }[];
@@ -166,6 +200,7 @@ interface Application {
     changed_by: string;
     changed_by_login: string;
     changed_at: string;
+    reason?: string | null;
   }[];
 }
 
@@ -184,18 +219,19 @@ interface ApplicationFilters {
   skillIds: string[];
 }
 
-type UploadStatus = 'Waiting' | 'Uploading' | 'Done' | 'Needs details' | 'Extraction failed' | 'Blocked' | 'Rejected';
+type UploadStatus = 'Waiting' | 'Uploading' | 'Done' | 'Needs details' | 'Extraction failed'
+  | 'Matching failed' | 'Needs comparison' | 'Blocked' | 'Rejected';
 interface UploadRow {
   file: File;
   status: UploadStatus;
   reason: string;
   application: Application | null;
-  retry: 'extraction' | 'unknown' | null;
+  retry: 'extraction' | 'matching' | 'unknown' | null;
   checked: boolean;
 }
 
 type Section = 'dashboard' | 'jobs' | 'saved' | 'upload' | 'applications' | 'status' | 'profile';
-type AdminSection = 'overview' | 'users' | 'jobs' | 'audit' | 'reports' | 'admin-settings' | 'notifications' | 'profile';
+type AdminSection = 'overview' | 'users' | 'jobs' | 'audit' | 'reports' | 'profile';
 type Theme = 'light' | 'dark' | 'system';
 
 @Component({
@@ -225,7 +261,13 @@ export class App implements OnInit {
   loginPassword = '';
   newLoginName = '';
   newPassword = '';
+  newRealName = '';
+  hrSearch = '';
+  hrFormOpen = false;
+  editingHrId: string | null = null;
+  editingHrName = '';
   hrUsers: HRUser[] = [];
+  hrUsersFailed = false;
   adminOverview: AdminOverview | null = null;
   adminOverviewLoading = false;
   adminOverviewFailed = false;
@@ -234,15 +276,11 @@ export class App implements OnInit {
   reportsLoading = false;
   reportsFailed = false;
   private reportsRequest = 0;
-  adminSettings: AdminSettings | null = null;
-  settingsDraft: Theme = 'system';
-  settingsLoading = false;
-  settingsFailed = false;
-  private settingsRequest = 0;
-  notifications: AdminNotification[] = [];
-  notificationsLoading = false;
-  notificationsFailed = false;
-  private notificationsRequest = 0;
+  hiredVisible = false;
+  hiredLoading = false;
+  hiredFailed = false;
+  hiredPeople: HiredPerson[] = [];
+  private hiredRequest = 0;
   adminJobs: AdminJob[] = [];
   adminJobsLoading = false;
   adminJobsFailed = false;
@@ -254,14 +292,23 @@ export class App implements OnInit {
   auditAction = '';
   auditFrom = '';
   auditTo = '';
+  auditPage = 0;
+  auditHasNext = false;
+  readonly auditPageSize = 25;
   readonly auditActions = ['LOGIN_SUCCESS', 'LOGIN_FAILED', 'LOGIN_BLOCKED', 'HR_CREATED',
     'HR_ACTIVATED', 'HR_DEACTIVATED', 'JOB_CREATED', 'JOB_UPDATED', 'JOB_DELETED',
-    'JOB_ARCHIVED', 'JOB_RESTORED', 'RESUME_UPLOADED', 'STATUS_CHANGED', 'SETTINGS_UPDATED'];
+    'JOB_ARCHIVED', 'JOB_RESTORED', 'RESUME_UPLOADED', 'STATUS_CHANGED', 'SETTINGS_UPDATED',
+    'HIRED_LIST_VIEWED', 'HR_NAME_UPDATED'];
   jobs: Job[] = [];
   jobsFailed = false;
   jobSearch = '';
   jobSkillFilter = '';
   selectedJobId: string | null = null;
+  showReviewOrder = false;
+  reviewOrder: ReviewOrder | null = null;
+  reviewOrderLoading = false;
+  reviewOrderFailed = false;
+  private reviewOrderRequest = 0;
   jobFormOpen = false;
   savedJobs: Job[] = [];
   savedLoading = false;
@@ -295,6 +342,8 @@ export class App implements OnInit {
   selectedApplication: Application | null = null;
   reviewOpen = false;
   reviewLoading = false;
+  reviewRecordLoading = false;
+  reviewRecordFailed = false;
   private reviewRequest = 0;
   private applicationsScroll = 0;
   private restoreApplicationsScroll = false;
@@ -308,7 +357,9 @@ export class App implements OnInit {
   readonly statuses = ['New', 'In Review', 'Shortlisted', 'Interview', 'Offer', 'Hired', 'Not Proceeding'];
   readonly experienceLabels = ['Within range', 'Below range', 'Above range', 'Not stated / not comparable'];
   statusDraft = 'New';
-  readonly uploadStatuses: UploadStatus[] = ['Waiting', 'Uploading', 'Done', 'Needs details', 'Extraction failed', 'Blocked', 'Rejected'];
+  statusReasonDraft = '';
+  readonly uploadStatuses: UploadStatus[] = ['Waiting', 'Uploading', 'Done', 'Needs details',
+    'Extraction failed', 'Matching failed', 'Needs comparison', 'Blocked', 'Rejected'];
 
   constructor() {
     const onThemeChange = (event: MediaQueryListEvent) => {
@@ -375,17 +426,17 @@ export class App implements OnInit {
         this.adminOverviewLoading = false;
         this.adminOverviewFailed = false;
         this.adminReports = null;
+        this.hideHiredList();
         this.reportsRequest++;
         this.reportsLoading = false;
         this.reportsFailed = false;
-        this.adminSettings = null;
-        this.settingsRequest++;
-        this.settingsLoading = false;
-        this.settingsFailed = false;
-        this.notifications = [];
-        this.notificationsRequest++;
-        this.notificationsLoading = false;
-        this.notificationsFailed = false;
+        this.newRealName = '';
+        this.newPassword = '';
+        this.newLoginName = '';
+        this.hrSearch = '';
+        this.hrFormOpen = false;
+        this.editingHrId = null;
+        this.editingHrName = '';
         this.adminJobs = [];
         this.adminJobsLoading = false;
         this.adminJobsFailed = false;
@@ -402,6 +453,7 @@ export class App implements OnInit {
         this.jobSearch = '';
         this.jobSkillFilter = '';
         this.selectedJobId = null;
+        this.resetReviewOrder();
         this.savedJobs = [];
         this.savedRequest++;
         this.savedLoading = false;
@@ -426,6 +478,8 @@ export class App implements OnInit {
         this.reviewRequest++;
         this.reviewOpen = false;
         this.reviewLoading = false;
+        this.reviewRecordLoading = false;
+        this.reviewRecordFailed = false;
         this.selectedApplication = null;
         this.clearUploadQueue();
         this.cancelEdit();
@@ -449,99 +503,13 @@ export class App implements OnInit {
   }
 
   navigateAdmin(section: AdminSection): void {
+    this.hideHiredList();
     this.adminSection = section;
     this.menuOpen = false;
     if (section === 'overview') this.loadAdminOverview();
     if (section === 'jobs') this.loadAdminJobs();
     if (section === 'audit') this.loadAudit();
     if (section === 'reports') this.loadReports();
-    if (section === 'admin-settings') this.loadAdminSettings();
-    if (section === 'notifications') this.loadNotifications();
-  }
-
-  loadNotifications(): void {
-    const requestId = ++this.notificationsRequest;
-    this.error = '';
-    this.notificationsLoading = true;
-    this.notificationsFailed = false;
-    this.http.get<AdminNotification[]>('/api/admin/notifications').subscribe({
-      next: (notifications) => {
-        if (requestId !== this.notificationsRequest) return;
-        this.notifications = notifications;
-        this.notificationsLoading = false;
-        this.changeDetector.markForCheck();
-      },
-      error: (error: HttpErrorResponse) => {
-        if (requestId !== this.notificationsRequest) return;
-        this.notificationsLoading = false;
-        this.notificationsFailed = true;
-        this.showError(error);
-      },
-    });
-  }
-
-  setNotificationRead(notification: AdminNotification): void {
-    this.begin();
-    this.http.patch<AdminNotification>(`/api/admin/notifications/${notification.id}`, {
-      is_read: !notification.is_read,
-    }).subscribe({
-      next: (updated) => {
-        this.notifications = this.notifications.map((item) => item.id === updated.id ? updated : item);
-        this.busy = false;
-        this.changeDetector.markForCheck();
-      },
-      error: (error: HttpErrorResponse) => this.showError(error),
-    });
-  }
-
-  notificationLabel(notification: AdminNotification): string {
-    if (notification.kind === 'LOGIN_BACKOFF') return 'Repeated failed sign-ins';
-    const labels: Record<string, string> = {
-      HR_CREATED: 'HR account created', HR_ACTIVATED: 'HR account activated',
-      HR_DEACTIVATED: 'HR account deactivated',
-    };
-    return labels[notification.event_action] ?? 'HR account changed';
-  }
-
-  loadAdminSettings(): void {
-    const requestId = ++this.settingsRequest;
-    this.error = '';
-    this.stale = false;
-    this.settingsLoading = true;
-    this.settingsFailed = false;
-    this.http.get<AdminSettings>('/api/admin/settings').subscribe({
-      next: (settings) => {
-        if (requestId !== this.settingsRequest) return;
-        this.adminSettings = settings;
-        this.settingsDraft = settings.default_theme;
-        this.settingsLoading = false;
-        this.changeDetector.markForCheck();
-      },
-      error: (error: HttpErrorResponse) => {
-        if (requestId !== this.settingsRequest) return;
-        this.settingsLoading = false;
-        this.settingsFailed = true;
-        this.showError(error);
-      },
-    });
-  }
-
-  saveAdminSettings(): void {
-    if (!this.adminSettings || this.busy) return;
-    this.begin();
-    this.http.patch<AdminSettings>('/api/admin/settings', {
-      default_theme: this.settingsDraft, expected_version: this.adminSettings.version,
-    }).subscribe({
-      next: (settings) => {
-        this.adminSettings = settings;
-        this.settingsDraft = settings.default_theme;
-        this.busy = false;
-        this.success = 'Default theme saved.';
-        this.applyDefaultTheme(settings.default_theme);
-        this.changeDetector.markForCheck();
-      },
-      error: (error: HttpErrorResponse) => this.showError(error),
-    });
   }
 
   loadReports(): void {
@@ -564,6 +532,39 @@ export class App implements OnInit {
     });
   }
 
+  loadHiredList(): void {
+    const requestId = ++this.hiredRequest;
+    this.hiredVisible = true;
+    this.hiredPeople = [];
+    this.hiredLoading = true;
+    this.hiredFailed = false;
+    this.error = '';
+    this.changeDetector.markForCheck();
+    this.http.get<HiredPerson[]>('/api/admin/reports/hired').subscribe({
+      next: (people) => {
+        if (requestId !== this.hiredRequest) return;
+        this.hiredPeople = people;
+        this.hiredLoading = false;
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => {
+        if (requestId !== this.hiredRequest) return;
+        this.hiredLoading = false;
+        this.hiredFailed = true;
+        this.showError(error);
+      },
+    });
+  }
+
+  hideHiredList(): void {
+    this.hiredRequest++;
+    this.hiredVisible = false;
+    this.hiredLoading = false;
+    this.hiredFailed = false;
+    this.hiredPeople = [];
+    this.changeDetector.markForCheck();
+  }
+
   loadPersonalAnalytics(): void {
     const requestId = ++this.personalRequest;
     this.personalLoading = true;
@@ -582,6 +583,11 @@ export class App implements OnInit {
         this.showError(error);
       },
     });
+  }
+
+  retryPersonalAnalytics(): void {
+    this.error = '';
+    this.loadPersonalAnalytics();
   }
 
   reviewDashboardApplication(id: string): void {
@@ -612,8 +618,10 @@ export class App implements OnInit {
     });
   }
 
-  loadAudit(): void {
+  loadAudit(resetPage = true): void {
+    if (resetPage) this.auditPage = 0;
     let params = new HttpParams();
+    params = params.set('limit', this.auditPageSize + 1).set('offset', this.auditPage * this.auditPageSize);
     if (this.auditActor) params = params.set('actor_id', this.auditActor);
     if (this.auditAction) params = params.set('action', this.auditAction);
     if (this.auditFrom) params = params.set('date_from', this.auditFrom);
@@ -625,7 +633,8 @@ export class App implements OnInit {
     this.http.get<AuditEvent[]>('/api/admin/audit', { params }).subscribe({
       next: (events) => {
         if (requestId !== this.auditRequest) return;
-        this.auditEvents = events;
+        this.auditHasNext = events.length > this.auditPageSize;
+        this.auditEvents = events.slice(0, this.auditPageSize);
         this.auditLoading = false;
         this.changeDetector.markForCheck();
       },
@@ -646,8 +655,13 @@ export class App implements OnInit {
     this.loadAudit();
   }
 
-  auditChanges(event: AuditEvent): string {
-    return JSON.stringify(event.changes);
+  changeAuditPage(delta: number): void {
+    this.auditPage += delta;
+    this.loadAudit(false);
+  }
+
+  actionLabel(action: string): string {
+    return action.toLowerCase().replaceAll('_', ' ');
   }
 
   loadAdminJobs(): void {
@@ -686,9 +700,10 @@ export class App implements OnInit {
 
   loadHR(): void {
     this.workspaceLoading = true;
+    this.hrUsersFailed = false;
     this.http.get<HRUser[]>('/api/admin/hr-users').subscribe({
       next: (users) => { this.changeDetector.markForCheck(); this.hrUsers = users; this.workspaceLoading = false; },
-      error: (error: HttpErrorResponse) => { this.workspaceLoading = false; this.showError(error); },
+      error: (error: HttpErrorResponse) => { this.workspaceLoading = false; this.hrUsersFailed = true; this.showError(error); },
     });
   }
 
@@ -697,11 +712,14 @@ export class App implements OnInit {
     this.http.post('/api/admin/hr-users', {
       login_name: this.newLoginName,
       password: this.newPassword,
+      real_name: this.newRealName,
     }).subscribe({
       next: () => {
         this.changeDetector.markForCheck();
         this.newLoginName = '';
         this.newPassword = '';
+        this.newRealName = '';
+        this.hrFormOpen = false;
         this.busy = false;
         this.success = 'HR account created.';
         this.loadHR();
@@ -711,6 +729,7 @@ export class App implements OnInit {
   }
 
   setActive(account: HRUser, active: boolean): void {
+    if (!active && !window.confirm(`Deactivate ${account.real_name || account.login_name}?`)) return;
     this.begin();
     this.http.patch(`/api/admin/hr-users/${account.id}`, { is_active: active }).subscribe({
       next: () => {
@@ -718,6 +737,30 @@ export class App implements OnInit {
         this.busy = false;
         this.success = active ? 'HR account activated.' : 'HR account deactivated.';
         this.loadHR();
+      },
+      error: (error: HttpErrorResponse) => this.showError(error),
+    });
+  }
+
+  get filteredHrUsers(): HRUser[] {
+    const search = this.hrSearch.trim().toLocaleLowerCase();
+    return this.hrUsers.filter((account) => (account.real_name || '').toLocaleLowerCase().includes(search));
+  }
+
+  initials(name: string | null): string {
+    return name ? name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() : '?';
+  }
+
+  saveHrName(account: HRUser): void {
+    this.begin();
+    this.http.patch(`/api/admin/hr-users/${account.id}`, { real_name: this.editingHrName }).subscribe({
+      next: () => {
+        this.editingHrId = null;
+        this.editingHrName = '';
+        this.busy = false;
+        this.success = 'HR name updated.';
+        this.loadHR();
+        this.changeDetector.markForCheck();
       },
       error: (error: HttpErrorResponse) => this.showError(error),
     });
@@ -792,13 +835,61 @@ export class App implements OnInit {
     this.jobSkillFilter = '';
   }
 
+  selectJob(job: Job): void {
+    this.resetReviewOrder();
+    this.selectedJobId = job.id;
+  }
+
+  toggleReviewOrder(): void {
+    if (this.showReviewOrder) {
+      this.resetReviewOrder();
+      return;
+    }
+    this.showReviewOrder = true;
+    this.loadReviewOrder();
+  }
+
+  loadReviewOrder(): void {
+    const jobId = this.selectedJobId;
+    if (!jobId || !this.showReviewOrder) return;
+    const requestId = ++this.reviewOrderRequest;
+    this.reviewOrder = null;
+    this.reviewOrderLoading = true;
+    this.reviewOrderFailed = false;
+    this.error = '';
+    this.http.get<ReviewOrder>(`/api/jobs/${jobId}/review-order`).subscribe({
+      next: (result) => {
+        if (requestId !== this.reviewOrderRequest) return;
+        this.reviewOrder = result;
+        this.reviewOrderLoading = false;
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => {
+        if (requestId !== this.reviewOrderRequest) return;
+        this.reviewOrderLoading = false;
+        this.reviewOrderFailed = true;
+        this.showError(error);
+      },
+    });
+  }
+
+  private resetReviewOrder(): void {
+    this.reviewOrderRequest++;
+    this.showReviewOrder = false;
+    this.reviewOrder = null;
+    this.reviewOrderLoading = false;
+    this.reviewOrderFailed = false;
+  }
+
   createJob(): void {
     this.cancelEdit();
+    this.resetReviewOrder();
     this.selectedJobId = null;
     this.jobFormOpen = true;
   }
 
   edit(job: Job): void {
+    this.resetReviewOrder();
     this.jobSkillsPicker?.resetSearch();
     this.jobFormOpen = true;
     this.editingId = job.id;
@@ -811,6 +902,7 @@ export class App implements OnInit {
       })),
       minimum: job.min_experience_years,
       maximum: job.max_experience_years,
+      vacancies: job.vacancies ?? null,
     };
     this.error = '';
     this.success = '';
@@ -848,6 +940,12 @@ export class App implements OnInit {
       this.error = 'Each skill must have a positive weight.';
       return;
     }
+    if (this.draft.vacancies !== null
+      && (!Number.isSafeInteger(this.draft.vacancies) || this.draft.vacancies <= 0)) {
+      this.busy = false;
+      this.error = 'Vacancies must be a positive whole number no greater than 9007199254740991.';
+      return;
+    }
     const body = {
       title: this.draft.title,
       skills: this.draft.skills.map((skill) => ({
@@ -855,6 +953,7 @@ export class App implements OnInit {
       })),
       min_experience_years: this.draft.minimum,
       max_experience_years: this.draft.maximum,
+      vacancies: this.draft.vacancies,
     };
     const request = this.editingId
       ? this.http.patch(`/api/jobs/${this.editingId}`, { ...body, expected_version: this.editingVersion })
@@ -975,13 +1074,16 @@ export class App implements OnInit {
     row.status = 'Uploading';
     row.reason = '';
     const applicationId = row.application?.id;
+    const retry = row.retry;
     const form = new FormData();
     const file = row.file.type ? row.file : new File([row.file], row.file.name, {
       type: 'application/pdf', lastModified: row.file.lastModified,
     });
     form.append('file', file);
     const request = applicationId
-      ? this.http.post<Application>(`/api/applications/${applicationId}/extraction/retry`, {})
+      ? this.http.post<Application>(retry === 'matching'
+        ? `/api/applications/${applicationId}/matching`
+        : `/api/applications/${applicationId}/extraction/retry`, {})
       : this.http.post<Application>(`/api/jobs/${this.queueJobId}/applications`, form);
     request.subscribe({
       next: (application) => {
@@ -989,8 +1091,19 @@ export class App implements OnInit {
         row.application = application;
         row.retry = null;
         if (application.processing_state === 'COMPLETED') {
-          row.status = application.missing.length ? 'Needs details' : 'Done';
-          row.reason = application.missing.length ? `Missing: ${application.missing.join(', ')}.` : '';
+          if (application.automatic_matching?.state === 'failed') {
+            row.status = 'Matching failed';
+            row.retry = 'matching';
+            row.reason = application.automatic_matching.error?.message ?? 'Skill comparison failed. Retry comparison.';
+          } else if (retry === 'extraction' && application.has_readable_text
+              && (!application.matches?.length || application.matches.some((match) => match.freshness === 'Outdated'))) {
+            row.status = 'Needs comparison';
+            row.retry = 'matching';
+            row.reason = 'Extraction changed. Retry skill comparison.';
+          } else {
+            row.status = application.missing.length ? 'Needs details' : 'Done';
+            row.reason = application.missing.length ? `Missing: ${application.missing.join(', ')}.` : '';
+          }
         } else if (application.processing_state === 'NO_READABLE_TEXT') {
           row.status = 'Needs details';
           row.reason = 'No readable text; the PDF may be scanned. Enter details manually.';
@@ -1011,8 +1124,8 @@ export class App implements OnInit {
       error: (error: HttpErrorResponse) => {
         this.changeDetector.markForCheck();
         if (error.status === 401) {
-          row.status = applicationId ? 'Extraction failed' : 'Waiting';
-          row.retry = applicationId ? 'extraction' : null;
+          row.status = applicationId ? (retry === 'matching' ? 'Matching failed' : 'Extraction failed') : 'Waiting';
+          row.retry = applicationId ? (retry === 'matching' ? 'matching' : 'extraction') : null;
           row.reason = 'Session expired. Sign in to continue.';
           this.queueRunning = false;
           this.queueStopRequested = false;
@@ -1030,16 +1143,20 @@ export class App implements OnInit {
           row.reason = message;
           row.retry = null;
         } else if (error.status === 0 || error.status === 429 || error.status >= 500) {
-          row.status = applicationId ? 'Extraction failed' : 'Blocked';
-          row.retry = applicationId ? 'extraction' : 'unknown';
+          row.status = applicationId ? (retry === 'matching' ? 'Matching failed' : 'Extraction failed') : 'Blocked';
+          row.retry = applicationId ? (retry === 'matching' ? 'matching' : 'extraction') : 'unknown';
           row.checked = false;
           row.reason = applicationId
-            ? 'The extraction request did not complete. Review or retry the saved application.'
+            ? `The ${retry === 'matching' ? 'comparison' : 'extraction'} request did not complete. Review or retry the saved application.`
             : 'Upload outcome unknown. Check Applications for this job before retrying.';
+        } else if (applicationId && retry === 'matching') {
+          row.status = 'Matching failed';
+          row.reason = message;
+          row.retry = 'matching';
         } else {
           row.status = 'Rejected';
           row.reason = message;
-          row.retry = applicationId ? 'extraction' : null;
+          row.retry = applicationId ? (retry === 'matching' ? 'matching' : 'extraction') : null;
         }
         this.processNextUpload();
       },
@@ -1063,7 +1180,6 @@ export class App implements OnInit {
     }
     row.status = 'Waiting';
     row.reason = '';
-    row.retry = null;
     this.uploadResume();
   }
 
@@ -1129,9 +1245,10 @@ export class App implements OnInit {
       this.reviewLoading = false;
       this.selectedApplication = null;
     }
+    if (section !== 'jobs') this.resetReviewOrder();
     this.section = section;
     this.menuOpen = false;
-    if (section === 'dashboard' || section === 'jobs') this.loadPersonalAnalytics();
+    if (section === 'dashboard' || section === 'jobs' || section === 'profile') this.loadPersonalAnalytics();
     if (section === 'jobs' || section === 'saved') this.loadSavedJobs();
     if (section === 'jobs') this.loadJobs();
     if (section === 'jobs' || ((section === 'dashboard' || section === 'status') && this.filtersActive)) {
@@ -1271,10 +1388,13 @@ export class App implements OnInit {
     if (this.section === 'applications' && !this.reviewOpen) this.applicationsScroll = window.scrollY;
     const requestId = ++this.reviewRequest;
     this.restoreApplicationsScroll = false;
+    this.resetReviewOrder();
     this.section = 'applications';
     this.menuOpen = false;
     this.reviewOpen = true;
     this.reviewLoading = true;
+    this.reviewRecordLoading = false;
+    this.reviewRecordFailed = false;
     this.selectedApplication = null;
     this.error = '';
     this.success = '';
@@ -1286,6 +1406,7 @@ export class App implements OnInit {
         if (requestId !== this.reviewRequest) return;
         this.reviewLoading = false;
         this.showApplication(application);
+        this.recordReview(application.id, requestId);
         this.changeDetector.markForCheck();
       },
       error: (error: HttpErrorResponse) => {
@@ -1301,11 +1422,39 @@ export class App implements OnInit {
     this.reviewRequest++;
     this.reviewOpen = false;
     this.reviewLoading = false;
+    this.reviewRecordLoading = false;
+    this.reviewRecordFailed = false;
     this.selectedApplication = null;
     this.error = '';
     this.success = '';
     this.restoreApplicationsScroll = true;
     this.restoreListScroll();
+  }
+
+  retryRecordReview(): void {
+    if (this.selectedApplication) this.recordReview(this.selectedApplication.id, this.reviewRequest);
+  }
+
+  private recordReview(applicationId: string, requestId: number): void {
+    if (this.reviewRecordLoading) return;
+    this.reviewRecordLoading = true;
+    this.reviewRecordFailed = false;
+    this.http.post<void>(`/api/applications/${applicationId}/review`, {}).subscribe({
+      next: () => {
+        if (requestId !== this.reviewRequest || this.selectedApplication?.id !== applicationId) return;
+        this.reviewRecordLoading = false;
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => {
+        if (requestId !== this.reviewRequest || this.selectedApplication?.id !== applicationId) return;
+        this.reviewRecordLoading = false;
+        if (error.status === 401) this.showError(error);
+        else {
+          this.reviewRecordFailed = true;
+          this.changeDetector.markForCheck();
+        }
+      },
+    });
   }
 
   private restoreListScroll(): void {
@@ -1336,6 +1485,7 @@ export class App implements OnInit {
     this.profileSkillsPicker?.resetSearch();
     this.selectedApplication = application;
     this.statusDraft = application.status;
+    this.statusReasonDraft = '';
     const values = application.effective;
     this.profileDraft = {
       name: values.name ?? '', email: values.email ?? '', phone: values.phone ?? '',
@@ -1404,6 +1554,7 @@ export class App implements OnInit {
       return;
     }
     const pendingStatus = this.statusDraft !== application.status ? this.statusDraft : null;
+    const pendingReason = this.statusReasonDraft;
     this.begin();
     this.http.patch<Application>(`/api/applications/${application.id}/details`, body).subscribe({
       next: (updated) => {
@@ -1412,7 +1563,10 @@ export class App implements OnInit {
         this.success = 'Corrections saved.';
         if (this.selectedApplication?.id === application.id) {
           this.showApplication(updated);
-          if (pendingStatus !== null) this.statusDraft = pendingStatus;
+          if (pendingStatus !== null) {
+            this.statusDraft = pendingStatus;
+            this.statusReasonDraft = pendingReason;
+          }
         }
         this.loadApplications();
       },
@@ -1427,6 +1581,7 @@ export class App implements OnInit {
     if (!this.selectedApplication) return;
     const id = this.selectedApplication.id;
     const pendingStatus = this.statusDraft !== this.selectedApplication.status ? this.statusDraft : null;
+    const pendingReason = this.statusReasonDraft;
     this.begin();
     this.http.post<Application>(`/api/applications/${id}/extraction/retry`, {}).subscribe({
       next: (application) => {
@@ -1435,7 +1590,10 @@ export class App implements OnInit {
         this.success = 'Extraction retry completed. Review the result.';
         if (this.selectedApplication?.id === id) {
           this.showApplication(application);
-          if (pendingStatus !== null) this.statusDraft = pendingStatus;
+          if (pendingStatus !== null) {
+            this.statusDraft = pendingStatus;
+            this.statusReasonDraft = pendingReason;
+          }
         }
         this.loadApplications();
       },
@@ -1492,10 +1650,18 @@ export class App implements OnInit {
   saveStatus(): void {
     const application = this.selectedApplication;
     if (!application || this.statusDraft === application.status) return;
+    const notProceeding = this.statusDraft === 'Not Proceeding';
+    const reason = this.statusReasonDraft.trim();
+    if (notProceeding && !reason) {
+      this.error = 'Enter a reason for Not Proceeding.';
+      return;
+    }
+    if (notProceeding && !window.confirm('Mark this application Not Proceeding?')) return;
     this.begin();
     this.http.patch<Application>(`/api/applications/${application.id}/status`, {
       status: this.statusDraft,
       expected_version: application.version,
+      ...(notProceeding ? { confirmed: true, reason } : {}),
     }).subscribe({
       next: (updated) => {
         this.changeDetector.markForCheck();
@@ -1504,6 +1670,7 @@ export class App implements OnInit {
         if (this.selectedApplication?.id === application.id) {
           this.selectedApplication = updated;
           this.statusDraft = updated.status;
+          this.statusReasonDraft = '';
           this.staleProfile = false;
         }
         this.loadApplications();
@@ -1520,7 +1687,7 @@ export class App implements OnInit {
   }
 
   private emptyDraft(): JobDraft {
-    return { title: '', skills: [], minimum: null, maximum: null };
+    return { title: '', skills: [], minimum: null, maximum: null, vacancies: null };
   }
 
   private emptyFilters(): ApplicationFilters {
@@ -1551,6 +1718,8 @@ export class App implements OnInit {
     this.changeDetector.markForCheck();
     this.busy = false;
     if (error.status === 401 && this.user) {
+      this.hideHiredList();
+      this.newPassword = '';
       this.user = null;
       this.error = 'Your session has ended. Please sign in again.';
       return;

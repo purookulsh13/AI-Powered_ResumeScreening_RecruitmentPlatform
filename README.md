@@ -19,19 +19,29 @@ HR navigation includes Dashboard, Job Openings, Saved Jobs, Upload Resume, Appli
 Status and My Profile. Light/dark and System controls are in the HR and Admin sidebars and
 are saved in the browser; bookmarks belong to the
 signed-in HR user. Upload queues up to 10 PDFs for one job, processing them sequentially.
+Each saved readable resume is compared automatically; failures keep the upload and offer a retry.
+The result shows must-have findings, source evidence and the experience label.
 The HR dashboard shows personal job and status totals and recent uploads using an authorized
 endpoint. It refreshes every 30 seconds while visible and provides a status chart and text list.
 Application Review replaces the list in place, loads the candidate and restores list filters
 and scroll on Back, with a warning for unsaved edits. There is no separate review URL.
+My Profile shows the signed-in HR user's job, upload, status-change, review and pending-review
+counts plus recent activity. Review recording starts only when a profile is explicitly opened;
+failures can be retried. Earlier reviews are not backfilled.
 
 Job Openings shows personal job and upload totals, jobs without personal uploads, title and
-required-skill filters, and per-job details with existing edit, delete and bookmark controls.
+required-skill filters, optional informational vacancies, and per-job details. HR can opt in to
+a suggested review order based on verified skills and weights; unresolved results remain visible
+separately. The displayed calculation is decision support, not a hiring decision.
 HR analytics exclude records with unknown historical attribution; an unavailable response is
 not shown as zero. Existing job and application lists remain shared among HR users.
 
-The Admin workspace provides account management, job archiving, audit logs, aggregate
-overview and reports, system theme settings, and in-app account/security notifications.
-Admin cannot access candidate details or perform HR review actions. HR cannot access Admin APIs.
+The Admin workspace provides HR account management, job archiving, readable audit logs,
+aggregate overview and reports. HR accounts have real names when supplied; Overview shows
+distinct candidates uploaded by each HR user. System Settings and Notifications are removed.
+Admin reports include per-HR recruitment counts and per-job hired counts versus vacancies. A
+separately opened, audited hired list shows only name, email, job, HR who marked Hired and date.
+Admin cannot access other candidate details or perform HR review actions. HR cannot access Admin APIs.
 Archived jobs retain applications but reject new uploads.
 
 The skill picker supports catalog aliases, plural and punctuation variants, and limited typos
@@ -57,7 +67,7 @@ are marked **Unverified - HR to check** rather than treated as proof.
 | FR3 PDF upload | Complete | PDF validation and private storage; no OCR. |
 | FR4 Extraction | Partial | Schema validation, source checks and HR corrections are tested with mocks; live extraction and full journey not verified in this run. |
 | FR5 Skill comparison | Partial | Evidence and Outdated handling are tested with mocks; live matching and the full journey not verified in this run. |
-| FR6 Profiles and status | Complete | Versioned manual status and history. |
+| FR6 Profiles and status | Complete | Versioned manual status and history; Not Proceeding requires confirmation and an HR-only reason. |
 | FR7 Search and filters | Partial | Backend and Angular component filters tested; manual browser verification pending. |
 | FR8 Summary | Complete | Deterministic summary uses skill results, experience and verified evidence. |
 | AC1 Job and upload | Partial | Job/upload APIs and UI components tested; full browser journey not verified. |
@@ -77,16 +87,18 @@ deferred entities and fields.
 
 | Tables | Key fields and relationships |
 |---|---|
-| `users`, `sessions`, `login_backoff` | User login, role and password hash; sessions belong to users; failed-login backoff is per login name. |
-| `jobs`, `job_skills` | Job title, experience range and revision; skills belong to a job and reference the catalog, with requirement type and weight. |
+| `users`, `sessions`, `login_backoff` | User login, optional real name, role and password hash; sessions belong to users; failed-login backoff is per login name. |
+| `jobs`, `job_skills` | Job title, optional vacancies, experience range and revision; skills belong to a job and reference the catalog, with requirement type and weight. |
 | `saved_jobs` | Per-HR bookmarks referencing users and jobs; deleted jobs remove their bookmarks. |
 | `skill_catalog`, `skill_aliases` | Canonical skills and categories; aliases may refer to multiple skills. |
 | `candidates`, `applications` | Candidate identity email; each application links one candidate to one job and has a status and version. |
-| `application_status_history` | Application, old and new status, HR actor and change time. |
+| `application_reviews` | First review time per application and HR user; existing reviews are not backfilled. |
+| `application_status_history` | Application, old and new status, HR actor, change time and optional HR-only reason. |
 | `resumes`, `extraction_results`, `field_corrections` | One resume per application, extraction attempts and verification, and application-specific HR corrections. |
 | `match_results`, `summaries`, `analysis_locks` | Skill results and summaries with evidence and snapshots; one time-limited analysis lock per application. |
-| `audit_events`, `notifications` | Append-only safe audit records and per-Admin read/unread alerts. |
-| `platform_settings` | Versioned platform default theme; browser preferences take precedence. |
+| `application_references` | Stable, non-identifying display numbers for applications in Admin activity. |
+| `audit_events`, `notifications` | Append-only safe audit records; historical notifications are retained but no new notifications are created. |
+| `platform_settings` | Historical settings are retained but no longer used as the theme default. |
 
 ## Prerequisites and setup
 
@@ -117,8 +129,9 @@ Set the values locally; never commit or share credentials.
 Relative storage paths are resolved from the project root. SQLite tables and the skill
 catalog are initialized on startup. Back up the existing database before starting this
 version: startup adds Admin tables, attribution and archive columns, and the expanded skill
-catalog if needed. Conflicting legacy skill identities stop migration with a report; resolve
-them before retrying.
+catalog if needed. The Admin refresh also adds nullable real names and stable application
+references. Conflicting legacy skill identities stop migration with a report; resolve them
+before retrying.
 
 Install frontend dependencies from the project root:
 
@@ -155,17 +168,23 @@ Use only [synthetic PDFs](test-data/synthetic) and ensure Gemini is configured.
 2. Create a job with required skills and an experience range.
 3. Select or drop up to 10 synthetic PDFs for that job, upload them, and open **Review**.
 4. Review the extracted values and source lines; correct a field and save.
-5. Run matching; inspect matched and missing skills and verify the evidence against the PDF.
-6. Generate the summary and review its evidence. Manually change the status and check its history.
+5. Inspect the automatic comparison and verify its evidence against the PDF. Retry if needed;
+   rerun matching after a correction makes results outdated.
+6. Generate the summary and review its evidence. Manually change the status and check its history;
+   Not Proceeding requires confirmation and a reason.
 7. Filter applications by job, skill and status; check the results, then clear the filters.
 
 Automated extraction, matching and suggestion tests mock Gemini. A successful live Gemini call,
 the complete end-to-end journey and browser filter check were not independently verified in
 this documentation run.
 
-Verification on 27 December 2026: backend **101 passed**, frontend **58 passed**, build
-**passed** with initial-bundle and component-CSS budget warnings. No manual browser journey
-or clean-install check was run.
+Verification on 27 December 2026: backend **113 passed**, frontend **71 passed**, build
+**passed** with initial-bundle and component-CSS budget warnings. The user manually checked
+sections 1–4 and approved each; the subsequent Admin refresh has not been manually reviewed.
+Live AI and the complete browser
+journey were not independently verified in this run; no clean-install check was run.
+Automated browser checks with synthetic mocked Admin responses found no page-level horizontal
+overflow at 300, 614, 800 and 1152 CSS pixels; manual visual review remains pending.
 
 Automated checks, starting at the project root:
 
@@ -188,12 +207,13 @@ cd ..\frontend
 
 ### Not implemented
 
-- Candidate/application deletion; scanned-PDF OCR; B3 match overrides; B4 score and retrieval.
-- Profile editing or password changes.
+- Candidate/application deletion; scanned-PDF OCR; B3 match overrides; B4 retrieval and workflow.
+- HR self-service profile editing or password changes.
 
 ### Partly implemented
 
-- Skill weights and requirement types are stored, but no score or percentage is calculated.
+- The optional per-job review order uses existing skill weights; B4 retrieval remains deferred.
+- Vacancy entry in the browser is limited to positive safe integers (up to 9007199254740991).
 - Filters are implemented and covered by component/API tests; browser verification is pending.
 - Sidebar sections use in-page navigation, not separate URLs; mobile layout and theme contrast
   have not been manually verified.
@@ -201,8 +221,9 @@ cd ..\frontend
   Back restoration. The in-place Back button is component-tested, not manually verified.
 - The refreshed dashboard has automated coverage; manual visual and accessibility review is pending.
   Refreshes of other screens await approval.
-- Admin screens and migration of the current local database were not manually verified in this
-  run. Automated tests cover legacy migration and retained job/skill records.
+- Admin refresh screens have not been manually reviewed. The current local database passed
+  integrity and foreign-key checks after migration; all backup rows remain present unchanged.
+  Automated tests also cover legacy migration, stable references and retained records.
 - Audit and per-HR activity history start when auditing is enabled; missing historical attribution
   is not reconstructed. Deleted jobs cannot be included in historical job totals.
 - The upload queue exists only in the current page. After an uncertain upload, check Applications
