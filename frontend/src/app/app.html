@@ -109,8 +109,7 @@
             <button type="button" class="secondary" (click)="loadAccessRequestConfig()">Retry</button>
           </p>
         } @else if (accessRequestMode === 'shared') {
-          <!-- <p class="notice error" role="status">Personal demo only: access requests share one rate limit. -->
-            One visitor can block requests for everyone. This deployment is not production-ready; use synthetic data only.</p> -->
+          <!-- <p class="notice error" role="status">Personal demo only: access requests share one rate limit. One visitor can block requests for everyone. This deployment is not production-ready; use synthetic data only.</p> -->
         }
         <p>All fields are required unless marked optional. An Admin must approve your request before you can sign in.</p>
         <form #requestForm="ngForm" (ngSubmit)="submitAccessRequest()">
