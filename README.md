@@ -133,6 +133,8 @@ Set the values locally; never commit or share credentials.
 | `DATABASE_PATH` | SQLite file path; default `backend/data/screening.db` when unset. | Optional. |
 | `RESUME_STORAGE_PATH` | Local PDF directory; default `backend/data/resumes` when unset. | Optional. |
 | `GEMINI_EMBEDDING_MODEL` | Reserved for deferred embeddings; not used by the app. | Optional. |
+| `APP_ENV` | `production` enables Secure cookies and requires a trusted proxy for access requests. | Set by the Docker image; leave unset for local HTTP development. |
+| `TRUSTED_PROXY_CIDRS` | Comma-separated CIDRs for verified proxy hops. | Required for access requests behind a proxy; do not guess these values. |
 
 Relative storage paths are resolved from the project root. SQLite tables and the skill
 catalog are initialized on startup. Back up the existing database before starting this
@@ -209,6 +211,51 @@ cd frontend
 ```
 
 Open `http://127.0.0.1:4200`. Stop each server with `Ctrl+C`.
+
+## Render Free deployment (synthetic demo only)
+
+**Data is disposable.** Render Free deletes the SQLite database, PDF files, sessions and
+rate-limit history on restart, redeploy or idle spin-down. The initial Admin is recreated
+from the configured credentials after data loss. This does **not** meet the original durable
+persistence requirement; use synthetic data only. Render Free does not support persistent disks.
+See [Render Free limitations](https://render.com/docs/free#local-files-lost-on-redeploy).
+
+1. Push the `deploy` branch to your repository. In Render, create one **Web Service**, select
+   that branch and the Docker runtime, and choose the Free plan. The root `Dockerfile` builds
+   Angular and runs FastAPI on `0.0.0.0:$PORT`; set the health-check path to `/api/health`.
+2. In Render's environment settings, privately set `ADMIN_LOGIN`, `ADMIN_PASSWORD`,
+   `ALLOWED_EMAIL_DOMAINS`, `GEMINI_API_KEY` and `GEMINI_MODEL` as needed. Never commit or
+   display their values. Docker sets `APP_ENV=production`, enabling Secure cookies; use
+   Render's HTTPS URL. Local HTTP development leaves `APP_ENV` unset.
+3. Before enabling HR access requests, obtain authoritative confirmation from Render of the
+   direct proxy peer, every proxy hop and how `X-Forwarded-For` is constructed, including
+   whether clients can bypass any proxy or supply header values. Set `TRUSTED_PROXY_CIDRS`
+   to only those verified proxy IP ranges, including all trusted forwarded hops. Do not trust
+   arbitrary private networks, all addresses, or unverified headers. If the required
+   information is unavailable, **leave it unset**: access requests return 503 rather than
+   using a spoofable or shared client address. Other routes remain available.
+4. Deploy and check `/api/health`, sign-in, a synthetic HR access request, and the main
+   workflows. With authorized test clients on distinct networks, verify that changing a
+   client-supplied forwarding-header prefix does not bypass the limit and that distinct
+   clients have separate limits. Recheck after hosting topology changes. This live proxy
+   behavior has not been verified by the automated tests.
+
+The image seeds an Admin on every startup only if none exists; missing seed credentials
+stop startup. Its proxy handling requires `--no-proxy-headers` so the application sees the
+actual direct peer. It accepts only a configured trusted chain, reads it from right to left,
+and rejects malformed or untrusted forwarded requests. Never enable blanket proxy trust.
+
+To check the container locally after starting Docker Desktop, first configure the seed
+credentials in your private `.env`, then run from the project root:
+
+```powershell
+docker build -t resume-screening-demo .
+docker run --rm -p 127.0.0.1:10000:10000 --env-file .env -e APP_ENV=production -e DATABASE_PATH=/app/backend/data/screening.db -e RESUME_STORAGE_PATH=/app/backend/data/resumes resume-screening-demo
+```
+
+Open `http://127.0.0.1:10000/api/health` and stop the container with `Ctrl+C`. This local
+HTTP check does not verify production Secure-cookie login or Render's proxy; check those over
+HTTPS on Render. The Docker build and container were not verified in this environment.
 
 ## End-to-end check
 
@@ -301,15 +348,15 @@ cd ..\frontend
 - AI output can be inaccurate; HR must review the evidence and summary.
 - AI skill suggestions and the catalog can be incomplete or wrong; review every suggestion and
   ambiguous abbreviation. Automated tests mock Gemini; live calls were not verified in this run.
-- SQLite and local PDF storage are for local use. Deployment would need PostgreSQL and
-  persistent or object storage for resumes.
+- SQLite and local PDF storage are ephemeral on Render Free. Durable deployment needs
+  separate persistent database and file storage.
 - Startup schema creation and column migration are separate steps, not one atomic transaction.
   Keep a verified database backup before upgrading.
 - Rejected and approved requests have their live password-hash field cleared, but old backups,
   SQLite journals or filesystem copies may retain hash bytes; forensic erasure is not claimed.
-- The access-request rate limit is local to the configured SQLite database and uses the direct
-  peer address. Requests bearing `Forwarded` or `X-Forwarded-For` are rejected; reverse-proxy
-  deployment requires trusted client-address handling that is not implemented.
+- The access-request rate limit is local to SQLite and resets with ephemeral storage. Local
+  requests use the direct peer; forwarded requests require a configured, verified proxy chain.
+  Render's actual proxy chain and live spoof resistance have not been verified.
 
 ## AI tools used
 

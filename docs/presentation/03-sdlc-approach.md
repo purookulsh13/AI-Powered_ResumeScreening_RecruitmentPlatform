@@ -14,7 +14,7 @@ Understand the need -> Plan and design -> Build -> Test -> Use and improve
 
 **Say:**
 
-> Imagine building a house. I would first ask who will live there and what they need.
+> Imagine building a house. I would first ask who will live there and what they need or requirement.
 > Then I would agree on a plan, build it, check that it is safe, and repair or improve
 > it after people start using it.
 >

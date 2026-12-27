@@ -17,9 +17,11 @@ are rejected.
   response. Invalid fields or disallowed domains return safe validation messages without
   reflecting submitted values. Validation and error logs must never echo password, hash,
   phone or arbitrary submitted fields. Rate-limited submissions return 429.
-- Apply five attempts per peer in a rolling ten-minute window before validation. Fail closed
-  if rate-limit storage or trustworthy peer information is unavailable. Requests with
-  `Forwarded` or `X-Forwarded-For` are rejected; trusted reverse-proxy support is not implemented.
+- Apply five attempts per client in a rolling ten-minute window before validation. Fail closed
+  if rate-limit storage or trustworthy client information is unavailable. Local direct requests
+  use the peer; `X-Forwarded-For` is accepted only through an explicitly configured chain of
+  verified proxy networks, read from the trusted end. `Forwarded` is rejected. Render's actual
+  proxy chain and live spoof resistance require manual verification.
 - A new request and its safe audit event are committed together; do not mask storage or audit
   failures as success. Duplicate responses do not expose which identifier collided.
 
