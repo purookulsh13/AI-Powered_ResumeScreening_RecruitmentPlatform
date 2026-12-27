@@ -9,6 +9,10 @@ the complete synthetic browser journey and live AI behavior are not verified in 
 
 **Input**: Build a local-first recruitment application for HR users to manage job openings, upload PDF resumes, review extracted candidate details, compare skills with evidence, and make all hiring decisions themselves.
 
+**Implemented change**: [Multiple administrators](../004-multi-admin/spec.md)
+supersedes the candidate-level Admin hired-list exception and conflicting account
+management descriptions below. Manual desktop and mobile checks remain pending.
+
 **Implemented change**: [Admin workspace refresh](../002-admin-workspace-refresh/spec.md)
 supersedes conflicting Admin requirements below. Manual browser review remains pending.
 

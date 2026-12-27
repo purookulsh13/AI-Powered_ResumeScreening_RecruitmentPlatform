@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Request, Response
 
 from ..schemas import AccessRequestInput, HRProfileUpdate, Login
 from ..core.security import SESSION_SECONDS, new_session, password_hash
-from ..db import (allowed_email_domains, authenticate_login, email_domain_allowed,
+from ..db import (allowed_email_domains, authenticate_login_in_transaction, email_domain_allowed,
                   hr_identifiers_in_use, record_audit)
 from .dependencies import get_db, require_hr, require_user
 from .errors import api_error
@@ -75,14 +75,16 @@ def update_hr_profile(payload: HRProfileUpdate, response: Response, user=Depends
 
 @router.post("/login")
 def login(payload: Login, response: Response, db: sqlite3.Connection = Depends(get_db)):
-    status, user = authenticate_login(db, payload.login_name.strip(), payload.password)
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        status, user = authenticate_login_in_transaction(db, payload.login_name.strip(), payload.password)
+        if user is not None:
+            session, xsrf = new_session(db, user["id"])
+            record_audit(db, user["id"], "LOGIN_SUCCESS", user["id"])
     if status == "blocked":
         raise api_error(429, "LOGIN_BACKOFF", "Too many sign-in attempts. Try again later.")
     if user is None:
         raise api_error(401, "INVALID_CREDENTIALS", "Invalid credentials or inactive account.")
-    with db:
-        session, xsrf = new_session(db, user["id"])
-        record_audit(db, user["id"], "LOGIN_SUCCESS", user["id"])
     response.set_cookie("session", session, httponly=True, samesite="strict", max_age=SESSION_SECONDS)
     response.set_cookie("XSRF-TOKEN", xsrf, httponly=False, samesite="strict", max_age=SESSION_SECONDS)
     return {"id": user["id"], "login_name": user["login_name"], "role": user["role"], "is_active": True,

@@ -129,6 +129,22 @@ class AccessDecision(StrictModel):
         return self
 
 
+class RoleChange(StrictModel):
+    role: Literal["admin", "hr"]
+    password: str = Field(min_length=1, max_length=128)
+    confirmed: bool = Field(strict=True)
+
+    @model_validator(mode="after")
+    def require_confirmation(self):
+        if not self.confirmed:
+            raise ValueError("Confirm the role change.")
+        return self
+
+
+class ActiveChange(StrictModel):
+    is_active: bool = Field(strict=True)
+
+
 class HRUpdate(StrictModel):
     is_active: bool | None = None
     real_name: str | None = Field(default=None, min_length=1, max_length=200)

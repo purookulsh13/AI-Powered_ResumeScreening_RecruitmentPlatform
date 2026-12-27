@@ -36,15 +36,18 @@ separately. The displayed calculation is decision support, not a hiring decision
 HR analytics exclude records with unknown historical attribution; an unavailable response is
 not shown as zero. Existing job and application lists remain shared among HR users.
 
-The Admin workspace provides HR account management, job archiving, readable audit logs,
+The Admin workspace provides account management, job archiving, readable audit logs,
 aggregate overview and reports. HR accounts have real names when supplied; Overview shows
 distinct candidates uploaded by each HR user. System Settings and Notifications are removed.
 Prospective HR users request access from sign-in; an Admin verifies and approves or rejects
 each request. Existing accounts keep their original login, and an Admin may add a work-email
 login. HR can view their own details and update their phone and office location.
-Admin reports include per-HR recruitment counts and per-job hired counts versus vacancies. A
-separately opened, audited hired list shows only name, email, job, HR who marked Hired and date.
-Admin cannot access other candidate details or perform HR review actions. HR cannot access Admin APIs.
+Admins can promote active HR accounts or return another Admin to HR after confirming with their
+own password. Role changes end the target's sessions, preserve historical records and are audited.
+Self-demotion and self-deactivation are blocked; at least one active Admin must remain. Admin
+reports retain aggregate recruitment counts for current and former HR contributors. The former
+candidate-level hired list and API are removed. Admins cannot access candidate profiles or PDFs,
+and HR cannot access Admin APIs.
 Archived jobs retain applications but reject new uploads.
 
 The skill picker supports catalog aliases, plural and punctuation variants, and limited typos
@@ -226,7 +229,11 @@ Automated extraction, matching and suggestion tests mock Gemini. A successful li
 the complete end-to-end journey and browser filter check were not independently verified in
 this documentation run.
 
-Verification on 27 December 2026: backend **142 passed**, frontend **75 passed**, build
+Multi-Admin automated verification: backend **151 passed**, frontend **76 passed** and production
+build passed. The build reported initial-bundle and component-CSS budget warnings; pytest reported
+a Starlette/httpx deprecation warning. The new desktop/mobile workflows have not been manually verified.
+
+Historical verification on 27 December 2026: backend **142 passed**, frontend **75 passed**, build
 **passed** with initial-bundle and component-CSS budget warnings. The user manually checked
 sections 1–4 and approved each; the subsequent Admin refresh has not been manually reviewed.
 Live AI and the complete browser

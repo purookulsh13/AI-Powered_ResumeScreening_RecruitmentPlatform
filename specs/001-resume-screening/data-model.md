@@ -30,11 +30,9 @@ are excluded from the ordered group, not from visibility. Compare unrounded valu
 ties and show the inputs. A job without must-haves has a Cannot verify must-have label but can
 still have an eligible weighted result if all its skill results are current and resolved.
 
-The hired-list audit event stores the Admin actor, action and time with only an opaque
-target when applicable; it never stores a returned name, email or free-text reason. The hired list
-contains only current Hired applications, using that application's effective name, the candidate
-identity email, job title, most recent Hired actor and transition time. Missing values are shown
-as unknown. Section 4 adds no schema migration.
+The former hired-list endpoint and UI were removed by
+[multiple administrators](../004-multi-admin/spec.md). Existing safe hired-list audit
+events remain readable. Section 4 added no schema migration.
 
 ## Admin workspace data changes — implemented
 
@@ -92,7 +90,8 @@ must commit together where applicable.
 | `created_by`, `created_at`, `updated_at` | Account administration metadata. |
 
 The first Admin is provisioned by the seed process from credentials supplied through
-environment configuration. Admin creates HR accounts; there is no public registration.
+environment configuration. HR accounts are created by approved access requests. An Admin
+may promote active HR or demote another Admin; each account has exactly one role.
 My Profile shows login name, role and personal activity described above. Theme preference is
 stored in the browser, not in this table.
 
@@ -105,7 +104,8 @@ stored in the browser, not in this table.
 | `created_at`, `expires_at` | Session creation and expiry timestamps. |
 
 Every protected request checks the account’s current active state; an existing session does
-not preserve access after deactivation.
+not preserve access after deactivation. A role change atomically deletes all target sessions,
+preserves identity and history, and records the old and new role with actor and time.
 
 ### LoginBackoff
 
