@@ -27,6 +27,8 @@ interface AdminJob {
   is_archived: boolean;
   version: number;
   application_count: number;
+  hired_count: number;
+  vacancies: number | null;
 }
 
 interface AuditEvent {
@@ -49,6 +51,19 @@ interface AdminReports {
   applications_per_day: { day: string; count: number }[];
   hr_activity: { user_id: string; login_name: string; count: number }[];
   unknown_attribution: { jobs: number; applications: number };
+  hr_recruitment: {
+    user_id: string; login_name: string; jobs_created: number; uploads: number;
+    reviews: number; current_hires: number;
+  }[];
+  unknown_hire_attribution: number;
+}
+
+interface HiredPerson {
+  name: string | null;
+  email: string | null;
+  job: string;
+  marked_hired_by: string | null;
+  hired_at: string | null;
 }
 
 interface AdminSettings {
@@ -264,6 +279,11 @@ export class App implements OnInit {
   reportsLoading = false;
   reportsFailed = false;
   private reportsRequest = 0;
+  hiredVisible = false;
+  hiredLoading = false;
+  hiredFailed = false;
+  hiredPeople: HiredPerson[] = [];
+  private hiredRequest = 0;
   adminSettings: AdminSettings | null = null;
   settingsDraft: Theme = 'system';
   settingsLoading = false;
@@ -286,7 +306,8 @@ export class App implements OnInit {
   auditTo = '';
   readonly auditActions = ['LOGIN_SUCCESS', 'LOGIN_FAILED', 'LOGIN_BLOCKED', 'HR_CREATED',
     'HR_ACTIVATED', 'HR_DEACTIVATED', 'JOB_CREATED', 'JOB_UPDATED', 'JOB_DELETED',
-    'JOB_ARCHIVED', 'JOB_RESTORED', 'RESUME_UPLOADED', 'STATUS_CHANGED', 'SETTINGS_UPDATED'];
+    'JOB_ARCHIVED', 'JOB_RESTORED', 'RESUME_UPLOADED', 'STATUS_CHANGED', 'SETTINGS_UPDATED',
+    'HIRED_LIST_VIEWED'];
   jobs: Job[] = [];
   jobsFailed = false;
   jobSearch = '';
@@ -414,6 +435,7 @@ export class App implements OnInit {
         this.adminOverviewLoading = false;
         this.adminOverviewFailed = false;
         this.adminReports = null;
+        this.hideHiredList();
         this.reportsRequest++;
         this.reportsLoading = false;
         this.reportsFailed = false;
@@ -491,6 +513,7 @@ export class App implements OnInit {
   }
 
   navigateAdmin(section: AdminSection): void {
+    this.hideHiredList();
     this.adminSection = section;
     this.menuOpen = false;
     if (section === 'overview') this.loadAdminOverview();
@@ -604,6 +627,39 @@ export class App implements OnInit {
         this.showError(error);
       },
     });
+  }
+
+  loadHiredList(): void {
+    const requestId = ++this.hiredRequest;
+    this.hiredVisible = true;
+    this.hiredPeople = [];
+    this.hiredLoading = true;
+    this.hiredFailed = false;
+    this.error = '';
+    this.changeDetector.markForCheck();
+    this.http.get<HiredPerson[]>('/api/admin/reports/hired').subscribe({
+      next: (people) => {
+        if (requestId !== this.hiredRequest) return;
+        this.hiredPeople = people;
+        this.hiredLoading = false;
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => {
+        if (requestId !== this.hiredRequest) return;
+        this.hiredLoading = false;
+        this.hiredFailed = true;
+        this.showError(error);
+      },
+    });
+  }
+
+  hideHiredList(): void {
+    this.hiredRequest++;
+    this.hiredVisible = false;
+    this.hiredLoading = false;
+    this.hiredFailed = false;
+    this.hiredPeople = [];
+    this.changeDetector.markForCheck();
   }
 
   loadPersonalAnalytics(): void {
@@ -1722,6 +1778,7 @@ export class App implements OnInit {
     this.changeDetector.markForCheck();
     this.busy = false;
     if (error.status === 401 && this.user) {
+      this.hideHiredList();
       this.user = null;
       this.error = 'Your session has ended. Please sign in again.';
       return;

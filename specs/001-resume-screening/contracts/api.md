@@ -8,10 +8,10 @@ Candidate-detail corrections via `PATCH /applications/{application_id}/details` 
 They remain below only as deferred design reference. Matching, summary, status, search and the
 shared analysis lock are implemented; browser verification of search remains pending.
 
-## HR insights contracts — sections 1–3 implemented; section 4 not built
+## HR insights contracts — sections 1–4 implemented
 
-The first seven rows are implemented. The remaining approved changes are planned and not yet
-implemented; older baseline descriptions below may describe behavior before sections 1–3.
+The following approved changes are implemented; older baseline descriptions below may describe
+earlier behavior. The user manually checked and approved section 4.
 
 | Route | Role | Contract |
 |---|---|---|
@@ -33,8 +33,8 @@ an application, uses verified matches only and includes nice-to-have weights in 
 The UI starts with ordering off; an explicit choice invokes the order. The existing per-application
 analysis lock still prevents duplicate runs; independent upload queues can run concurrently.
 
-All proposed HR routes require active HR authorization; all proposed Admin routes require an
-active Admin account and deny HR. The hired-list endpoint is the only proposed Admin candidate
+All HR routes below require active HR authorization; all Admin routes require an
+active Admin account and deny HR. The hired-list endpoint is the only Admin candidate
 name/email exception. Admin still receives no candidate profiles, resumes, phone, skills, evidence,
 summaries or reasons. Audit entries and application logs must not contain those list values.
 
@@ -63,8 +63,9 @@ implemented, including notification routes.
 and no saved application, including an archive/upload race. Existing applications remain.
 Existing `/admin/hr-users` endpoints continue to manage only HR accounts. Authentication
 responses provide an effective default theme without exposing Admin settings; browser-stored
-personal preferences take precedence. Current responses and audit changes use explicit allowlists; never return
-candidate details, resume text, filenames, job skill names, credentials or arbitrary log input.
+personal preferences take precedence. Responses and audit changes use explicit allowlists. Except
+for the five hired-list fields above, Admin responses never return candidate details, resume text,
+filenames or job skill names; audit entries never contain candidate details or arbitrary log input.
 
 ## API Conventions
 
@@ -79,7 +80,7 @@ evidence do not satisfy the filter.
 - JSON request and response bodies use explicit schemas; unknown input fields are rejected.
 - Resume upload uses multipart form data.
 - Candidate, job, resume, and matching routes require an active HR session unless marked
-  Admin. Current Admin routes return no candidate or resume data; the proposed hired-list
+  Admin. Admin routes return no candidate or resume data except for the hired-list
   exception is limited to the five fields above.
 - Authentication uses an HttpOnly session cookie and a separate session-bound `XSRF-TOKEN`
   cookie. Angular sends `X-XSRF-TOKEN` for mutating requests; the backend validates it.

@@ -1,6 +1,7 @@
 import sqlite3
 import logging
 import time
+import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
@@ -154,9 +155,11 @@ def test_admin_job_archive_is_authorized_and_hides_skills(client):
         listed = browser.get("/api/admin/jobs")
         assert listed.status_code == 200
         row = listed.json()[0]
-        assert set(row) == {"id", "title", "created_by", "creator_login", "is_archived", "version", "application_count"}
+        assert set(row) == {"id", "title", "created_by", "creator_login", "is_archived", "version",
+                            "application_count", "hired_count", "vacancies"}
         assert row["creator_login"] == "hr"
         assert row["application_count"] == 0
+        assert row["hired_count"] == 0 and row["vacancies"] is None
         assert "Python" not in listed.text
         url = f"/api/admin/jobs/{job['id']}/archive"
         archived = browser.patch(url, headers=admin_headers, json={"is_archived": True, "expected_version": 1})
@@ -455,6 +458,125 @@ def test_personal_review_activity_is_idempotent_scoped_and_authorized(client):
                              json={"is_active": False}).status_code == 200
         assert first.post("/api/applications/a1/review", headers=first_headers, json={}).status_code == 401
         assert first.get("/api/me/recruitment-analytics").status_code == 401
+
+
+def test_admin_hired_insights_are_scoped_allowlisted_and_audited(client, caplog):
+    browser, database = client
+    first_id, admin_headers = create_hr(browser)
+    admin_id = browser.get("/api/auth/me").json()["id"]
+    response = browser.post("/api/admin/hr-users", headers=admin_headers, json={
+        "login_name": "hr-two", "password": "synthetic-hr-password",
+    })
+    second_id = response.json()["id"]
+    with TestClient(browser.app) as first, TestClient(browser.app) as second, TestClient(browser.app) as anonymous:
+        first_headers = login(first, "hr", "synthetic-hr-password")
+        second_headers = login(second, "hr-two", "synthetic-hr-password")
+        payload = {"title": "Synthetic job", "skills": job_skills(first, "Python"),
+                   "min_experience_years": 0, "max_experience_years": 1}
+        first_job = first.post("/api/jobs", headers=first_headers, json={**payload, "vacancies": 3}).json()["id"]
+        second_job = second.post("/api/jobs", headers=second_headers, json=payload).json()["id"]
+        with sqlite3.connect(database) as db:
+            db.execute("INSERT INTO jobs (id, title, min_experience_years, max_experience_years) "
+                       "VALUES ('legacy-job', 'Legacy job', 0, 1)")
+            for number, job_id, status, uploader in (
+                (1, first_job, "Hired", first_id), (2, first_job, "Hired", None),
+                (3, first_job, "In Review", second_id), (4, second_job, "Hired", first_id),
+                (5, second_job, "Hired", second_id),
+            ):
+                email = None if number == 2 else f"synthetic{number}@example.test"
+                db.execute("INSERT INTO candidates (id, email_display) VALUES (?, ?)", (f"c{number}", email))
+                db.execute("INSERT INTO applications (id, candidate_id, job_id, status, uploaded_by) "
+                           "VALUES (?, ?, ?, ?, ?)", (f"a{number}", f"c{number}", job_id, status, uploader))
+                db.execute(
+                    """INSERT INTO resumes (id, application_id, private_file_path, byte_size, content_type,
+                       processing_state, extracted_text) VALUES (?, ?, 'private', 1, 'application/pdf', 'COMPLETED', ?)""",
+                    (f"r{number}", f"a{number}", "Synthetic resume private text"),
+                )
+                original = {"name": None if number == 2 else f"Synthetic {number}",
+                            "phone": "private synthetic phone", "skills": ["PrivateSyntheticSkill"]}
+                db.execute("INSERT INTO extraction_results (id, resume_id, data_json, processing_state) "
+                           "VALUES (?, ?, ?, 'COMPLETED')", (f"e{number}", f"r{number}", json.dumps(original)))
+                corrected = {"name": "Corrected Synthetic One", "email": "not-identity@example.test",
+                             "phone": "private corrected phone"} if number == 1 else {}
+                db.execute("INSERT INTO field_corrections (application_id, corrected_values) VALUES (?, ?)",
+                           (f"a{number}", json.dumps(corrected)))
+            for event_id, app_id, actor, old, new, when in (
+                ("h1", "a1", first_id, "New", "Hired", "2026-01-01T10:00:00+00:00"),
+                ("h2", "a1", second_id, "In Review", "Hired", "2026-02-01T10:00:00+00:00"),
+                ("h3", "a3", second_id, "New", "Hired", "2026-01-01T10:00:00+00:00"),
+                ("h4", "a3", second_id, "Hired", "In Review", "2026-02-01T10:00:00+00:00"),
+                ("h5", "a4", first_id, "New", "Hired", "2026-03-01T10:00:00+00:00"),
+                ("h6", "a5", admin_id, "New", "Hired", "2026-04-01T10:00:00+00:00"),
+            ):
+                db.execute("INSERT INTO application_status_history "
+                           "(id, application_id, old_status, new_status, changed_by, changed_at, reason) "
+                           "VALUES (?, ?, ?, ?, ?, ?, 'private synthetic reason')",
+                           (event_id, app_id, old, new, actor, when))
+            for app_id, user_id in (("a1", first_id), ("a3", first_id), ("a1", second_id)):
+                db.execute("INSERT INTO application_reviews VALUES (?, ?, '2026-01-01T10:00:00+00:00')",
+                           (app_id, user_id))
+
+        assert first.get("/api/admin/reports/hired").status_code == 403
+        assert first.get("/api/admin/reports").status_code == 403
+        assert first.get("/api/admin/jobs").status_code == 403
+        assert anonymous.get("/api/admin/reports/hired").status_code == 401
+        report = browser.get("/api/admin/reports").json()
+        by_hr = {item["user_id"]: item for item in report["hr_recruitment"]}
+        assert by_hr[first_id] == {"user_id": first_id, "login_name": "hr", "jobs_created": 1,
+                                   "uploads": 2, "reviews": 2, "current_hires": 1}
+        assert by_hr[second_id] == {"user_id": second_id, "login_name": "hr-two", "jobs_created": 1,
+                                    "uploads": 2, "reviews": 1, "current_hires": 1}
+        assert report["unknown_hire_attribution"] == 2
+        assert report["unknown_attribution"] == {"jobs": 1, "applications": 1}
+        jobs = {item["id"]: item for item in browser.get("/api/admin/jobs").json()}
+        assert (jobs[first_job]["application_count"], jobs[first_job]["hired_count"],
+                jobs[first_job]["vacancies"]) == (3, 2, 3)
+        assert (jobs[second_job]["hired_count"], jobs[second_job]["vacancies"]) == (2, None)
+
+        response = browser.get("/api/admin/reports/hired")
+        assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+        rows = response.json()
+        assert len(rows) == 4
+        assert all(set(row) == {"name", "email", "job", "marked_hired_by", "hired_at"} for row in rows)
+        corrected = next(row for row in rows if row["name"] == "Corrected Synthetic One")
+        assert corrected == {"name": "Corrected Synthetic One", "email": "synthetic1@example.test",
+                             "job": "Synthetic job", "marked_hired_by": "hr-two",
+                             "hired_at": "2026-02-01T10:00:00+00:00"}
+        legacy = next(row for row in rows if row["name"] is None)
+        assert legacy["email"] is None and legacy["marked_hired_by"] is None and legacy["hired_at"] is None
+        assert next(row for row in rows if row["name"] == "Synthetic 5")["marked_hired_by"] is None
+        assert "Synthetic 3" not in response.text
+        for secret in ("private synthetic phone", "private corrected phone", "PrivateSyntheticSkill",
+                       "Synthetic resume private text", "not-identity@example.test", "private synthetic reason"):
+            assert secret not in response.text and secret not in str(report) and secret not in caplog.text
+        assert browser.get("/api/admin/reports/hired").status_code == 200
+        audit = browser.get("/api/admin/audit", params={"action": "HIRED_LIST_VIEWED"}).json()
+        assert len(audit) == 2
+        assert all(event["actor_user_id"] == admin_id and event["target_type"] == "report"
+                   and event["target_id"] is None and event["changes"] == {} for event in audit)
+        assert "Corrected Synthetic One" not in str(audit) and "synthetic1@example.test" not in str(audit)
+        with sqlite3.connect(database) as db:
+            db.execute("UPDATE field_corrections SET corrected_values = ? WHERE application_id = 'a1'",
+                       (json.dumps({"name": {"phone": "private nested phone"}}),))
+        invalid = browser.get("/api/admin/reports/hired")
+        assert invalid.status_code == 500 and "private nested phone" not in invalid.text
+        assert "private nested phone" not in caplog.text
+        assert len(browser.get("/api/admin/audit", params={"action": "HIRED_LIST_VIEWED"}).json()) == 2
+        with sqlite3.connect(database) as db:
+            db.execute("UPDATE field_corrections SET corrected_values = ? WHERE application_id = 'a1'",
+                       (json.dumps({"name": "Corrected Synthetic One"}),))
+        with sqlite3.connect(database) as db:
+            db.execute("""CREATE TRIGGER reject_hired_audit BEFORE INSERT ON audit_events
+                          WHEN NEW.action = 'HIRED_LIST_VIEWED'
+                          BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END""")
+        failed = browser.get("/api/admin/reports/hired")
+        assert failed.status_code == 500
+        assert "Corrected Synthetic One" not in failed.text and "synthetic1@example.test" not in failed.text
+        assert len(browser.get("/api/admin/audit", params={"action": "HIRED_LIST_VIEWED"}).json()) == 2
+        with sqlite3.connect(database) as db:
+            db.execute("UPDATE users SET is_active = 0 WHERE id = ?", (admin_id,))
+        assert browser.get("/api/admin/reports/hired").status_code == 401
+        assert browser.get("/api/admin/reports").status_code == 401
 
 
 def test_admin_settings_are_authorized_versioned_and_never_expose_secrets(client):

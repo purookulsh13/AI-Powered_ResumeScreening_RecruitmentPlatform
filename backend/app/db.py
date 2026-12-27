@@ -21,7 +21,7 @@ AUDIT_TARGETS = {
     "JOB_CREATED": "job", "JOB_UPDATED": "job", "JOB_DELETED": "job",
     "JOB_ARCHIVED": "job", "JOB_RESTORED": "job",
     "RESUME_UPLOADED": "application", "STATUS_CHANGED": "application",
-    "SETTINGS_UPDATED": "settings",
+    "SETTINGS_UPDATED": "settings", "HIRED_LIST_VIEWED": "report",
 }
 AUDIT_STATUSES = {"New", "In Review", "Shortlisted", "Interview", "Offer", "Hired", "Not Proceeding"}
 
@@ -162,9 +162,69 @@ def admin_reports(connection: sqlite3.Connection) -> dict:
         """SELECT (SELECT COUNT(*) FROM jobs WHERE created_by IS NULL) AS jobs,
                   (SELECT COUNT(*) FROM applications WHERE uploaded_by IS NULL) AS applications"""
     ).fetchone()
+    recruitment = connection.execute(
+        """SELECT u.id AS user_id, u.login_name,
+                  (SELECT COUNT(*) FROM jobs j WHERE j.created_by = u.id) AS jobs_created,
+                  (SELECT COUNT(*) FROM applications a WHERE a.uploaded_by = u.id) AS uploads,
+                  (SELECT COUNT(*) FROM application_reviews r WHERE r.hr_user_id = u.id) AS reviews,
+                  (SELECT COUNT(*) FROM applications a
+                   WHERE a.status = 'Hired' AND u.id = (
+                       SELECT h.changed_by FROM application_status_history h
+                       WHERE h.application_id = a.id AND h.new_status = 'Hired'
+                       ORDER BY h.rowid DESC LIMIT 1
+                   )) AS current_hires
+           FROM users u WHERE u.role = 'hr' ORDER BY u.login_name"""
+    )
+    unknown_hires = connection.execute(
+        """SELECT COUNT(*) FROM applications a WHERE a.status = 'Hired' AND NOT EXISTS (
+               SELECT 1 FROM application_status_history h JOIN users u ON u.id = h.changed_by AND u.role = 'hr'
+               WHERE h.id = (SELECT latest.id FROM application_status_history latest
+                             WHERE latest.application_id = a.id AND latest.new_status = 'Hired'
+                             ORDER BY latest.rowid DESC LIMIT 1)
+           )"""
+    ).fetchone()[0]
     return {"jobs_per_day": [dict(row) for row in jobs],
             "applications_per_day": [dict(row) for row in applications],
-            "hr_activity": [dict(row) for row in activity], "unknown_attribution": dict(unknown)}
+            "hr_activity": [dict(row) for row in activity], "unknown_attribution": dict(unknown),
+            "hr_recruitment": [dict(row) for row in recruitment], "unknown_hire_attribution": unknown_hires}
+
+
+def hired_report(connection: sqlite3.Connection, actor_id: str) -> list[dict]:
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        rows = connection.execute(
+            """SELECT c.email_display, j.title AS job_title, e.data_json, f.corrected_values,
+                      u.login_name AS marked_hired_by, h.changed_at AS hired_at
+               FROM applications a JOIN candidates c ON c.id = a.candidate_id
+               JOIN jobs j ON j.id = a.job_id
+               LEFT JOIN resumes r ON r.application_id = a.id
+               LEFT JOIN field_corrections f ON f.application_id = a.id
+               LEFT JOIN extraction_results e ON e.id = (
+                   SELECT id FROM extraction_results WHERE resume_id = r.id ORDER BY rowid DESC LIMIT 1
+               )
+               LEFT JOIN application_status_history h ON h.id = (
+                   SELECT id FROM application_status_history
+                   WHERE application_id = a.id AND new_status = 'Hired' ORDER BY rowid DESC LIMIT 1
+               )
+               LEFT JOIN users u ON u.id = h.changed_by AND u.role = 'hr'
+               WHERE a.status = 'Hired' ORDER BY a.created_at DESC, a.rowid DESC"""
+        ).fetchall()
+        result = []
+        for row in rows:
+            original = json.loads(row["data_json"] or "{}")
+            corrections = json.loads(row["corrected_values"] or "{}")
+            name = {**original, **corrections}.get("name")
+            if name is not None and not isinstance(name, str):
+                raise ValueError("Invalid candidate name")
+            result.append({
+                "name": name.strip() or None if name is not None else None,
+                "email": row["email_display"] or None,
+                "job": row["job_title"],
+                "marked_hired_by": row["marked_hired_by"],
+                "hired_at": row["hired_at"],
+            })
+        record_audit(connection, actor_id, "HIRED_LIST_VIEWED", None)
+    return result
 
 
 def recruitment_analytics(connection: sqlite3.Connection, user_id: str) -> dict:
@@ -331,8 +391,9 @@ def set_platform_theme(connection: sqlite3.Connection, theme: str, expected_vers
 def admin_jobs(connection: sqlite3.Connection, job_id: str | None = None) -> list[dict]:
     rows = connection.execute(
         """SELECT j.id, j.title, j.created_by, u.login_name AS creator_login,
-                  j.is_archived, j.version,
-                  (SELECT COUNT(*) FROM applications a WHERE a.job_id = j.id) AS application_count
+                  j.is_archived, j.version, j.vacancies,
+                  (SELECT COUNT(*) FROM applications a WHERE a.job_id = j.id) AS application_count,
+                  (SELECT COUNT(*) FROM applications a WHERE a.job_id = j.id AND a.status = 'Hired') AS hired_count
            FROM jobs j LEFT JOIN users u ON u.id = j.created_by
            WHERE (? IS NULL OR j.id = ?) ORDER BY j.created_at DESC, j.rowid DESC""",
         (job_id, job_id),

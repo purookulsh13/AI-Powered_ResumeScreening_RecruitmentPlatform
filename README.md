@@ -38,7 +38,9 @@ not shown as zero. Existing job and application lists remain shared among HR use
 
 The Admin workspace provides account management, job archiving, audit logs, aggregate
 overview and reports, system theme settings, and in-app account/security notifications.
-Admin cannot access candidate details or perform HR review actions. HR cannot access Admin APIs.
+Admin reports include per-HR recruitment counts and per-job hired counts versus vacancies. A
+separately opened, audited hired list shows only name, email, job, HR who marked Hired and date.
+Admin cannot access other candidate details or perform HR review actions. HR cannot access Admin APIs.
 Archived jobs retain applications but reject new uploads.
 
 The skill picker supports catalog aliases, plural and punctuation variants, and limited typos
@@ -173,9 +175,9 @@ Automated extraction, matching and suggestion tests mock Gemini. A successful li
 the complete end-to-end journey and browser filter check were not independently verified in
 this documentation run.
 
-Verification on 27 December 2026: backend **112 passed**, frontend **68 passed**, build
+Verification on 27 December 2026: backend **113 passed**, frontend **70 passed**, build
 **passed** with initial-bundle and component-CSS budget warnings. The user manually checked
-sections 1–3. Live AI and the complete browser
+sections 1–4 and approved each. Live AI and the complete browser
 journey were not independently verified in this run; no clean-install check was run.
 
 Automated checks, starting at the project root:

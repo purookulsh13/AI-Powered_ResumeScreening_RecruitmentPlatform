@@ -217,8 +217,43 @@
           <h3>Activity per HR user</h3>
           @if (!adminReports.hr_activity.length) { <p>No HR accounts yet.</p> }
           @else { <ul>@for (row of adminReports.hr_activity; track row.user_id) { <li>{{ row.login_name }}: {{ row.count }} events</li> }</ul> }
+          <h3>Recruitment counts per HR user</h3>
+          <p>Counts use retained records. Earlier reviews are not backfilled; hires are attributed to the HR user who last marked them Hired.</p>
+          @if (!adminReports.hr_recruitment.length) { <p>No HR accounts yet.</p> }
+          @else {
+            <div class="table-scroll"><table>
+              <thead><tr><th scope="col">HR user</th><th scope="col">Jobs created</th><th scope="col">Uploads</th><th scope="col">Reviews</th><th scope="col">Current hires</th></tr></thead>
+              <tbody>@for (row of adminReports.hr_recruitment; track row.user_id) {
+                <tr><td>{{ row.login_name }}</td><td>{{ row.jobs_created }}</td><td>{{ row.uploads }}</td>
+                  <td>{{ row.reviews }}</td><td>{{ row.current_hires }}</td></tr>
+              }</tbody>
+            </table></div>
+          }
           <p>Unknown historical attribution: {{ adminReports.unknown_attribution.jobs }} jobs,
-            {{ adminReports.unknown_attribution.applications }} applications.</p>
+            {{ adminReports.unknown_attribution.applications }} applications,
+            {{ adminReports.unknown_hire_attribution }} current hires.</p>
+          <h3>Current hired list</h3>
+          <p>Each view is recorded in the audit log.</p>
+          @if (!hiredVisible) {
+            <button type="button" class="secondary" (click)="loadHiredList()">View hired list</button>
+          } @else {
+            <button type="button" class="secondary" (click)="hideHiredList()">Hide hired list</button>
+            @if (hiredLoading) { <p role="status">Loading hired list...</p> }
+            @else if (hiredFailed) {
+              <p>Hired list could not be loaded.</p>
+              <button type="button" class="secondary" (click)="loadHiredList()">Retry</button>
+            } @else if (!hiredPeople.length) { <p>No current hires.</p> }
+            @else {
+              <div class="table-scroll"><table>
+                <thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Job</th><th scope="col">Marked Hired by</th><th scope="col">Date</th></tr></thead>
+                <tbody>@for (person of hiredPeople; track $index) {
+                  <tr><td>{{ person.name || 'Unknown' }}</td><td>{{ person.email || 'Unknown' }}</td>
+                    <td>{{ person.job }}</td><td>{{ person.marked_hired_by || 'Unknown' }}</td>
+                    <td>{{ person.hired_at ? (person.hired_at | date:'medium') : 'Unknown' }}</td></tr>
+                }</tbody>
+              </table></div>
+            }
+          }
         }
       </section>
       } @else if (adminSection === 'audit') {
@@ -272,11 +307,12 @@
         @else {
           <div class="table-scroll">
             <table>
-              <thead><tr><th scope="col">Title</th><th scope="col">Creator</th><th scope="col">Applications</th><th scope="col">State</th><th scope="col">Action</th></tr></thead>
+              <thead><tr><th scope="col">Title</th><th scope="col">Creator</th><th scope="col">Applications</th><th scope="col">Hired / vacancies</th><th scope="col">State</th><th scope="col">Action</th></tr></thead>
               <tbody>
                 @for (job of adminJobs; track job.id) {
                   <tr><td>{{ job.title }}</td><td>{{ job.creator_login || 'Unknown' }}</td>
-                    <td>{{ job.application_count }}</td><td>{{ job.is_archived ? 'Archived' : 'Active' }}</td>
+                    <td>{{ job.application_count }}</td><td>{{ job.hired_count }} / {{ job.vacancies ?? 'Not specified' }}</td>
+                    <td>{{ job.is_archived ? 'Archived' : 'Active' }}</td>
                     <td><button type="button" class="secondary" [disabled]="busy" (click)="setArchived(job)">
                       {{ job.is_archived ? 'Restore' : 'Archive' }}</button></td></tr>
                 }

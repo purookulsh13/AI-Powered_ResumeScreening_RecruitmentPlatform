@@ -9,9 +9,9 @@ the complete synthetic browser journey and live AI behavior are not verified in 
 
 **Input**: Build a local-first recruitment application for HR users to manage job openings, upload PDF resumes, review extracted candidate details, compare skills with evidence, and make all hiring decisions themselves.
 
-## HR insights — sections 1–3 implemented; section 4 not built
+## HR insights — sections 1–4 implemented
 
-Approved on 2026-12-27. Sections 1–3 are implemented; section 4 remains planned. Where older
+Approved on 2026-12-27. Sections 1–4 are implemented and manually approved by the user. Where older
 baseline descriptions below differ, this section specifies the approved replacement.
 
 1. **Automatic comparison**: After each saved single or bulk upload, run the existing canonical
@@ -374,13 +374,13 @@ personal theme preferences or additional themes. The Admin platform default is i
 - **Given** five failed sign-ins for the same login name, **When** another sign-in is attempted
   within ten minutes, **Then** return HTTP 429; the same rule applies to unknown login names.
   Reset the failure count on successful sign-in or expiry.
-- **Given** an Admin account, **When** the Admin signs in, **Then** the implemented workspace provides HR-account administration and the safe Admin sections above. Currently candidate information and resume content remain inaccessible; the proposed hired-list exception is described above.
+- **Given** an Admin account, **When** the Admin signs in, **Then** the workspace provides HR-account administration and the safe Admin sections above. Candidate profiles and resume content remain inaccessible; the hired-list exception is described above.
 - **Given** an active HR user is deactivated, **When** the user next makes a request, **Then** access is denied immediately, including to previously available candidate and resume data.
 - **Given** no Admin account exists, **When** the initial setup is performed, **Then** the first Admin can be provisioned through the agreed seed process using credentials supplied outside the application source.
 
 **Edge cases**: Repeated sign-in attempts with inactive credentials; a user session that remains open when that user is deactivated.
 
-**Out of scope**: Public signup; Admin access to candidate data other than the proposed hired-list exception; multiple role levels beyond Admin and HR.
+**Out of scope**: Public signup; Admin access to candidate data other than the hired-list exception; multiple role levels beyond Admin and HR.
 
 #### FR2 — Create and manage job openings
 
@@ -581,10 +581,10 @@ personal theme preferences or additional themes. The Admin platform default is i
 **User story**: As an organization, we want role-specific, server-enforced access so candidate data and resume files are available only to authorized HR users.
 
 - **Given** an active HR user, **When** they request HR workspace data or a stored resume, **Then** access is granted.
-- **Given** an Admin, inactive HR user, or unauthenticated user, **When** they request a candidate profile or resume, **Then** access is denied by the protected operation. The proposed Admin hired-list exception is limited to the fields specified above.
+- **Given** an Admin, inactive HR user, or unauthenticated user, **When** they request a candidate profile or resume, **Then** access is denied by the protected operation. The Admin hired-list exception is limited to the fields specified above.
 - **Given** an Admin manages an HR user, **When** the Admin adds, activates, or deactivates that account, **Then** the change is reflected in access; deactivation takes effect immediately.
 - **Edge cases**: A deactivated HR user has an existing session; an Admin tries to access a candidate through a direct link.
-- **Out of scope**: Admin access to candidate profile or resume content; only the proposed hired-list fields are excepted.
+- **Out of scope**: Admin access to candidate profile or resume content; only the hired-list fields are excepted.
 
 #### AC5 — Keep hiring decisions with HR
 

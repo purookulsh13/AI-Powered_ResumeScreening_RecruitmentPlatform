@@ -355,10 +355,11 @@ describe('App', () => {
     });
     fixture.componentInstance.navigateAdmin('jobs');
     const job = { id: 'job', title: 'Engineer', created_by: null, creator_login: null,
-      is_archived: false, version: 1, application_count: 2 };
+      is_archived: false, version: 1, application_count: 2, hired_count: 1, vacancies: null };
     http.expectOne('/api/admin/jobs').flush([job]);
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Unknown');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('1 / Not specified');
     fixture.componentInstance.setArchived(job);
     const archive = http.expectOne('/api/admin/jobs/job/archive');
     expect(archive.request.body).toEqual({ is_archived: true, expected_version: 1 });
@@ -411,12 +412,87 @@ describe('App', () => {
       applications_per_day: [{ day: '2026-01-01', count: 2 }],
       hr_activity: [{ user_id: 'hr', login_name: 'hr', count: 3 }],
       unknown_attribution: { jobs: 1, applications: 0 },
+      hr_recruitment: [{ user_id: 'hr', login_name: 'hr', jobs_created: 2, uploads: 3, reviews: 4, current_hires: 1 }],
+      unknown_hire_attribution: 1,
     });
     fixture.detectChanges();
     const text = (fixture.nativeElement as HTMLElement).textContent;
     expect(text).toContain('2026-01-01: 2');
     expect(text).toContain('hr: 3 events');
     expect(text).toContain('Unknown historical attribution: 1 jobs');
+    expect(text).toContain('Recruitment counts per HR user');
+    expect(text).toContain('1 current hires');
+    http.expectNone('/api/admin/reports/hired');
+  });
+
+  it('only loads the audited hired list on request and clears it when hidden or leaving reports', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'admin', login_name: 'admin', role: 'admin' });
+    http.expectOne('/api/admin/hr-users').flush([]);
+    http.expectOne('/api/admin/overview').flush({
+      counts: { active_hr: 1, inactive_hr: 0, jobs: 1, applications: 1 }, recent_activity: [],
+    });
+    const app = fixture.componentInstance;
+    app.navigateAdmin('reports');
+    http.expectOne('/api/admin/reports').flush({
+      jobs_per_day: [], applications_per_day: [], hr_activity: [],
+      unknown_attribution: { jobs: 0, applications: 0 }, hr_recruitment: [], unknown_hire_attribution: 0,
+    });
+    fixture.detectChanges();
+    http.expectNone('/api/admin/reports/hired');
+    app.loadHiredList();
+    http.expectOne('/api/admin/reports/hired').flush([{
+      name: 'Synthetic Hired', email: 'synthetic@example.test', job: 'Engineer',
+      marked_hired_by: 'hr', hired_at: '2026-01-01T10:00:00Z',
+    }, { name: null, email: null, job: 'Legacy', marked_hired_by: null, hired_at: null }]);
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.textContent).toContain('Synthetic Hired');
+    expect(page.textContent).toContain('synthetic@example.test');
+    expect(page.textContent).toContain('Unknown');
+    expect(page.querySelector('.workspace a[href*="/applications"]')).toBeNull();
+    app.hideHiredList();
+    fixture.detectChanges();
+    expect(page.textContent).not.toContain('Synthetic Hired');
+    expect(app.hiredPeople).toEqual([]);
+    app.loadHiredList();
+    const stale = http.expectOne('/api/admin/reports/hired');
+    app.navigateAdmin('profile');
+    stale.flush([{ name: 'Should not appear', email: null, job: 'Engineer', marked_hired_by: null, hired_at: null }]);
+    fixture.detectChanges();
+    expect(app.hiredPeople).toEqual([]);
+    expect(page.textContent).not.toContain('Should not appear');
+  });
+
+  it('shows hired-list failures with retry and clears sensitive rows on session expiry', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'admin', login_name: 'admin', role: 'admin' });
+    http.expectOne('/api/admin/hr-users').flush([]);
+    http.expectOne('/api/admin/overview').flush({
+      counts: { active_hr: 0, inactive_hr: 0, jobs: 0, applications: 0 }, recent_activity: [],
+    });
+    const app = fixture.componentInstance;
+    app.navigateAdmin('reports');
+    http.expectOne('/api/admin/reports').flush({
+      jobs_per_day: [], applications_per_day: [], hr_activity: [],
+      unknown_attribution: { jobs: 0, applications: 0 }, hr_recruitment: [], unknown_hire_attribution: 0,
+    });
+    app.loadHiredList();
+    http.expectOne('/api/admin/reports/hired').flush({}, { status: 500, statusText: 'Server Error' });
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Hired list could not be loaded');
+    app.loadHiredList();
+    http.expectOne('/api/admin/reports/hired').flush([{
+      name: 'Synthetic Hired', email: null, job: 'Engineer', marked_hired_by: null, hired_at: null,
+    }]);
+    expect(app.hiredPeople).toHaveLength(1);
+    app.loadHiredList();
+    http.expectOne('/api/admin/reports/hired').flush({}, { status: 401, statusText: 'Unauthorized' });
+    expect(app.user).toBeNull();
+    expect(app.hiredPeople).toEqual([]);
+    expect(app.hiredVisible).toBe(false);
   });
 
   it('saves the platform theme without exposing editable security settings', () => {

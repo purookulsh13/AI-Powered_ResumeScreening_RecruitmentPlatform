@@ -6,7 +6,7 @@
 and legacy-column migrations in `backend/app/services/skills.py` and `backend/app/db.py`.
 B3/B4 entities below are deferred designs, not existing tables.
 
-## HR insights data changes — sections 1–3 implemented; section 4 not built
+## HR insights data changes — sections 1–4 implemented
 
 The job vacancies, status-history reason and review records below are implemented:
 
@@ -30,11 +30,11 @@ are excluded from the ordered group, not from visibility. Compare unrounded valu
 ties and show the inputs. A job without must-haves has a Cannot verify must-have label but can
 still have an eligible weighted result if all its skill results are current and resolved.
 
-The proposed hired-list audit event stores the Admin actor, action and time with only an opaque
+The hired-list audit event stores the Admin actor, action and time with only an opaque
 target when applicable; it never stores a returned name, email or free-text reason. The hired list
 contains only current Hired applications, using that application's effective name, the candidate
 identity email, job title, most recent Hired actor and transition time. Missing values are shown
-as unknown. Preserve data through an integrity-checked backup and non-destructive migration.
+as unknown. Section 4 adds no schema migration.
 
 ## Admin workspace data changes — implemented
 

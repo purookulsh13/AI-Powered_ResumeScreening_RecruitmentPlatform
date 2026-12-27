@@ -2,9 +2,9 @@ import sqlite3
 import uuid
 from datetime import date
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 
-from ..db import (AUDIT_TARGETS, admin_jobs, admin_notifications, admin_overview, admin_reports, audit_events,
+from ..db import (AUDIT_TARGETS, admin_jobs, admin_notifications, admin_overview, admin_reports, audit_events, hired_report,
                   platform_settings, record_audit, set_job_archived, set_notification_read, set_platform_theme)
 from ..schemas import HRCreate, HRUpdate, JobArchiveInput, NotificationReadInput, ThemeSettingInput
 from ..core.security import SESSION_SECONDS, password_hash
@@ -51,7 +51,16 @@ def overview(user=Depends(require_admin), db: sqlite3.Connection = Depends(get_d
 
 @router.get("/reports")
 def reports(user=Depends(require_admin), db: sqlite3.Connection = Depends(get_db)):
-    return admin_reports(db)
+    with db:
+        db.execute("BEGIN")
+        return admin_reports(db)
+
+
+@router.get("/reports/hired")
+def hired_list(response: Response, user=Depends(require_admin), db: sqlite3.Connection = Depends(get_db)):
+    result = hired_report(db, user["id"])
+    response.headers["Cache-Control"] = "no-store"
+    return result
 
 
 @router.get("/audit")

@@ -25,7 +25,7 @@ been separately estimated and may require additional time.
 
 **Tests**: Journey and security checks are included because the requirements require main-journey testing.
 
-## HR insights — sections 1–3 implemented; section 4 not built
+## HR insights — sections 1–4 implemented
 
 Execute sections 1–4 in order; run each section's tests and
 stop for user review before starting the next. No RAG. No candidate is automatically rejected,
@@ -69,9 +69,13 @@ to apply the migration to the configured database. No historical reviews are bac
 
 ### 4. Admin insights
 
-- [ ] T070 [US1] Add per-HR and per-job aggregate queries and the exact hired-list allowlist in `backend/app/api/admin.py` and `backend/app/db.py`; audit every successful hired-list view without personal values and fail closed on audit failure.
-- [ ] T071 [US1] Display the aggregates and hired list in `frontend/src/app/app.ts` and `frontend/src/app/app.html`; keep candidate profiles and resume controls HR-only.
-- [ ] T072 [US1] Test HR/Admin/inactive access, current-hired attribution, vacancy and unknown values, exact response fields and privacy-safe view auditing in `backend/tests/test_auth_admin_jobs.py` and `frontend/src/app/app.spec.ts`; stop for review.
+- [x] T070 [US1] Add per-HR and per-job aggregate queries and the exact hired-list allowlist in `backend/app/api/admin.py` and `backend/app/db.py`; audit every successful hired-list view without personal values and fail closed on audit failure.
+- [x] T071 [US1] Display the aggregates and hired list in `frontend/src/app/app.ts` and `frontend/src/app/app.html`; keep candidate profiles and resume controls HR-only.
+- [x] T072 [US1] Test HR/Admin/inactive access, current-hired attribution, vacancy and unknown values, exact response fields and privacy-safe view auditing in `backend/tests/test_auth_admin_jobs.py` and `frontend/src/app/app.spec.ts`; stop for review.
+
+Section 4 verification: backend 113 passed, frontend 70 passed, and the build passed with
+existing bundle/CSS budget warnings. AI was mocked or disabled. The user manually checked and
+approved section 4. No schema migration was needed.
 
 ## Approved sidebar theme change
 

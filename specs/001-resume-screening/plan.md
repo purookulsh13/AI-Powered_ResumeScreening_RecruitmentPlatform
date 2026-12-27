@@ -5,11 +5,11 @@
 
 **Status**: Admin workspace implemented and automatically tested; manual UI verification remains.
 
-## HR insights — sections 1–3 implemented; section 4 not built
+## HR insights — sections 1–4 implemented
 
 The approved change permits matching incomplete profiles, adds an opt-in weighted review order
-without B4 retrieval, and plans the narrowly scoped Admin hired-list privacy exception. Sections
-1–3 are implemented; older baseline descriptions below do not imply section 4 is built.
+without B4 retrieval, and includes the narrowly scoped Admin hired-list privacy exception. Sections
+1–4 are implemented and manually approved by the user.
 
 1. **Automatic matching and manual reason**: After a successful upload commits, run the
    canonical matcher on readable resume text before completing that upload's response.
@@ -249,8 +249,8 @@ remain in use; PostgreSQL and persistent/object storage are deployment work, not
   Angular sends the header for mutating requests; FastAPI validates it against the session.
 - Check the account’s current `is_active` state on every protected request, so deactivation
   denies access on the next request.
-- Currently Admin manages HR accounts, safe job archiving and aggregate reports without
-  candidate or resume data. The proposed hired-list exception is limited to the five fields above.
+- Admin manages HR accounts, safe job archiving and aggregate reports without candidate or
+  resume data. The separate hired list is limited to the five fields above.
 - Active HR users share jobs and candidate/application data. Backend role checks protect
   every job, candidate, application, and resume operation; UI hiding is not authorization.
 - Do not implement candidate deletion.
@@ -405,8 +405,8 @@ resume and preserve earlier application data.
 
 All routes are under `/api`. Use explicit request/response schemas and reject unknown JSON
 input fields. Upload is multipart form data. Candidate, job, resume, and matching routes
-require an active HR session unless marked Admin. Currently Admin routes return no candidate
-or resume data; the proposed hired-list exception is limited to the five fields above.
+require an active HR session unless marked Admin. Admin routes return no candidate or resume
+data except for the hired list, which is limited to the five fields above.
 Reads of editable records include `version`; edits submit `expected_version`, except B3
 corrections use the state-specific version fields. Email edits submit both correction-state and
 candidate versions. The complete endpoint and LLM contracts are in [contracts/api.md](./contracts/api.md).
