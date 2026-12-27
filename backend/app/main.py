@@ -1,13 +1,16 @@
 from contextlib import asynccontextmanager
+from contextlib import closing
+from ipaddress import ip_address
 import logging
 from pathlib import Path
+import sqlite3
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from .api import admin, applications, auth, jobs, skills
-from .db import database_path, initialize
+from .db import connect, database_path, initialize, record_access_request_attempt
 
 
 def configure_privacy_logging() -> None:
@@ -32,6 +35,29 @@ def create_app(path: Path | None = None) -> FastAPI:
     @app.middleware("http")
     async def safe_errors(request: Request, call_next):
         try:
+            if request.method == "POST" and request.url.path == "/api/access-requests":
+                if not request.client or "x-forwarded-for" in request.headers or "forwarded" in request.headers:
+                    return JSONResponse(status_code=503, content={
+                        "error": {"code": "REQUESTS_UNAVAILABLE", "message": "Access requests are unavailable."}
+                    })
+                try:
+                    peer = str(ip_address(request.client.host))
+                except ValueError:
+                    return JSONResponse(status_code=503, content={
+                        "error": {"code": "REQUESTS_UNAVAILABLE", "message": "Access requests are unavailable."}
+                    })
+                try:
+                    with closing(connect(request.app.state.database)) as db:
+                        allowed = record_access_request_attempt(db, peer)
+                except sqlite3.Error as exc:
+                    logging.getLogger("app").error("Access request rate limit failed (%s).", type(exc).__name__)
+                    return JSONResponse(status_code=503, content={
+                        "error": {"code": "REQUESTS_UNAVAILABLE", "message": "Access requests are unavailable."}
+                    })
+                if not allowed:
+                    return JSONResponse(status_code=429, content={
+                        "error": {"code": "RATE_LIMITED", "message": "Too many requests. Try again later."}
+                    })
             return await call_next(request)
         except Exception as exc:
             logging.getLogger("app").error("Request failed (%s).", type(exc).__name__)
@@ -49,6 +75,7 @@ def create_app(path: Path | None = None) -> FastAPI:
         return JSONResponse(status_code=422, content={"error": {"code": "VALIDATION_ERROR", "message": "; ".join(messages)}})
 
     app.include_router(auth.router)
+    app.include_router(auth.public_router)
     app.include_router(admin.router)
     app.include_router(jobs.router)
     app.include_router(skills.router)

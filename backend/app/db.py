@@ -18,6 +18,8 @@ load_dotenv(ROOT / ".env")
 AUDIT_TARGETS = {
     "LOGIN_SUCCESS": "user", "LOGIN_FAILED": "user", "LOGIN_BLOCKED": "user",
     "HR_CREATED": "user", "HR_ACTIVATED": "user", "HR_DEACTIVATED": "user", "HR_NAME_UPDATED": "user",
+    "HR_PROFILE_UPDATED": "user", "HR_REQUEST_SUBMITTED": "access_request",
+    "HR_REQUEST_APPROVED": "access_request", "HR_REQUEST_REJECTED": "access_request",
     "JOB_CREATED": "job", "JOB_UPDATED": "job", "JOB_DELETED": "job",
     "JOB_ARCHIVED": "job", "JOB_RESTORED": "job",
     "RESUME_UPLOADED": "application", "STATUS_CHANGED": "application",
@@ -145,6 +147,8 @@ def audit_events(connection: sqlite3.Connection, actor_id: str | None, action: s
         "LOGIN_SUCCESS": "Signed in", "LOGIN_FAILED": "Sign-in failed", "LOGIN_BLOCKED": "Sign-in blocked",
         "HR_CREATED": "Created HR account", "HR_ACTIVATED": "Activated HR account",
         "HR_DEACTIVATED": "Deactivated HR account", "HR_NAME_UPDATED": "Updated HR name",
+        "HR_PROFILE_UPDATED": "Updated HR profile", "HR_REQUEST_SUBMITTED": "Requested HR access",
+        "HR_REQUEST_APPROVED": "Approved HR access", "HR_REQUEST_REJECTED": "Rejected HR access",
         "JOB_CREATED": "Created job", "JOB_UPDATED": "Updated job", "JOB_DELETED": "Deleted job",
         "JOB_ARCHIVED": "Archived job", "JOB_RESTORED": "Restored job",
         "RESUME_UPLOADED": "Uploaded application", "STATUS_CHANGED": "Changed status",
@@ -164,6 +168,8 @@ def audit_events(connection: sqlite3.Connection, actor_id: str | None, action: s
             item = f"Application #{row['application_number']} – {row['job_title']}"
         elif row["target_type"] == "report":
             item = "Hired list"
+        elif row["target_type"] == "access_request":
+            item = "HR access request"
         elif row["target_type"] == "settings":
             item = "Settings"
         detail = "—"
@@ -397,6 +403,91 @@ def database_path() -> Path:
     return path if path.is_absolute() else ROOT / path
 
 
+def allowed_email_domains() -> set[str]:
+    return {domain.strip().casefold() for domain in os.getenv("ALLOWED_EMAIL_DOMAINS", "").split(",")
+            if domain.strip()}
+
+
+def email_domain_allowed(email: str, domains: set[str]) -> bool:
+    return email.rsplit("@", 1)[-1].casefold() in domains
+
+
+def hr_identifiers_in_use(connection: sqlite3.Connection, email: str | None, employee_id: str | None,
+                          exclude_user_id: str | None = None, exclude_request_id: str | None = None) -> bool:
+    normalized_email = email.casefold() if email else None
+    normalized_employee = employee_id.casefold() if employee_id else None
+    user = connection.execute(
+        """SELECT 1 FROM users WHERE (? IS NULL OR id != ?) AND
+           ((? IS NOT NULL AND work_email_normalized = ?)
+            OR (? IS NOT NULL AND employee_id_normalized = ?)) LIMIT 1""",
+        (exclude_user_id, exclude_user_id, normalized_email, normalized_email,
+         normalized_employee, normalized_employee),
+    ).fetchone()
+    login_conflict = normalized_email is not None and any(
+        row["login_name"].casefold() == normalized_email
+        for row in connection.execute("SELECT login_name FROM users WHERE ? IS NULL OR id != ?",
+                                      (exclude_user_id, exclude_user_id))
+    )
+    request = connection.execute(
+        """SELECT 1 FROM access_requests WHERE status = 'Pending' AND (? IS NULL OR id != ?) AND
+           ((? IS NOT NULL AND work_email_normalized = ?)
+            OR (? IS NOT NULL AND employee_id_normalized = ?)) LIMIT 1""",
+        (exclude_request_id, exclude_request_id, normalized_email, normalized_email,
+         normalized_employee, normalized_employee),
+    ).fetchone()
+    return user is not None or login_conflict or request is not None
+
+
+def record_access_request_attempt(connection: sqlite3.Connection, peer: str) -> bool:
+    now = time.time()
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        connection.execute("DELETE FROM access_request_attempts WHERE attempted_at <= ?", (now - 600,))
+        connection.execute("INSERT INTO access_request_attempts (peer, attempted_at) VALUES (?, ?)", (peer, now))
+        count = connection.execute(
+            "SELECT COUNT(*) FROM access_request_attempts WHERE peer = ?", (peer,)
+        ).fetchone()[0]
+    return count <= 5
+
+
+def decide_access_request(connection: sqlite3.Connection, request_id: str, decision: str,
+                          actor_id: str) -> str:
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        request = connection.execute("SELECT * FROM access_requests WHERE id = ?", (request_id,)).fetchone()
+        if request is None:
+            return "not_found"
+        if request["status"] != "Pending":
+            return "already_decided"
+        user_id = None
+        if decision == "Approve":
+            if hr_identifiers_in_use(connection, request["work_email"], request["employee_id"],
+                                     exclude_request_id=request_id):
+                return "identifier_in_use"
+            user_id = str(uuid.uuid4())
+            connection.execute(
+                """INSERT INTO users
+                   (id, login_name, password_hash, role, is_active, created_by, real_name, work_email,
+                    work_email_normalized, phone, employee_id, employee_id_normalized, department,
+                    designation, manager_name, manager_email, office_location)
+                   VALUES (?, ?, ?, 'hr', 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (user_id, request["work_email"], request["password_hash"], actor_id, request["full_name"],
+                 request["work_email"], request["work_email_normalized"], request["phone"], request["employee_id"],
+                 request["employee_id_normalized"], request["department"], request["designation"],
+                 request["manager_name"], request["manager_email"], request["office_location"]),
+            )
+            record_audit(connection, actor_id, "HR_CREATED", user_id, {"is_active": True})
+        status = "Approved" if decision == "Approve" else "Rejected"
+        connection.execute(
+            """UPDATE access_requests SET status = ?, password_hash = NULL, decided_at = ?,
+               decided_by = ?, approved_user_id = ? WHERE id = ?""",
+            (status, datetime.now(timezone.utc).isoformat(), actor_id, user_id, request_id),
+        )
+        record_audit(connection, actor_id,
+                     "HR_REQUEST_APPROVED" if decision == "Approve" else "HR_REQUEST_REJECTED", request_id)
+        return "decided"
+
+
 def connect(path: Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path, timeout=10, check_same_thread=False)
@@ -412,6 +503,13 @@ def initialize(path: Path) -> None:
         migrate_skills(connection)
         if "real_name" not in {row["name"] for row in connection.execute("PRAGMA table_info(users)")}:
             connection.execute("ALTER TABLE users ADD COLUMN real_name TEXT")
+        user_columns = {row["name"] for row in connection.execute("PRAGMA table_info(users)")}
+        for column in ("work_email", "work_email_normalized", "employee_id", "employee_id_normalized",
+                       "phone", "department", "designation", "manager_name", "manager_email", "office_location"):
+            if column not in user_columns:
+                connection.execute(f"ALTER TABLE users ADD COLUMN {column} TEXT")
+        connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_work_email_unique ON users(work_email_normalized)")
+        connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_employee_id_unique ON users(employee_id_normalized)")
         connection.execute("""CREATE TABLE IF NOT EXISTS application_references (
             number INTEGER PRIMARY KEY AUTOINCREMENT,
             application_id TEXT NOT NULL UNIQUE REFERENCES applications(id) ON DELETE CASCADE
@@ -508,27 +606,30 @@ def authenticate_login(connection: sqlite3.Connection, name: str, password: str)
     with connection:
         connection.execute("BEGIN IMMEDIATE")
         now = time.time()
+        user = connection.execute("SELECT * FROM users WHERE login_name = ?", (name,)).fetchone()
+        if not user:
+            user = connection.execute("SELECT * FROM users WHERE work_email_normalized = ?",
+                                      (name.casefold(),)).fetchone()
+        backoff_name = user["login_name"] if user else name
         attempt = connection.execute("SELECT failures, blocked_until FROM login_backoff WHERE login_name = ?",
-                                     (name,)).fetchone()
+                                     (backoff_name,)).fetchone()
         if attempt and attempt["blocked_until"] is not None:
             if attempt["blocked_until"] > now:
-                target = connection.execute("SELECT id FROM users WHERE login_name = ?", (name,)).fetchone()
-                record_audit(connection, None, "LOGIN_BLOCKED", target["id"] if target else None)
+                record_audit(connection, None, "LOGIN_BLOCKED", user["id"] if user else None)
                 return "blocked", None
-            connection.execute("DELETE FROM login_backoff WHERE login_name = ?", (name,))
+            connection.execute("DELETE FROM login_backoff WHERE login_name = ?", (backoff_name,))
             attempt = None
-        user = connection.execute("SELECT * FROM users WHERE login_name = ?", (name,)).fetchone()
         if not user or not user["is_active"] or not password_hash.verify(password, user["password_hash"]):
             failures = (attempt["failures"] if attempt else 0) + 1
             connection.execute(
                 """INSERT INTO login_backoff (login_name, failures, blocked_until) VALUES (?, ?, ?)
                    ON CONFLICT(login_name) DO UPDATE SET failures = excluded.failures,
                        blocked_until = excluded.blocked_until""",
-                (name, failures, now + 600 if failures >= 5 else None),
+                (backoff_name, failures, now + 600 if failures >= 5 else None),
             )
             record_audit(connection, None, "LOGIN_FAILED", user["id"] if user else None)
             return "invalid", None
-        connection.execute("DELETE FROM login_backoff WHERE login_name = ?", (name,))
+        connection.execute("DELETE FROM login_backoff WHERE login_name = ?", (backoff_name,))
         return "ok", user
 
 

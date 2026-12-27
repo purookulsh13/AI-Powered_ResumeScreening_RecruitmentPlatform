@@ -12,6 +12,7 @@ from pypdf import PdfReader, PdfWriter
 
 from app.main import create_app
 from app.db import connect
+from app.core.security import password_hash
 from app.schemas import Extraction
 from app.seed_admin import seed_admin
 from app.services.evidence import skill_source_line, verify_extraction, verify_skill_quote
@@ -704,12 +705,12 @@ def workspace(tmp_path, monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "")
     monkeypatch.setenv("RESUME_STORAGE_PATH", str(tmp_path / "resumes"))
     seed_admin(database, "admin", "synthetic-admin-password")
+    with sqlite3.connect(database) as db:
+        db.execute(
+            "INSERT INTO users (id, login_name, password_hash, role, real_name) VALUES (?, ?, ?, 'hr', ?)",
+            ("legacy-hr", "hr", password_hash.hash("synthetic-hr-password"), "Synthetic HR"),
+        )
     with TestClient(create_app(database)) as client:
-        client.post("/api/auth/login", json={"login_name": "admin", "password": "synthetic-admin-password"})
-        admin_headers = {"X-XSRF-TOKEN": client.cookies["XSRF-TOKEN"]}
-        client.post("/api/admin/hr-users", headers=admin_headers, json={
-            "login_name": "hr", "password": "synthetic-hr-password", "real_name": "Synthetic HR",
-        })
         client.post("/api/auth/login", json={"login_name": "hr", "password": "synthetic-hr-password"})
         headers = {"X-XSRF-TOKEN": client.cookies["XSRF-TOKEN"]}
         yield client, headers, database, tmp_path / "resumes"

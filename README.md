@@ -39,6 +39,9 @@ not shown as zero. Existing job and application lists remain shared among HR use
 The Admin workspace provides HR account management, job archiving, readable audit logs,
 aggregate overview and reports. HR accounts have real names when supplied; Overview shows
 distinct candidates uploaded by each HR user. System Settings and Notifications are removed.
+Prospective HR users request access from sign-in; an Admin verifies and approves or rejects
+each request. Existing accounts keep their original login, and an Admin may add a work-email
+login. HR can view their own details and update their phone and office location.
 Admin reports include per-HR recruitment counts and per-job hired counts versus vacancies. A
 separately opened, audited hired list shows only name, email, job, HR who marked Hired and date.
 Admin cannot access other candidate details or perform HR review actions. HR cannot access Admin APIs.
@@ -87,7 +90,8 @@ deferred entities and fields.
 
 | Tables | Key fields and relationships |
 |---|---|
-| `users`, `sessions`, `login_backoff` | User login, optional real name, role and password hash; sessions belong to users; failed-login backoff is per login name. |
+| `users`, `sessions`, `login_backoff` | User login, HR profile, role and password hash; sessions belong to users; aliases share their account's failed-login backoff. |
+| `access_requests`, `access_request_attempts` | Request details, status and Pending-only password hash; short-lived per-peer submission timestamps. |
 | `jobs`, `job_skills` | Job title, optional vacancies, experience range and revision; skills belong to a job and reference the catalog, with requirement type and weight. |
 | `saved_jobs` | Per-HR bookmarks referencing users and jobs; deleted jobs remove their bookmarks. |
 | `skill_catalog`, `skill_aliases` | Canonical skills and categories; aliases may refer to multiple skills. |
@@ -122,6 +126,7 @@ Set the values locally; never commit or share credentials.
 | `ADMIN_PASSWORD` | Initial administrator password. | Required for the admin seed command. |
 | `GEMINI_API_KEY` | Backend credential for Gemini. | Required for AI operations. |
 | `GEMINI_MODEL` | Gemini model used by extraction and matching. | Required for AI operations. |
+| `ALLOWED_EMAIL_DOMAINS` | Comma-separated exact domains allowed for work and reporting-manager emails, e.g. `example.test`. | Required for HR access requests and newly added or changed HR email details. |
 | `DATABASE_PATH` | SQLite file path; default `backend/data/screening.db` when unset. | Optional. |
 | `RESUME_STORAGE_PATH` | Local PDF directory; default `backend/data/resumes` when unset. | Optional. |
 | `GEMINI_EMBEDDING_MODEL` | Reserved for deferred embeddings; not used by the app. | Optional. |
@@ -130,8 +135,50 @@ Relative storage paths are resolved from the project root. SQLite tables and the
 catalog are initialized on startup. Back up the existing database before starting this
 version: startup adds Admin tables, attribution and archive columns, and the expanded skill
 catalog if needed. The Admin refresh also adds nullable real names and stable application
-references. Conflicting legacy skill identities stop migration with a report; resolve them
-before retrying.
+references; HR access requests add nullable profile fields and request tables. Back up the
+configured SQLite database outside the repository using SQLite's online backup API and run
+`PRAGMA integrity_check` on the backup before starting the updated backend. Conflicting
+legacy skill identities stop migration with a report; resolve them before retrying.
+
+For an existing database, choose an existing backup folder outside the repository and run
+this from the project root before starting the backend:
+
+```powershell
+$env:PYTHONPATH = (Resolve-Path .\backend).Path
+$env:BACKUP_DIRECTORY = 'C:\YourExistingBackupFolder'
+@'
+import os
+import sqlite3
+import uuid
+from pathlib import Path
+from app.db import ROOT, database_path
+
+source = database_path().resolve()
+folder = Path(os.environ["BACKUP_DIRECTORY"]).resolve()
+if not source.is_file():
+    raise SystemExit("Existing database not found. Check DATABASE_PATH before continuing.")
+if not folder.is_dir() or folder.is_relative_to(ROOT.resolve()):
+    raise SystemExit("Choose an existing backup folder outside the repository.")
+destination = folder / ("screening-backup-" + uuid.uuid4().hex + ".sqlite")
+with destination.open("xb"):
+    pass
+with sqlite3.connect(source.as_uri() + "?mode=ro", uri=True) as original:
+    with sqlite3.connect(destination) as backup:
+        original.backup(backup)
+        if backup.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+            raise SystemExit("Backup integrity check failed; do not start the backend.")
+print("Verified backup:", destination)
+'@ | .\.ven\Scripts\python.exe -
+```
+
+For a fresh installation with no existing database, no backup is needed.
+
+Configure `ALLOWED_EMAIL_DOMAINS` in `.env`, then restart the backend. Both submitted emails
+must use an exact listed domain (case-insensitive; subdomains are not included automatically).
+When the value is empty, new requests and new or changed HR email details are blocked; existing
+accounts and non-email profile updates continue to work. Requests receive the same generic
+response for an eligible submission and a duplicate. Admins must verify applicants and
+communicate decisions themselves; no email is sent.
 
 Install frontend dependencies from the project root:
 
@@ -147,7 +194,7 @@ In a PowerShell terminal starting at the project root:
 ```powershell
 cd backend
 ..\.ven\Scripts\python.exe -m app.seed_admin
-..\.ven\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+..\.ven\Scripts\python.exe -m uvicorn app.main:app --reload --no-proxy-headers --host 127.0.0.1 --port 8000
 ```
 
 The seed command creates the first Admin only if one does not already exist. In a second
@@ -164,7 +211,8 @@ Open `http://127.0.0.1:4200`. Stop each server with `Ctrl+C`.
 
 Use only [synthetic PDFs](test-data/synthetic) and ensure Gemini is configured.
 
-1. Sign in as Admin, create an HR account if needed, sign out, then sign in as HR.
+1. Request HR access using synthetic details. Sign in as Admin, verify and approve the request,
+   sign out, then sign in as HR with the work email. Existing HR logins remain valid.
 2. Create a job with required skills and an experience range.
 3. Select or drop up to 10 synthetic PDFs for that job, upload them, and open **Review**.
 4. Review the extracted values and source lines; correct a field and save.
@@ -178,13 +226,18 @@ Automated extraction, matching and suggestion tests mock Gemini. A successful li
 the complete end-to-end journey and browser filter check were not independently verified in
 this documentation run.
 
-Verification on 27 December 2026: backend **113 passed**, frontend **71 passed**, build
+Verification on 27 December 2026: backend **142 passed**, frontend **75 passed**, build
 **passed** with initial-bundle and component-CSS budget warnings. The user manually checked
 sections 1–4 and approved each; the subsequent Admin refresh has not been manually reviewed.
 Live AI and the complete browser
 journey were not independently verified in this run; no clean-install check was run.
 Automated browser checks with synthetic mocked Admin responses found no page-level horizontal
 overflow at 300, 614, 800 and 1152 CSS pixels; manual visual review remains pending.
+
+The HR access-request flow was checked in an isolated synthetic-data browser session: submission,
+Pending sign-in denial, Admin approval, approved HR sign-in and contact editing worked on desktop.
+The HR profile and Admin request/account views were also checked at a mobile viewport. Rejection
+and legacy-account completion were tested automatically but not exercised in that browser session.
 
 Automated checks, starting at the project root:
 
@@ -199,7 +252,7 @@ cd ..\frontend
 ## Assumptions
 
 - Local, authorized HR users use synthetic candidate data only.
-- An Admin creates HR accounts; HR users review shared jobs and applications.
+- An Admin verifies and approves HR access requests; HR users review shared jobs and applications.
 - HR makes all status and hiring decisions. A missing skill means not found in the resume,
   not that the candidate lacks it.
 
@@ -208,7 +261,7 @@ cd ..\frontend
 ### Not implemented
 
 - Candidate/application deletion; scanned-PDF OCR; B3 match overrides; B4 retrieval and workflow.
-- HR self-service profile editing or password changes.
+- HR password changes; self-service profile editing is limited to phone and office location.
 
 ### Partly implemented
 
@@ -245,6 +298,11 @@ cd ..\frontend
   persistent or object storage for resumes.
 - Startup schema creation and column migration are separate steps, not one atomic transaction.
   Keep a verified database backup before upgrading.
+- Rejected and approved requests have their live password-hash field cleared, but old backups,
+  SQLite journals or filesystem copies may retain hash bytes; forensic erasure is not claimed.
+- The access-request rate limit is local to the configured SQLite database and uses the direct
+  peer address. Requests bearing `Forwarded` or `X-Forwarded-For` are rejected; reverse-proxy
+  deployment requires trusted client-address handling that is not implemented.
 
 ## AI tools used
 
@@ -253,7 +311,8 @@ cd ..\frontend
 
 ## Screenshots
 
-Capture synthetic-data screenshots of sign-in, dashboard, job creation, upload/review, evidence and
-summary, status history, and filters. Do not capture credentials or real personal data.
+Capture synthetic-data screenshots of the access-request form, Admin request review, HR profile,
+sign-in, dashboard, job creation, upload/review, evidence and summary, status history, and filters.
+Do not capture credentials or real personal data.
 The intended [docs/screenshots](docs/screenshots) directory does not yet exist; create it
 when saving the screenshots.

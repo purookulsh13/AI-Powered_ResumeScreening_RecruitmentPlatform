@@ -20,6 +20,8 @@ describe('App', () => {
   let http: HttpTestingController;
   let stubPersonal: boolean;
   let stubReview: boolean;
+  let stubAccessRequests: boolean;
+  let stubHrProfile: boolean;
   let dashboardRecent: { id: string; name: string; job_title: string; status: string }[];
   let personalResponse: {
     jobs: number; applications: number; jobs_without_my_uploads: number;
@@ -38,6 +40,8 @@ describe('App', () => {
     vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     stubPersonal = true;
     stubReview = true;
+    stubAccessRequests = true;
+    stubHrProfile = true;
     dashboardRecent = [];
     personalResponse = { jobs: 0, applications: 0, jobs_without_my_uploads: 0,
       applications_by_status: { New: 0, 'In Review': 0, Shortlisted: 0, Interview: 0,
@@ -47,6 +51,19 @@ describe('App', () => {
     await TestBed.configureTestingModule({
       imports: [App],
       providers: [provideHttpClient(withInterceptors([(request, next) => {
+        if (stubHrProfile && request.method === 'GET' && request.url === '/api/me/hr-profile') {
+          return of(new HttpResponse({ status: 200, body: {
+            id: 'hr', login_name: 'hr', full_name: 'Synthetic HR', work_email: null, phone: null,
+            employee_id: null, department: null, designation: null, manager_name: null,
+            manager_email: null, office_location: null, reason: null, request_status: null,
+            requested_at: null, decided_at: null,
+          } }));
+        }
+        if (stubAccessRequests && request.method === 'GET' && request.url === '/api/admin/access-requests') {
+          return of(new HttpResponse({ status: 200, body: {
+            requests: [], pending_count: 0, domains_configured: true,
+          } }));
+        }
         if (request.url === '/api/dashboard') return of(new HttpResponse({ status: 200, body: {
           jobs: personalResponse.jobs, applications_by_status: personalResponse.applications_by_status,
           recent_applications: dashboardRecent,
@@ -269,6 +286,155 @@ describe('App', () => {
     http.verify();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it('submits HR access requests and shows generic success or errors', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({}, { status: 401, statusText: 'Unauthorized' });
+    const app = fixture.componentInstance;
+    app.accessRequestOpen = true;
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.textContent).toContain('Request HR access');
+    expect(page.textContent).toContain('Reporting manager email');
+    expect(page.querySelector<HTMLInputElement>('input[name="full_name"]')?.required).toBe(true);
+    expect(page.querySelector<HTMLInputElement>('input[name="office_location"]')?.required).toBe(false);
+    app.accessRequestForm = {
+      full_name: 'Synthetic Person', work_email: 'person@example.test', phone: '+1 555 010 1234',
+      employee_id: 'EMP-1', department: 'Recruitment', designation: 'HR',
+      manager_name: 'Synthetic Manager', manager_email: 'manager@example.test',
+      office_location: '', reason: '', password: 'synthetic-password', password_confirmation: 'synthetic-password',
+    };
+    app.submitAccessRequest();
+    expect(app.busy).toBe(true);
+    const request = http.expectOne('/api/access-requests');
+    expect(request.request.body).toEqual(app.accessRequestForm);
+    request.flush({ message: 'If your request is eligible, it will be reviewed by an administrator.' });
+    expect(app.success).toContain('reviewed');
+    expect(app.accessRequestForm.password).toBe('');
+    app.accessRequestOpen = true;
+    app.accessRequestForm.password = 'synthetic-password';
+    app.accessRequestForm.password_confirmation = 'synthetic-password';
+    app.submitAccessRequest();
+    http.expectOne('/api/access-requests').flush(
+      { error: { code: 'REQUESTS_UNAVAILABLE', message: 'Access requests are unavailable.' } },
+      { status: 503, statusText: 'Unavailable' },
+    );
+    expect(app.error).toContain('unavailable');
+  });
+
+  it('lets Admin review access requests only after confirmation', () => {
+    stubAccessRequests = false;
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'admin', login_name: 'admin', role: 'admin' });
+    http.expectOne('/api/admin/hr-users').flush([]);
+    http.expectOne('/api/admin/overview').flush({
+      counts: { active_hr: 0, inactive_hr: 0, jobs: 0, applications: 0 }, hr_candidates: [], recent_activity: [],
+    });
+    const pending = {
+      id: 'request', full_name: 'Synthetic Person', work_email: 'person@example.test',
+      phone: '+1 555 010 1234', employee_id: 'EMP-1', department: 'Recruitment',
+      designation: 'HR', manager_name: 'Synthetic Manager', manager_email: 'manager@example.test',
+      office_location: null, reason: null, status: 'Pending', created_at: '2026-01-01T00:00:00Z',
+      decided_at: null, decided_by: null, approved_user_id: null,
+    };
+    http.expectOne((request) => request.url === '/api/admin/access-requests').flush({
+      requests: [pending], pending_count: 1, domains_configured: false,
+    });
+    const app = fixture.componentInstance;
+    app.navigateAdmin('users');
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.textContent).toContain('Synthetic Person');
+    expect(page.textContent).toContain('ALLOWED_EMAIL_DOMAINS');
+    expect(page.textContent).not.toContain('Add HR user');
+    expect(app.pendingRequestCount).toBe(1);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    app.decideAccessRequest(pending, 'Approve');
+    http.expectNone('/api/admin/access-requests/request/decision');
+    app.decideAccessRequest(pending, 'Approve');
+    const decision = http.expectOne('/api/admin/access-requests/request/decision');
+    expect(decision.request.body).toEqual({ decision: 'Approve', verified: true });
+    decision.flush({ message: 'Access request decision saved.' });
+    http.expectOne((request) => request.url === '/api/admin/access-requests').flush({
+      requests: [], pending_count: 0, domains_configured: true,
+    });
+    http.expectOne('/api/admin/hr-users').flush([]);
+    expect(app.pendingRequestCount).toBe(0);
+    app.loadAccessRequests('Rejected');
+    http.expectOne((request) => request.url === '/api/admin/access-requests'
+      && request.params.get('status') === 'Rejected').flush({
+        requests: [{ ...pending, status: 'Rejected' }], pending_count: 0, domains_configured: true,
+      });
+    fixture.detectChanges();
+    expect(page.textContent).toContain('Rejected');
+    expect(page.textContent).toContain('Synthetic Person');
+    app.loadAccessRequests('Approved');
+    http.expectOne((request) => request.url === '/api/admin/access-requests'
+      && request.params.get('status') === 'Approved').flush({
+        requests: [], pending_count: 0, domains_configured: true,
+      });
+    fixture.detectChanges();
+    expect(page.textContent).toContain('No approved requests');
+    app.loadAccessRequests();
+    http.expectOne((request) => request.url === '/api/admin/access-requests').flush(
+      { error: { code: 'FAILED', message: 'Please retry.' } }, { status: 500, statusText: 'Error' },
+    );
+    fixture.detectChanges();
+    expect(page.textContent).toContain('Requests could not be loaded');
+    confirm.mockRestore();
+  });
+
+  it('lets HR view their profile and edit only phone and location', () => {
+    stubHrProfile = false;
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'hr', login_name: 'legacy', role: 'hr' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    const app = fixture.componentInstance;
+    app.navigate('profile');
+    const profile = {
+      id: 'hr', login_name: 'legacy', full_name: 'Synthetic HR', work_email: 'hr@example.test',
+      phone: '+1 555 010 1234', employee_id: 'EMP-1', department: 'Recruitment', designation: 'HR',
+      manager_name: 'Synthetic Manager', manager_email: 'manager@example.test', office_location: null,
+      reason: null, request_status: null, requested_at: null, decided_at: null,
+    };
+    http.expectOne('/api/me/hr-profile').flush(profile);
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Synthetic HR');
+    app.hrPhoneDraft = '+1 555 010 9999';
+    app.hrOfficeDraft = 'Main office';
+    app.saveOwnHrProfile();
+    const update = http.expectOne('/api/me/hr-profile');
+    expect(update.request.method).toBe('PATCH');
+    expect(update.request.body).toEqual({ phone: '+1 555 010 9999', office_location: 'Main office' });
+    update.flush({ ...profile, phone: '+1 555 010 9999', office_location: 'Main office' });
+    expect(app.ownHrProfile?.office_location).toBe('Main office');
+  });
+
+  it('lets Admin complete legacy details without changing the login', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'admin', login_name: 'admin', role: 'admin' });
+    const legacy = { id: 'legacy', login_name: 'legacy-login', real_name: 'Legacy HR',
+      is_active: true, role: 'hr', last_activity: null };
+    http.expectOne('/api/admin/hr-users').flush([legacy]);
+    http.expectOne('/api/admin/overview').flush({
+      counts: { active_hr: 1, inactive_hr: 0, jobs: 0, applications: 0 }, hr_candidates: [], recent_activity: [],
+    });
+    const app = fixture.componentInstance;
+    app.editHrDetails(app.hrUsers[0]);
+    app.editingHrDraft.work_email = 'legacy@example.test';
+    app.editingHrDraft.employee_id = 'EMP-1';
+    app.saveHrDetails(app.hrUsers[0]);
+    const update = http.expectOne('/api/admin/hr-users/legacy');
+    expect(update.request.body).toEqual({ work_email: 'legacy@example.test', employee_id: 'EMP-1' });
+    update.flush({ id: 'legacy', is_active: true, real_name: 'Legacy HR' });
+    http.expectOne('/api/admin/hr-users').flush([legacy]);
+    expect(app.editingHrId).toBeNull();
   });
 
   it('shows upload comparison evidence and experience', async () => {
@@ -794,7 +960,8 @@ describe('App', () => {
     expect(workspace.textContent).toContain('earlier reviews cannot be recovered');
     expect(workspace.textContent).toContain('New → In Review');
     expect(workspace.textContent).toContain('Synthetic job');
-    expect(workspace.querySelector('input')).toBeNull();
+    expect(Array.from(workspace.querySelectorAll('input')).map((input) => input.name))
+      .toEqual(['hrPhone', 'hrOffice']);
   });
 
   it('records a review only after loading it and offers retry on failure', () => {
