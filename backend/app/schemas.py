@@ -20,11 +20,35 @@ class Login(StrictModel):
 
 
 class HRCreate(Login):
-    pass
+    real_name: str = Field(min_length=1, max_length=200)
+
+    @field_validator("real_name")
+    @classmethod
+    def valid_real_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("A real name is required.")
+        return value
 
 
 class HRUpdate(StrictModel):
-    is_active: bool
+    is_active: bool | None = None
+    real_name: str | None = Field(default=None, min_length=1, max_length=200)
+
+    @field_validator("real_name")
+    @classmethod
+    def valid_real_name(cls, value: str | None) -> str | None:
+        if value is not None:
+            value = value.strip()
+            if not value:
+                raise ValueError("A real name is required.")
+        return value
+
+    @model_validator(mode="after")
+    def require_update(self):
+        if not self.model_fields_set or any(getattr(self, field) is None for field in self.model_fields_set):
+            raise ValueError("Provide a valid account update.")
+        return self
 
 
 class SkillCreate(StrictModel):

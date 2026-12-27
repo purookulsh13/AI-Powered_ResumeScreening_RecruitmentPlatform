@@ -36,8 +36,9 @@ separately. The displayed calculation is decision support, not a hiring decision
 HR analytics exclude records with unknown historical attribution; an unavailable response is
 not shown as zero. Existing job and application lists remain shared among HR users.
 
-The Admin workspace provides account management, job archiving, audit logs, aggregate
-overview and reports, system theme settings, and in-app account/security notifications.
+The Admin workspace provides HR account management, job archiving, readable audit logs,
+aggregate overview and reports. HR accounts have real names when supplied; Overview shows
+distinct candidates uploaded by each HR user. System Settings and Notifications are removed.
 Admin reports include per-HR recruitment counts and per-job hired counts versus vacancies. A
 separately opened, audited hired list shows only name, email, job, HR who marked Hired and date.
 Admin cannot access other candidate details or perform HR review actions. HR cannot access Admin APIs.
@@ -86,7 +87,7 @@ deferred entities and fields.
 
 | Tables | Key fields and relationships |
 |---|---|
-| `users`, `sessions`, `login_backoff` | User login, role and password hash; sessions belong to users; failed-login backoff is per login name. |
+| `users`, `sessions`, `login_backoff` | User login, optional real name, role and password hash; sessions belong to users; failed-login backoff is per login name. |
 | `jobs`, `job_skills` | Job title, optional vacancies, experience range and revision; skills belong to a job and reference the catalog, with requirement type and weight. |
 | `saved_jobs` | Per-HR bookmarks referencing users and jobs; deleted jobs remove their bookmarks. |
 | `skill_catalog`, `skill_aliases` | Canonical skills and categories; aliases may refer to multiple skills. |
@@ -95,8 +96,9 @@ deferred entities and fields.
 | `application_status_history` | Application, old and new status, HR actor, change time and optional HR-only reason. |
 | `resumes`, `extraction_results`, `field_corrections` | One resume per application, extraction attempts and verification, and application-specific HR corrections. |
 | `match_results`, `summaries`, `analysis_locks` | Skill results and summaries with evidence and snapshots; one time-limited analysis lock per application. |
-| `audit_events`, `notifications` | Append-only safe audit records and per-Admin read/unread alerts. |
-| `platform_settings` | Versioned platform default theme; browser preferences take precedence. |
+| `application_references` | Stable, non-identifying display numbers for applications in Admin activity. |
+| `audit_events`, `notifications` | Append-only safe audit records; historical notifications are retained but no new notifications are created. |
+| `platform_settings` | Historical settings are retained but no longer used as the theme default. |
 
 ## Prerequisites and setup
 
@@ -127,8 +129,9 @@ Set the values locally; never commit or share credentials.
 Relative storage paths are resolved from the project root. SQLite tables and the skill
 catalog are initialized on startup. Back up the existing database before starting this
 version: startup adds Admin tables, attribution and archive columns, and the expanded skill
-catalog if needed. Conflicting legacy skill identities stop migration with a report; resolve
-them before retrying.
+catalog if needed. The Admin refresh also adds nullable real names and stable application
+references. Conflicting legacy skill identities stop migration with a report; resolve them
+before retrying.
 
 Install frontend dependencies from the project root:
 
@@ -175,10 +178,13 @@ Automated extraction, matching and suggestion tests mock Gemini. A successful li
 the complete end-to-end journey and browser filter check were not independently verified in
 this documentation run.
 
-Verification on 27 December 2026: backend **113 passed**, frontend **70 passed**, build
+Verification on 27 December 2026: backend **113 passed**, frontend **71 passed**, build
 **passed** with initial-bundle and component-CSS budget warnings. The user manually checked
-sections 1–4 and approved each. Live AI and the complete browser
+sections 1–4 and approved each; the subsequent Admin refresh has not been manually reviewed.
+Live AI and the complete browser
 journey were not independently verified in this run; no clean-install check was run.
+Automated browser checks with synthetic mocked Admin responses found no page-level horizontal
+overflow at 300, 614, 800 and 1152 CSS pixels; manual visual review remains pending.
 
 Automated checks, starting at the project root:
 
@@ -202,7 +208,7 @@ cd ..\frontend
 ### Not implemented
 
 - Candidate/application deletion; scanned-PDF OCR; B3 match overrides; B4 retrieval and workflow.
-- Profile editing or password changes.
+- HR self-service profile editing or password changes.
 
 ### Partly implemented
 
@@ -215,8 +221,9 @@ cd ..\frontend
   Back restoration. The in-place Back button is component-tested, not manually verified.
 - The refreshed dashboard has automated coverage; manual visual and accessibility review is pending.
   Refreshes of other screens await approval.
-- Admin screens and migration of the current local database were not manually verified in this
-  run. Automated tests cover legacy migration and retained job/skill records.
+- Admin refresh screens have not been manually reviewed. The current local database passed
+  integrity and foreign-key checks after migration; all backup rows remain present unchanged.
+  Automated tests also cover legacy migration, stable references and retained records.
 - Audit and per-HR activity history start when auditing is enabled; missing historical attribution
   is not reconstructed. Deleted jobs cannot be included in historical job totals.
 - The upload queue exists only in the current page. After an uncertain upload, check Applications

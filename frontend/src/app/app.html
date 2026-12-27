@@ -39,12 +39,6 @@
           <button type="button" [class.active]="adminSection === 'reports'"
             [attr.aria-current]="adminSection === 'reports' ? 'page' : null"
             (click)="navigateAdmin('reports')">▤ &nbsp; Reports &amp; Analytics</button>
-          <button type="button" [class.active]="adminSection === 'admin-settings'"
-            [attr.aria-current]="adminSection === 'admin-settings' ? 'page' : null"
-            (click)="navigateAdmin('admin-settings')">⚙ &nbsp; System Settings</button>
-          <button type="button" [class.active]="adminSection === 'notifications'"
-            [attr.aria-current]="adminSection === 'notifications' ? 'page' : null"
-            (click)="navigateAdmin('notifications')">♧ &nbsp; Notifications</button>
           <button type="button" [class.active]="adminSection === 'profile'"
             [attr.aria-current]="adminSection === 'profile' ? 'page' : null"
             (click)="navigateAdmin('profile')">♙ &nbsp; Admin Profile</button>
@@ -73,7 +67,7 @@
     <p>Decision support only. All hiring decisions are made by humans.</p>
   </header>
 
-  <div class="workspace">
+  <div class="workspace" [class.admin-workspace]="user?.role === 'admin'">
   @if (loading) {
     <p role="status">Loading your session...</p>
   } @else {
@@ -82,11 +76,7 @@
         {{ error }}
         @if (stale) {
           @if (user?.role === 'admin') {
-            @if (adminSection === 'admin-settings') {
-              <button type="button" class="secondary" (click)="loadAdminSettings()">Reload</button>
-            } @else {
-              <button type="button" class="secondary" (click)="loadAdminJobs()">Reload</button>
-            }
+            <button type="button" class="secondary" (click)="loadAdminJobs()">Reload</button>
           } @else if (staleProfile) {
             <button type="button" class="secondary" (click)="reloadProfile()">Reload</button>
           } @else {
@@ -116,16 +106,22 @@
         } @else {
           <div class="job-stats" aria-label="Platform statistics">
             <div class="card stat"><span>Active HR accounts</span><strong>{{ adminOverview.counts.active_hr }}</strong></div>
-            <div class="card stat"><span>Inactive HR accounts</span><strong>{{ adminOverview.counts.inactive_hr }}</strong></div>
             <div class="card stat"><span>Jobs</span><strong>{{ adminOverview.counts.jobs }}</strong></div>
             <div class="card stat"><span>Applications</span><strong>{{ adminOverview.counts.applications }}</strong></div>
           </div>
+          <h3>Candidates uploaded per HR user</h3>
+          @if (!adminOverview.hr_candidates.length) { <p>No HR accounts yet.</p> }
+          @else { <ul class="list">
+            @for (account of adminOverview.hr_candidates; track account.id) {
+              <li><span>{{ account.real_name || 'Name unavailable' }}</span><strong>{{ account.candidate_count }}</strong></li>
+            }
+          </ul> }
           <h3>Recent activity</h3>
           <p>Activity is available from the time auditing was enabled.</p>
           @if (!adminOverview.recent_activity.length) { <p>No recorded activity yet.</p> }
           @else { <ul class="list">
             @for (event of adminOverview.recent_activity; track event.id) {
-              <li><span>{{ event.action }} — {{ event.target_type }}: {{ event.target_id || 'Unknown' }}
+              <li><span>{{ event.person }} — {{ event.action_label }} — {{ event.item }}
                 — {{ event.created_at | date:'medium' }}</span></li>
             }
           </ul> }
@@ -135,69 +131,45 @@
       <section class="card">
         <h2>Users &amp; Roles</h2>
         <p>Roles are fixed: Admin and HR.</p>
-        <p>Add an HR account, or activate or deactivate an existing account.</p>
+        <button type="button" (click)="hrFormOpen = !hrFormOpen">Add HR user</button>
+        @if (hrFormOpen) {
         <form (ngSubmit)="addHR()" class="account-form">
+          <label>Real name <input name="realName" [(ngModel)]="newRealName" maxlength="200" required></label>
           <label>Login name <input name="newLogin" [(ngModel)]="newLoginName" required></label>
           <label>Initial password <input name="newPassword" [(ngModel)]="newPassword" type="password" autocomplete="new-password" required></label>
-          <button type="submit" [disabled]="busy">Add HR account</button>
+          <button type="submit" [disabled]="busy || !newRealName.trim() || !newLoginName.trim() || !newPassword">Create HR account</button>
         </form>
+        }
+        <label>Search by name <input name="hrSearch" [(ngModel)]="hrSearch"></label>
         @if (workspaceLoading) {
           <p role="status">Loading HR accounts...</p>
-        } @else if (hrUsers.length === 0) {
-          <p>No HR accounts yet.</p>
+        } @else if (hrUsersFailed) {
+          <p>HR accounts could not be loaded. <button type="button" class="secondary" (click)="loadHR()">Retry</button></p>
+        } @else if (filteredHrUsers.length === 0) {
+          <p>No HR accounts match.</p>
         } @else {
-          <ul class="list">
-            @for (account of hrUsers; track account.id) {
-              <li>
-                <span>{{ account.login_name }} — {{ account.is_active ? 'Active' : 'Inactive' }}</span>
+          <div class="table-scroll"><table>
+            <thead><tr><th scope="col">Name</th><th scope="col">Login name</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Last activity</th><th scope="col">Actions</th></tr></thead>
+            <tbody>@for (account of filteredHrUsers; track account.id) {
+              <tr><td data-label="Name"><span class="avatar" aria-hidden="true">{{ initials(account.real_name) }}</span>
+                {{ account.real_name || 'Name unavailable' }}
+                @if (editingHrId === account.id) {
+                  <form (ngSubmit)="saveHrName(account)">
+                    <label>Real name <input name="editName" [(ngModel)]="editingHrName" maxlength="200" required></label>
+                    <button type="submit" [disabled]="busy || !editingHrName.trim()">Save name</button>
+                    <button type="button" class="secondary" (click)="editingHrId = null">Cancel</button>
+                  </form>
+                }
+              </td>
+              <td data-label="Login name">{{ account.login_name }}</td><td data-label="Role"><span class="badge">HR</span></td>
+              <td data-label="Status"><span class="badge" [class.badge-inactive]="!account.is_active">{{ account.is_active ? 'Active' : 'Inactive' }}</span></td>
+              <td data-label="Last activity">{{ account.last_activity ? (account.last_activity | date:'medium') : 'Unavailable' }}</td>
+              <td data-label="Actions"><button type="button" class="secondary" (click)="editingHrId = account.id; editingHrName = account.real_name || ''">Edit name</button>
                 <button type="button" class="secondary" [disabled]="busy" (click)="setActive(account, !account.is_active)">
                   {{ account.is_active ? 'Deactivate' : 'Activate' }}
-                </button>
-              </li>
-            }
-          </ul>
-        }
-      </section>
-      } @else if (adminSection === 'notifications') {
-      <section class="card">
-        <h2>Notifications</h2>
-        <p>In-app alerts for account changes and repeated failed sign-ins.</p>
-        <button type="button" class="secondary" [disabled]="notificationsLoading" (click)="loadNotifications()">Refresh</button>
-        @if (notificationsLoading) { <p role="status">Loading notifications...</p> }
-        @else if (notificationsFailed) { <p>Notifications could not be loaded.</p> }
-        @else if (!notifications.length) { <p>No notifications yet.</p> }
-        @else {
-          <ul class="list">
-            @for (notification of notifications; track notification.id) {
-              <li><div><strong>{{ notificationLabel(notification) }}</strong>
-                <p>{{ notification.is_read ? 'Read' : 'Unread' }} — {{ notification.created_at | date:'medium' }}</p>
-                <p>Account ID: {{ notification.target_id || 'Unknown' }}</p></div>
-                <button type="button" class="secondary" [disabled]="busy"
-                  (click)="setNotificationRead(notification)">{{ notification.is_read ? 'Mark unread' : 'Mark read' }}</button>
-              </li>
-            }
-          </ul>
-        }
-      </section>
-      } @else if (adminSection === 'admin-settings') {
-      <section class="card">
-        <h2>System Settings</h2>
-        @if (settingsLoading) { <p role="status">Loading settings...</p> }
-        @else if (settingsFailed || !adminSettings) {
-          <p>Settings could not be loaded. <button type="button" class="secondary" (click)="loadAdminSettings()">Retry</button></p>
-        } @else {
-          <form (ngSubmit)="saveAdminSettings()">
-            <label>Default theme
-              <select name="defaultTheme" [(ngModel)]="settingsDraft">
-                <option value="light">Light</option><option value="dark">Dark</option><option value="system">System</option>
-              </select>
-            </label>
-            <p>Used when a browser has no personal theme preference.</p>
-            <button type="submit" [disabled]="busy">Save default</button>
-          </form>
-          <h3>Security information</h3>
-          <p>Session length: {{ adminSettings.session_seconds / 3600 }} hours</p>
-          <p>Upload limit: {{ adminSettings.upload_limit_bytes / 1048576 }} MB per PDF</p>
+                </button></td></tr>
+            }</tbody>
+          </table></div>
         }
       </section>
       } @else if (adminSection === 'reports') {
@@ -224,8 +196,8 @@
             <div class="table-scroll"><table>
               <thead><tr><th scope="col">HR user</th><th scope="col">Jobs created</th><th scope="col">Uploads</th><th scope="col">Reviews</th><th scope="col">Current hires</th></tr></thead>
               <tbody>@for (row of adminReports.hr_recruitment; track row.user_id) {
-                <tr><td>{{ row.login_name }}</td><td>{{ row.jobs_created }}</td><td>{{ row.uploads }}</td>
-                  <td>{{ row.reviews }}</td><td>{{ row.current_hires }}</td></tr>
+                <tr><td data-label="HR user">{{ row.login_name }}</td><td data-label="Jobs created">{{ row.jobs_created }}</td><td data-label="Uploads">{{ row.uploads }}</td>
+                  <td data-label="Reviews">{{ row.reviews }}</td><td data-label="Current hires">{{ row.current_hires }}</td></tr>
               }</tbody>
             </table></div>
           }
@@ -247,9 +219,9 @@
               <div class="table-scroll"><table>
                 <thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Job</th><th scope="col">Marked Hired by</th><th scope="col">Date</th></tr></thead>
                 <tbody>@for (person of hiredPeople; track $index) {
-                  <tr><td>{{ person.name || 'Unknown' }}</td><td>{{ person.email || 'Unknown' }}</td>
-                    <td>{{ person.job }}</td><td>{{ person.marked_hired_by || 'Unknown' }}</td>
-                    <td>{{ person.hired_at ? (person.hired_at | date:'medium') : 'Unknown' }}</td></tr>
+                  <tr><td data-label="Name">{{ person.name || 'Unknown' }}</td><td data-label="Email">{{ person.email || 'Unknown' }}</td>
+                    <td data-label="Job">{{ person.job }}</td><td data-label="Marked Hired by">{{ person.marked_hired_by || 'Unknown' }}</td>
+                    <td data-label="Date">{{ person.hired_at ? (person.hired_at | date:'medium') : 'Unknown' }}</td></tr>
                 }</tbody>
               </table></div>
             }
@@ -264,16 +236,16 @@
           <label>User
             <select name="auditActor" [(ngModel)]="auditActor">
               <option value="">All users</option>
-              <option [value]="user.id">{{ user.login_name }} (Admin)</option>
+              <option [value]="user.id">Name unavailable (Admin)</option>
               @for (account of hrUsers; track account.id) {
-                <option [value]="account.id">{{ account.login_name }}</option>
+                <option [value]="account.id">{{ account.real_name || 'Name unavailable' }}</option>
               }
             </select>
           </label>
           <label>Action
             <select name="auditAction" [(ngModel)]="auditAction">
               <option value="">All actions</option>
-              @for (action of auditActions; track action) { <option [value]="action">{{ action }}</option> }
+              @for (action of auditActions; track action) { <option [value]="action">{{ actionLabel(action) }}</option> }
             </select>
           </label>
           <label>From date <input name="auditFrom" type="date" [(ngModel)]="auditFrom"></label>
@@ -284,18 +256,23 @@
           </div>
         </form>
         @if (auditLoading) { <p role="status">Loading audit events...</p> }
-        @else if (auditFailed) { <p>Audit events could not be loaded.</p> }
+        @else if (auditFailed) { <p>Audit events could not be loaded. <button type="button" (click)="loadAudit(false)">Retry</button></p> }
         @else if (!auditEvents.length) { <p>No audit events match these filters.</p> }
         @else {
           <div class="table-scroll"><table>
-            <thead><tr><th scope="col">When</th><th scope="col">Actor ID</th><th scope="col">Action</th><th scope="col">Target</th><th scope="col">Changes</th></tr></thead>
+            <thead><tr><th scope="col">Date and time</th><th scope="col">Person</th><th scope="col">Action</th><th scope="col">Item</th><th scope="col">What changed</th></tr></thead>
             <tbody>@for (event of auditEvents; track event.id) {
-              <tr><td>{{ event.created_at | date:'medium' }}</td><td>{{ event.actor_user_id || 'Unknown' }}</td>
-                <td>{{ event.action }}</td><td>{{ event.target_type }}: {{ event.target_id || 'Unknown' }}</td>
-                <td>{{ auditChanges(event) }}</td></tr>
+              <tr><td data-label="Date and time">{{ event.created_at | date:'medium' }}</td><td data-label="Person">{{ event.person }}</td>
+                <td data-label="Action"><span class="badge" [class.badge-inactive]="event.action === 'LOGIN_FAILED' || event.action === 'LOGIN_BLOCKED' || event.action === 'HR_DEACTIVATED'">{{ event.action_label }}</span></td><td data-label="Item">{{ event.item }}</td>
+                <td data-label="What changed">{{ event.change_label }}</td></tr>
             }</tbody>
           </table></div>
         }
+        <div class="actions">
+          <button type="button" class="secondary" [disabled]="auditLoading || auditPage === 0" (click)="changeAuditPage(-1)">Previous</button>
+          <span>Page {{ auditPage + 1 }}</span>
+          <button type="button" class="secondary" [disabled]="auditLoading || !auditHasNext" (click)="changeAuditPage(1)">Next</button>
+        </div>
       </section>
       } @else if (adminSection === 'jobs') {
       <section class="card">
@@ -310,10 +287,10 @@
               <thead><tr><th scope="col">Title</th><th scope="col">Creator</th><th scope="col">Applications</th><th scope="col">Hired / vacancies</th><th scope="col">State</th><th scope="col">Action</th></tr></thead>
               <tbody>
                 @for (job of adminJobs; track job.id) {
-                  <tr><td>{{ job.title }}</td><td>{{ job.creator_login || 'Unknown' }}</td>
-                    <td>{{ job.application_count }}</td><td>{{ job.hired_count }} / {{ job.vacancies ?? 'Not specified' }}</td>
-                    <td>{{ job.is_archived ? 'Archived' : 'Active' }}</td>
-                    <td><button type="button" class="secondary" [disabled]="busy" (click)="setArchived(job)">
+                  <tr><td data-label="Title">{{ job.title }}</td><td data-label="Creator">{{ job.creator_login || 'Unknown' }}</td>
+                    <td data-label="Applications">{{ job.application_count }}</td><td data-label="Hired / vacancies">{{ job.hired_count }} / {{ job.vacancies ?? 'Not specified' }}</td>
+                    <td data-label="State">{{ job.is_archived ? 'Archived' : 'Active' }}</td>
+                    <td data-label="Action"><button type="button" class="secondary" [disabled]="busy" (click)="setArchived(job)">
                       {{ job.is_archived ? 'Restore' : 'Archive' }}</button></td></tr>
                 }
               </tbody>

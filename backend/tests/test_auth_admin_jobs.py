@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from app.db import initialize
+from app.db import initialize, record_audit
 from app.core.security import password_hash
 from app.main import configure_privacy_logging, create_app
 from app.seed_admin import seed_admin
@@ -33,7 +33,7 @@ def create_hr(client):
     response = client.post(
         "/api/admin/hr-users",
         headers=headers,
-        json={"login_name": "hr", "password": "synthetic-hr-password"},
+        json={"login_name": "hr", "password": "synthetic-hr-password", "real_name": "Synthetic HR"},
     )
     assert response.status_code == 201
     return response.json()["id"], headers
@@ -70,6 +70,43 @@ def test_admin_hr_roles_and_deactivation(client):
         assert hr.get("/api/jobs").status_code == 200
 
 
+def test_admin_names_overview_audit_pagination_and_stable_references(client):
+    browser, database = client
+    hr_id, headers = create_hr(browser)
+    assert browser.post("/api/admin/hr-users", headers=headers, json={
+        "login_name": "missing-name", "password": "synthetic-password",
+    }).status_code == 422
+    assert browser.patch(f"/api/admin/hr-users/{hr_id}", headers=headers,
+                         json={"real_name": "  Updated HR  "}).status_code == 200
+    assert browser.patch(f"/api/admin/hr-users/{hr_id}", headers=headers,
+                         json={"real_name": "  "}).status_code == 422
+    with sqlite3.connect(database) as db:
+        db.execute("INSERT INTO jobs (id, title, min_experience_years, max_experience_years) VALUES ('j1', 'AI Engineer', 0, 1)")
+        db.execute("INSERT INTO jobs (id, title, min_experience_years, max_experience_years) VALUES ('j2', 'Other Job', 0, 1)")
+        db.execute("INSERT INTO candidates (id, email_display) VALUES ('c1', 'private@example.test')")
+        db.execute("INSERT INTO applications (id, candidate_id, job_id, uploaded_by) VALUES ('a1', 'c1', 'j1', ?)", (hr_id,))
+        db.execute("INSERT INTO applications (id, candidate_id, job_id, uploaded_by) VALUES ('a2', 'c1', 'j2', ?)", (hr_id,))
+        record_audit(db, hr_id, "RESUME_UPLOADED", "a1")
+        record_audit(db, hr_id, "STATUS_CHANGED", "a1", {"old_status": "New", "new_status": "Shortlisted"})
+        refs = db.execute("SELECT application_id, number FROM application_references ORDER BY number").fetchall()
+    overview = browser.get("/api/admin/overview").json()
+    assert next(row for row in overview["hr_candidates"] if row["id"] == hr_id)["candidate_count"] == 1
+    assert all(event["action"] != "STATUS_CHANGED" for event in overview["recent_activity"])
+    assert next(e for e in overview["recent_activity"] if e["action"] == "RESUME_UPLOADED")["person"] == "Updated HR"
+    audit = browser.get("/api/admin/audit", params={"action": "STATUS_CHANGED"}).json()
+    assert audit[0]["change_label"] == "Changed status: New → Shortlisted"
+    assert audit[0]["item"] == f"Application #{refs[0][1]} – AI Engineer"
+    assert "private@example.test" not in str(audit)
+    assert len(browser.get("/api/admin/audit", params={"limit": 1, "offset": 1}).json()) == 1
+    assert browser.get("/api/admin/audit", params={"limit": 102}).status_code == 422
+    assert browser.get("/api/admin/hr-users").json()[0]["real_name"] == "Updated HR"
+    initialize(database)
+    with sqlite3.connect(database) as db:
+        assert db.execute("SELECT application_id, number FROM application_references ORDER BY number").fetchall() == refs
+        assert "Updated HR" not in str(db.execute(
+            "SELECT changes_json FROM audit_events WHERE action = 'HR_NAME_UPDATED'").fetchall())
+
+
 def test_admin_cannot_access_candidate_workflows(client):
     browser, _ = client
     _, headers = create_hr(browser)
@@ -88,7 +125,7 @@ def test_dashboard_requires_hr_and_scopes_recent_applications(client):
     _, admin_headers = create_hr(browser)
     assert browser.get("/api/dashboard").status_code == 403
     assert browser.post("/api/admin/hr-users", headers=admin_headers, json={
-        "login_name": "other-hr", "password": "synthetic-hr-password",
+        "login_name": "other-hr", "password": "synthetic-hr-password", "real_name": "Other HR",
     }).status_code == 201
     with TestClient(browser.app) as first, TestClient(browser.app) as second, TestClient(browser.app) as anonymous:
         assert anonymous.get("/api/dashboard").status_code == 401
@@ -175,6 +212,14 @@ def test_admin_job_migration_preserves_legacy_data_and_is_idempotent(tmp_path):
     database = tmp_path / "legacy.db"
     with sqlite3.connect(database) as db:
         db.executescript("""
+            CREATE TABLE users (
+                id TEXT PRIMARY KEY, login_name TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL,
+                role TEXT NOT NULL, is_active INTEGER NOT NULL DEFAULT 1,
+                created_by TEXT REFERENCES users(id), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            INSERT INTO users (id, login_name, password_hash, role)
+                VALUES ('legacy-hr', 'legacy', 'synthetic-hash', 'hr');
             CREATE TABLE jobs (
                 id TEXT PRIMARY KEY, title TEXT NOT NULL, min_experience_years REAL NOT NULL,
                 max_experience_years REAL NOT NULL, requirements_revision INTEGER NOT NULL DEFAULT 1,
@@ -208,6 +253,8 @@ def test_admin_job_migration_preserves_legacy_data_and_is_idempotent(tmp_path):
             "Legacy job", 4, None, 0, None,
         )
         assert db.execute("SELECT status, uploaded_by FROM applications").fetchone() == ("In Review", None)
+        assert db.execute("SELECT login_name, real_name FROM users").fetchone() == ("legacy", None)
+        assert db.execute("SELECT application_id, number FROM application_references").fetchall() == [("application", 1)]
         assert db.execute("SELECT COUNT(*) FROM application_reviews").fetchone()[0] == 0
         with pytest.raises(sqlite3.IntegrityError):
             db.execute("UPDATE jobs SET vacancies = 0 WHERE id = 'job'")
@@ -250,7 +297,7 @@ def test_admin_audit_is_filtered_append_only_and_contains_no_free_text(client):
         hr_id = hr.get("/api/auth/me").json()["id"]
         private_text = "synthetic-person@example.test"
         assert hr.post("/api/jobs", headers=hr_headers, json={
-            "title": private_text, "skills": job_skills(hr, "Python"),
+            "title": "Synthetic Engineer", "skills": job_skills(hr, "Python"),
             "min_experience_years": 0, "max_experience_years": 4,
         }).status_code == 201
         assert hr.get("/api/admin/audit").status_code == 403
@@ -316,14 +363,14 @@ def test_admin_overview_returns_only_safe_counts_and_recent_events(client):
         assert len(overview.json()["recent_activity"]) <= 5
         assert "private@example.test" not in overview.text
         assert "Python" not in overview.text
-        assert "candidate" not in overview.text
+        assert '"candidate"' not in overview.text
 
 
 def test_reports_are_aggregate_and_hr_analytics_are_personal(client):
     browser, database = client
     _, admin_headers = create_hr(browser)
     assert browser.post("/api/admin/hr-users", headers=admin_headers, json={
-        "login_name": "hr-two", "password": "synthetic-hr-password",
+        "login_name": "hr-two", "password": "synthetic-hr-password", "real_name": "Second HR",
     }).status_code == 201
     with TestClient(browser.app) as first, TestClient(browser.app) as second:
         first_headers = login(first, "hr", "synthetic-hr-password")
@@ -366,7 +413,7 @@ def test_personal_review_activity_is_idempotent_scoped_and_authorized(client):
     browser, database = client
     first_id, admin_headers = create_hr(browser)
     assert browser.post("/api/admin/hr-users", headers=admin_headers, json={
-        "login_name": "hr-two", "password": "synthetic-hr-password",
+        "login_name": "hr-two", "password": "synthetic-hr-password", "real_name": "Second HR",
     }).status_code == 201
     with TestClient(browser.app) as first, TestClient(browser.app) as second, TestClient(browser.app) as parallel:
         first_headers = login(first, "hr", "synthetic-hr-password")
@@ -465,7 +512,7 @@ def test_admin_hired_insights_are_scoped_allowlisted_and_audited(client, caplog)
     first_id, admin_headers = create_hr(browser)
     admin_id = browser.get("/api/auth/me").json()["id"]
     response = browser.post("/api/admin/hr-users", headers=admin_headers, json={
-        "login_name": "hr-two", "password": "synthetic-hr-password",
+        "login_name": "hr-two", "password": "synthetic-hr-password", "real_name": "Second HR",
     })
     second_id = response.json()["id"]
     with TestClient(browser.app) as first, TestClient(browser.app) as second, TestClient(browser.app) as anonymous:
@@ -579,62 +626,28 @@ def test_admin_hired_insights_are_scoped_allowlisted_and_audited(client, caplog)
         assert browser.get("/api/admin/reports").status_code == 401
 
 
-def test_admin_settings_are_authorized_versioned_and_never_expose_secrets(client):
-    browser, _ = client
-    _, admin_headers = create_hr(browser)
-    settings = browser.get("/api/admin/settings")
-    assert settings.status_code == 200
-    assert settings.json() == {"default_theme": "system", "version": 1,
-                               "session_seconds": 43200, "upload_limit_bytes": 20 * 1024 * 1024}
-    assert browser.patch("/api/admin/settings", headers=admin_headers, json={
-        "default_theme": "dark", "expected_version": 1, "session_seconds": 10,
-    }).status_code == 422
-    updated = browser.patch("/api/admin/settings", headers=admin_headers, json={
-        "default_theme": "dark", "expected_version": 1,
-    })
-    assert updated.json()["version"] == 2
-    assert browser.patch("/api/admin/settings", headers=admin_headers, json={
-        "default_theme": "light", "expected_version": 1,
-    }).status_code == 409
-    with TestClient(browser.app) as hr:
-        login(hr, "hr", "synthetic-hr-password")
-        assert hr.get("/api/admin/settings").status_code == 403
-        assert hr.get("/api/auth/me").json()["default_theme"] == "dark"
-        assert "password_hash" not in hr.get("/api/auth/me").text
-
-
-def test_admin_notifications_are_private_and_contain_no_candidate_data(client):
+def test_removed_settings_and_notifications_preserve_history_and_login_security(client):
     browser, database = client
-    with sqlite3.connect(database) as db:
-        db.execute("INSERT INTO users (id, login_name, password_hash, role) VALUES (?, ?, ?, 'admin')",
-                   ("second-admin", "second-admin", password_hash.hash("synthetic-second-password")))
     hr_id, admin_headers = create_hr(browser)
-    with TestClient(browser.app) as other, TestClient(browser.app) as hr:
-        other_headers = login(other, "second-admin", "synthetic-second-password")
-        login(hr, "hr", "synthetic-hr-password")
-        assert hr.get("/api/admin/notifications").status_code == 403
-        for _ in range(5):
-            assert hr.post("/api/auth/login", json={
-                "login_name": "private@example.test", "password": "wrong",
-            }).status_code == 401
-        assert browser.patch(f"/api/admin/hr-users/{hr_id}", headers=admin_headers,
-                             json={"is_active": False}).status_code == 200
-        first = browser.get("/api/admin/notifications").json()
-        second = other.get("/api/admin/notifications").json()
-        assert [item["kind"] for item in first].count("LOGIN_BACKOFF") == 1
-        assert [item["kind"] for item in first].count("ACCOUNT_CHANGED") == 2
-        assert len(second) == len(first)
-        assert "private@example.test" not in str(first)
-        first_id = first[0]["id"]
-        second_id = second[0]["id"]
-        assert other.patch(f"/api/admin/notifications/{first_id}", headers=other_headers,
-                           json={"is_read": True}).status_code == 404
-        assert browser.patch(f"/api/admin/notifications/{first_id}", headers=admin_headers,
-                             json={"is_read": True}).json()["is_read"] is True
-        assert other.get("/api/admin/notifications").json()[0]["is_read"] is False
-        assert browser.patch(f"/api/admin/notifications/{first_id}", headers=admin_headers,
-                             json={"is_read": False}).json()["is_read"] is False
-        assert second_id != first_id
+    with sqlite3.connect(database) as db:
+        db.execute("UPDATE platform_settings SET default_theme = 'dark'")
+        admin_id = db.execute("SELECT id FROM users WHERE role = 'admin'").fetchone()[0]
+        event_id = db.execute("SELECT id FROM audit_events WHERE action = 'HR_CREATED'").fetchone()[0]
+        db.execute("INSERT INTO notifications (id, recipient_user_id, event_id, kind, created_at) "
+                   "VALUES ('old', ?, ?, 'ACCOUNT_CHANGED', '2026-01-01')", (admin_id, event_id))
+    assert browser.get("/api/admin/settings").status_code == 404
+    assert browser.patch("/api/admin/settings", headers=admin_headers, json={}).status_code in (404, 405)
+    assert browser.get("/api/admin/notifications").status_code == 404
+    assert browser.patch("/api/admin/notifications/old", headers=admin_headers, json={}).status_code in (404, 405)
+    assert browser.patch(f"/api/admin/hr-users/{hr_id}", headers=admin_headers,
+                         json={"is_active": False}).status_code == 200
+    for _ in range(5):
+        assert browser.post("/api/auth/login", json={"login_name": "missing", "password": "wrong"}).status_code == 401
+    assert browser.post("/api/auth/login", json={"login_name": "missing", "password": "wrong"}).status_code == 429
+    assert browser.get("/api/auth/me").json()["default_theme"] == "system"
+    with sqlite3.connect(database) as db:
+        assert db.execute("SELECT count(*) FROM notifications").fetchone()[0] == 1
+        assert db.execute("SELECT default_theme FROM platform_settings").fetchone()[0] == "dark"
 
 
 def test_login_and_csrf_errors(client):
@@ -781,7 +794,7 @@ def test_saved_jobs_are_private_and_removed_with_deleted_jobs(client):
     browser, _ = client
     _, admin_headers = create_hr(browser)
     assert browser.post("/api/admin/hr-users", headers=admin_headers, json={
-        "login_name": "second-hr", "password": "synthetic-second-password",
+        "login_name": "second-hr", "password": "synthetic-second-password", "real_name": "Second HR",
     }).status_code == 201
     assert browser.get("/api/jobs/saved").status_code == 403
     headers = login(browser, "hr", "synthetic-hr-password")
@@ -815,7 +828,7 @@ def test_shared_jobs_and_stale_edit_across_hr_sessions(client):
     browser, _ = client
     _, admin_headers = create_hr(browser)
     assert browser.post("/api/admin/hr-users", headers=admin_headers, json={
-        "login_name": "second-hr", "password": "synthetic-second-password",
+        "login_name": "second-hr", "password": "synthetic-second-password", "real_name": "Second HR",
     }).status_code == 201
     first_headers = login(browser, "hr", "synthetic-hr-password")
     payload = {"title": "Shared job", "skills": job_skills(browser, "Python"), "min_experience_years": 0, "max_experience_years": 1}

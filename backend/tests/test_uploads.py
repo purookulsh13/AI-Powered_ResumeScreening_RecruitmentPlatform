@@ -708,7 +708,7 @@ def workspace(tmp_path, monkeypatch):
         client.post("/api/auth/login", json={"login_name": "admin", "password": "synthetic-admin-password"})
         admin_headers = {"X-XSRF-TOKEN": client.cookies["XSRF-TOKEN"]}
         client.post("/api/admin/hr-users", headers=admin_headers, json={
-            "login_name": "hr", "password": "synthetic-hr-password",
+            "login_name": "hr", "password": "synthetic-hr-password", "real_name": "Synthetic HR",
         })
         client.post("/api/auth/login", json={"login_name": "hr", "password": "synthetic-hr-password"})
         headers = {"X-XSRF-TOKEN": client.cookies["XSRF-TOKEN"]}

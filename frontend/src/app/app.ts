@@ -17,6 +17,9 @@ interface HRUser {
   id: string;
   login_name: string;
   is_active: boolean;
+  real_name: string | null;
+  role: 'hr';
+  last_activity: string | null;
 }
 
 interface AdminJob {
@@ -39,10 +42,15 @@ interface AuditEvent {
   target_id: string | null;
   changes: Record<string, string | boolean | string[]>;
   created_at: string;
+  person: string;
+  action_label: string;
+  item: string;
+  change_label: string;
 }
 
 interface AdminOverview {
   counts: { active_hr: number; inactive_hr: number; jobs: number; applications: number };
+  hr_candidates: { id: string; real_name: string | null; candidate_count: number }[];
   recent_activity: AuditEvent[];
 }
 
@@ -64,23 +72,6 @@ interface HiredPerson {
   job: string;
   marked_hired_by: string | null;
   hired_at: string | null;
-}
-
-interface AdminSettings {
-  default_theme: Theme;
-  version: number;
-  session_seconds: number;
-  upload_limit_bytes: number;
-}
-
-interface AdminNotification {
-  id: string;
-  kind: 'ACCOUNT_CHANGED' | 'LOGIN_BACKOFF';
-  event_action: string;
-  actor_user_id: string | null;
-  target_id: string | null;
-  created_at: string;
-  is_read: boolean;
 }
 
 interface PersonalAnalytics {
@@ -240,7 +231,7 @@ interface UploadRow {
 }
 
 type Section = 'dashboard' | 'jobs' | 'saved' | 'upload' | 'applications' | 'status' | 'profile';
-type AdminSection = 'overview' | 'users' | 'jobs' | 'audit' | 'reports' | 'admin-settings' | 'notifications' | 'profile';
+type AdminSection = 'overview' | 'users' | 'jobs' | 'audit' | 'reports' | 'profile';
 type Theme = 'light' | 'dark' | 'system';
 
 @Component({
@@ -270,7 +261,13 @@ export class App implements OnInit {
   loginPassword = '';
   newLoginName = '';
   newPassword = '';
+  newRealName = '';
+  hrSearch = '';
+  hrFormOpen = false;
+  editingHrId: string | null = null;
+  editingHrName = '';
   hrUsers: HRUser[] = [];
+  hrUsersFailed = false;
   adminOverview: AdminOverview | null = null;
   adminOverviewLoading = false;
   adminOverviewFailed = false;
@@ -284,15 +281,6 @@ export class App implements OnInit {
   hiredFailed = false;
   hiredPeople: HiredPerson[] = [];
   private hiredRequest = 0;
-  adminSettings: AdminSettings | null = null;
-  settingsDraft: Theme = 'system';
-  settingsLoading = false;
-  settingsFailed = false;
-  private settingsRequest = 0;
-  notifications: AdminNotification[] = [];
-  notificationsLoading = false;
-  notificationsFailed = false;
-  private notificationsRequest = 0;
   adminJobs: AdminJob[] = [];
   adminJobsLoading = false;
   adminJobsFailed = false;
@@ -304,10 +292,13 @@ export class App implements OnInit {
   auditAction = '';
   auditFrom = '';
   auditTo = '';
+  auditPage = 0;
+  auditHasNext = false;
+  readonly auditPageSize = 25;
   readonly auditActions = ['LOGIN_SUCCESS', 'LOGIN_FAILED', 'LOGIN_BLOCKED', 'HR_CREATED',
     'HR_ACTIVATED', 'HR_DEACTIVATED', 'JOB_CREATED', 'JOB_UPDATED', 'JOB_DELETED',
     'JOB_ARCHIVED', 'JOB_RESTORED', 'RESUME_UPLOADED', 'STATUS_CHANGED', 'SETTINGS_UPDATED',
-    'HIRED_LIST_VIEWED'];
+    'HIRED_LIST_VIEWED', 'HR_NAME_UPDATED'];
   jobs: Job[] = [];
   jobsFailed = false;
   jobSearch = '';
@@ -439,14 +430,13 @@ export class App implements OnInit {
         this.reportsRequest++;
         this.reportsLoading = false;
         this.reportsFailed = false;
-        this.adminSettings = null;
-        this.settingsRequest++;
-        this.settingsLoading = false;
-        this.settingsFailed = false;
-        this.notifications = [];
-        this.notificationsRequest++;
-        this.notificationsLoading = false;
-        this.notificationsFailed = false;
+        this.newRealName = '';
+        this.newPassword = '';
+        this.newLoginName = '';
+        this.hrSearch = '';
+        this.hrFormOpen = false;
+        this.editingHrId = null;
+        this.editingHrName = '';
         this.adminJobs = [];
         this.adminJobsLoading = false;
         this.adminJobsFailed = false;
@@ -520,93 +510,6 @@ export class App implements OnInit {
     if (section === 'jobs') this.loadAdminJobs();
     if (section === 'audit') this.loadAudit();
     if (section === 'reports') this.loadReports();
-    if (section === 'admin-settings') this.loadAdminSettings();
-    if (section === 'notifications') this.loadNotifications();
-  }
-
-  loadNotifications(): void {
-    const requestId = ++this.notificationsRequest;
-    this.error = '';
-    this.notificationsLoading = true;
-    this.notificationsFailed = false;
-    this.http.get<AdminNotification[]>('/api/admin/notifications').subscribe({
-      next: (notifications) => {
-        if (requestId !== this.notificationsRequest) return;
-        this.notifications = notifications;
-        this.notificationsLoading = false;
-        this.changeDetector.markForCheck();
-      },
-      error: (error: HttpErrorResponse) => {
-        if (requestId !== this.notificationsRequest) return;
-        this.notificationsLoading = false;
-        this.notificationsFailed = true;
-        this.showError(error);
-      },
-    });
-  }
-
-  setNotificationRead(notification: AdminNotification): void {
-    this.begin();
-    this.http.patch<AdminNotification>(`/api/admin/notifications/${notification.id}`, {
-      is_read: !notification.is_read,
-    }).subscribe({
-      next: (updated) => {
-        this.notifications = this.notifications.map((item) => item.id === updated.id ? updated : item);
-        this.busy = false;
-        this.changeDetector.markForCheck();
-      },
-      error: (error: HttpErrorResponse) => this.showError(error),
-    });
-  }
-
-  notificationLabel(notification: AdminNotification): string {
-    if (notification.kind === 'LOGIN_BACKOFF') return 'Repeated failed sign-ins';
-    const labels: Record<string, string> = {
-      HR_CREATED: 'HR account created', HR_ACTIVATED: 'HR account activated',
-      HR_DEACTIVATED: 'HR account deactivated',
-    };
-    return labels[notification.event_action] ?? 'HR account changed';
-  }
-
-  loadAdminSettings(): void {
-    const requestId = ++this.settingsRequest;
-    this.error = '';
-    this.stale = false;
-    this.settingsLoading = true;
-    this.settingsFailed = false;
-    this.http.get<AdminSettings>('/api/admin/settings').subscribe({
-      next: (settings) => {
-        if (requestId !== this.settingsRequest) return;
-        this.adminSettings = settings;
-        this.settingsDraft = settings.default_theme;
-        this.settingsLoading = false;
-        this.changeDetector.markForCheck();
-      },
-      error: (error: HttpErrorResponse) => {
-        if (requestId !== this.settingsRequest) return;
-        this.settingsLoading = false;
-        this.settingsFailed = true;
-        this.showError(error);
-      },
-    });
-  }
-
-  saveAdminSettings(): void {
-    if (!this.adminSettings || this.busy) return;
-    this.begin();
-    this.http.patch<AdminSettings>('/api/admin/settings', {
-      default_theme: this.settingsDraft, expected_version: this.adminSettings.version,
-    }).subscribe({
-      next: (settings) => {
-        this.adminSettings = settings;
-        this.settingsDraft = settings.default_theme;
-        this.busy = false;
-        this.success = 'Default theme saved.';
-        this.applyDefaultTheme(settings.default_theme);
-        this.changeDetector.markForCheck();
-      },
-      error: (error: HttpErrorResponse) => this.showError(error),
-    });
   }
 
   loadReports(): void {
@@ -715,8 +618,10 @@ export class App implements OnInit {
     });
   }
 
-  loadAudit(): void {
+  loadAudit(resetPage = true): void {
+    if (resetPage) this.auditPage = 0;
     let params = new HttpParams();
+    params = params.set('limit', this.auditPageSize + 1).set('offset', this.auditPage * this.auditPageSize);
     if (this.auditActor) params = params.set('actor_id', this.auditActor);
     if (this.auditAction) params = params.set('action', this.auditAction);
     if (this.auditFrom) params = params.set('date_from', this.auditFrom);
@@ -728,7 +633,8 @@ export class App implements OnInit {
     this.http.get<AuditEvent[]>('/api/admin/audit', { params }).subscribe({
       next: (events) => {
         if (requestId !== this.auditRequest) return;
-        this.auditEvents = events;
+        this.auditHasNext = events.length > this.auditPageSize;
+        this.auditEvents = events.slice(0, this.auditPageSize);
         this.auditLoading = false;
         this.changeDetector.markForCheck();
       },
@@ -749,8 +655,13 @@ export class App implements OnInit {
     this.loadAudit();
   }
 
-  auditChanges(event: AuditEvent): string {
-    return JSON.stringify(event.changes);
+  changeAuditPage(delta: number): void {
+    this.auditPage += delta;
+    this.loadAudit(false);
+  }
+
+  actionLabel(action: string): string {
+    return action.toLowerCase().replaceAll('_', ' ');
   }
 
   loadAdminJobs(): void {
@@ -789,9 +700,10 @@ export class App implements OnInit {
 
   loadHR(): void {
     this.workspaceLoading = true;
+    this.hrUsersFailed = false;
     this.http.get<HRUser[]>('/api/admin/hr-users').subscribe({
       next: (users) => { this.changeDetector.markForCheck(); this.hrUsers = users; this.workspaceLoading = false; },
-      error: (error: HttpErrorResponse) => { this.workspaceLoading = false; this.showError(error); },
+      error: (error: HttpErrorResponse) => { this.workspaceLoading = false; this.hrUsersFailed = true; this.showError(error); },
     });
   }
 
@@ -800,11 +712,14 @@ export class App implements OnInit {
     this.http.post('/api/admin/hr-users', {
       login_name: this.newLoginName,
       password: this.newPassword,
+      real_name: this.newRealName,
     }).subscribe({
       next: () => {
         this.changeDetector.markForCheck();
         this.newLoginName = '';
         this.newPassword = '';
+        this.newRealName = '';
+        this.hrFormOpen = false;
         this.busy = false;
         this.success = 'HR account created.';
         this.loadHR();
@@ -814,6 +729,7 @@ export class App implements OnInit {
   }
 
   setActive(account: HRUser, active: boolean): void {
+    if (!active && !window.confirm(`Deactivate ${account.real_name || account.login_name}?`)) return;
     this.begin();
     this.http.patch(`/api/admin/hr-users/${account.id}`, { is_active: active }).subscribe({
       next: () => {
@@ -821,6 +737,30 @@ export class App implements OnInit {
         this.busy = false;
         this.success = active ? 'HR account activated.' : 'HR account deactivated.';
         this.loadHR();
+      },
+      error: (error: HttpErrorResponse) => this.showError(error),
+    });
+  }
+
+  get filteredHrUsers(): HRUser[] {
+    const search = this.hrSearch.trim().toLocaleLowerCase();
+    return this.hrUsers.filter((account) => (account.real_name || '').toLocaleLowerCase().includes(search));
+  }
+
+  initials(name: string | null): string {
+    return name ? name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() : '?';
+  }
+
+  saveHrName(account: HRUser): void {
+    this.begin();
+    this.http.patch(`/api/admin/hr-users/${account.id}`, { real_name: this.editingHrName }).subscribe({
+      next: () => {
+        this.editingHrId = null;
+        this.editingHrName = '';
+        this.busy = false;
+        this.success = 'HR name updated.';
+        this.loadHR();
+        this.changeDetector.markForCheck();
       },
       error: (error: HttpErrorResponse) => this.showError(error),
     });
@@ -1779,6 +1719,7 @@ export class App implements OnInit {
     this.busy = false;
     if (error.status === 401 && this.user) {
       this.hideHiredList();
+      this.newPassword = '';
       this.user = null;
       this.error = 'Your session has ended. Please sign in again.';
       return;
