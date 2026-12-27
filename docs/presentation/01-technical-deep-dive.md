@@ -1,23 +1,22 @@
 # Technical deep dive
 
-**Target: 9 minutes 20 seconds.** Times include screen transitions.
+**Target: 9 minutes 55 seconds.** Times include screen transitions. Use the linked files
+to support the explanation; do not display configuration files, keys or passwords.
 
-## 1. Opening: the problem (0:50)
+## 1. Opening: the problem (0:35)
 
 **Show on screen:** Synthetic HR dashboard and a synthetic application review.
 
 **Say:**
 
-> When an HR team has a job opening and a pile of resumes, finding relevant skills is
-> slow, and an unexplained AI answer is hard to trust. I built this local recruitment
-> workspace to organize applications and show what the resume actually says. It does not
-> hire or reject anyone. HR reviews the evidence and makes the decision.
+> A resume screening tool should save HR time without making the hiring decision.
+> My application organizes applications, compares skills and shows the resume evidence
+> behind a result. HR checks the evidence and decides what to do.
 >
-> The key design choice is to separate the AI's suggestions from checks written in code.
-> I will follow one resume through the system, then explain the privacy boundaries,
-> failure cases and tests. The data in this presentation is synthetic.
+> I will follow a synthetic resume through the system, separating what Gemini does from
+> what the application checks using fixed code.
 
-## 2. Architecture and technology (1:15)
+## 2. Architecture and technology (1:20)
 
 **Show on screen:** This diagram and the
 [architecture section](../../README.md#architecture-and-technology).
@@ -42,43 +41,50 @@ records          served through API    extraction and matching
 
 **Say:**
 
-> Angular provides the interface and sends API calls through the local development proxy.
-> FastAPI owns the workflow, authorization and validation. SQLite persists records, and
-> PDF files stay in a private local directory. The backend calls Gemini with resume text;
-> the browser never needs the provider credential. If a skill search has no catalog
-> result, an AI suggestion can also be requested using only the typed term; HR must
-> confirm it before it is saved.
+> I think of the architecture in three parts. Angular is the frontend: the screens and
+> forms that HR and Admin use. FastAPI is the backend: it receives requests, checks
+> permissions and carries out the workflow. SQLite is the database: it keeps the
+> records after the app closes. PDF files are stored separately in a private local folder.
 >
-> These choices fit the approved local-first design. SQLite avoids a separate database
-> server, but it and local files are not a complete hosted deployment. A managed database
-> and persistent object storage would be deployment alternatives, not features I have
-> implemented. The spec fixes Angular, FastAPI, SQLite and Gemini; I have not benchmarked
-> alternative frameworks or AI providers. The app uses pypdf rather than OCR, so it cannot
-> read text from image-only scans.
+> The browser sends requests through a local development proxy to the backend. The backend
+> reads the PDF with pypdf and calls Gemini with resume text; the browser never needs the
+> provider credential. Gemini can also suggest an unknown skill using the typed search
+> term. HR must confirm a suggestion before it is saved.
+>
+> This stack fits the approved local-first design. SQLite needs no separate database
+> server, but local files and SQLite are not a complete hosted deployment. A managed
+> database and persistent object storage are alternatives for deployment, not features
+> I have implemented. I have not benchmarked other frameworks or AI providers.
 
-## 3. Data, API and access (1:05)
+## 3. Data, API and access (1:30)
 
 **Show on screen:** The data-model table in the
 [project README](../../README.md#data-model) and
-[API dependencies](../../backend/app/api/dependencies.py).
+[API dependencies](../../backend/app/api/dependencies.py) and
+[authentication endpoints](../../backend/app/api/auth.py).
 
 **Say:**
 
-> Jobs have requirements and experience ranges. Candidates link to job applications,
-> and each application has a resume, extraction attempts, separate HR corrections,
-> matching results, summaries and status history. Other tables support accounts, sessions,
-> access requests and audit events. This separation matters: a retry can add a new
-> extraction without silently replacing HR corrections.
+> A job stores its required skills and experience range. A candidate links to an
+> application for a job; the application links to its resume, extraction attempts,
+> corrections, comparisons, summary and status history. Other tables store accounts,
+> sessions, access requests and audit events.
 >
-> A prospective HR user submits a request; it stays pending until an Admin confirms and
-> approves it. The public response does not reveal whether an otherwise valid request is
-> a duplicate. The server validates allowed email domains and rate-limits submissions.
-> Sign-in creates a server-side session and cookies. Protected changes require an XSRF
-> token, and backend role checks guard routes and PDF downloads. Admin and HR access are
-> different; the Admin reports include a narrowly scoped, audited hired list, not general
-> candidate-profile access.
+> Keeping corrections separate matters: if HR corrects a name and retries extraction,
+> the retry must not silently replace that correction. The latest extraction and the
+> effective HR-corrected profile are distinguishable.
+>
+> An API is the set of routes the screen uses to ask the backend to do work. For example,
+> one route uploads an application for a job; another returns its PDF. Every protected
+> route checks the session and role on the server, including the PDF route.
+>
+> A prospective HR user requests access and cannot sign in while pending. An Admin
+> approves or rejects the request. The server checks allowed email domains, limits
+> request attempts and returns the same public response for an otherwise valid duplicate.
+> Sign-in uses a server-side session; protected changes also require an XSRF token.
+> Admin has a limited, audited hired report, not general candidate-review access.
 
-## 4. PDF-to-extraction pipeline (1:10)
+## 4. PDF-to-extraction pipeline (1:45)
 
 **Show on screen:** [PDF processing](../../backend/app/services/pdf_processing.py),
 [upload endpoint](../../backend/app/api/applications.py) and
@@ -86,45 +92,52 @@ records          served through API    extraction and matching
 
 **Say:**
 
-> HR picks a job and uploads a PDF. The backend checks the extension, content type,
-> file signature and size, then pypdf reads its text. Empty, encrypted or corrupt files
-> produce explicit errors. A valid scan with no readable text is kept for manual entry,
-> but there is no OCR.
+> First, HR chooses a job and uploads a PDF. The backend checks its file extension,
+> content type, PDF signature and size; the limit is 20 megabytes. Pypdf then extracts
+> text. Empty, encrypted and corrupt PDFs produce explicit errors. A valid image-only
+> scan is retained for manual entry, but there is no OCR to read the image.
 >
-> For readable text, Gemini is asked for only name, email, phone, stated total years of
-> experience and skills. The prompt marks the resume as untrusted data, tells the model
-> to ignore instructions inside it and asks it not to fill gaps. The backend supplies a
-> JSON schema and validates the response with Pydantic. A prompt is not a guarantee
-> against malicious input or incorrect output, so the subsequent checks still matter.
+> Next comes the AI step. The extraction prompt tells Gemini to return only name, email,
+> phone, explicitly stated total experience and skills. If a field is not stated, the
+> prompt asks for an empty value rather than a guess. For total experience, it also asks
+> for a supporting excerpt and excludes ambiguous ranges.
 >
-> The resume and application are saved even when extraction fails. The interface exposes
-> the failure and allows HR to retry or enter details manually.
+> The resume is treated as untrusted data: the prompt tells Gemini to ignore instructions
+> inside it. The app supplies a JSON schema, which is like a form describing the expected
+> fields and types. Pydantic validates the returned structure and rejects extra fields.
+> Code then checks extracted values against resume text; unsupported total experience is
+> cleared. Schema validation checks the shape, not whether every answer is true.
+>
+> An AI failure does not by itself discard an accepted resume. HR sees the failure and
+> can retry or enter details. A prompt and these checks reduce risk; they do not guarantee
+> immunity to malicious text or eliminate extraction errors.
 
-## 5. Matching and evidence (1:25)
+## 5. Matching and evidence (1:50)
 
 **Show on screen:** [Matching prompt and validation](../../backend/app/services/matching.py)
 and [evidence checks](../../backend/app/services/evidence.py).
 
 **Say:**
 
-> After a readable upload, the backend runs a comparison against the job's skills.
-> Gemini receives the full extracted resume text, required skills and known aliases.
-> Its prompt asks for one result per skill, a supporting quote, and no score, ranking or
-> hiring recommendation. The response is schema-validated and checked for missing or
-> invalid results.
+> After a readable upload, the backend compares the resume with the job's skills, even
+> if the profile is incomplete. Gemini receives the full extracted text, required skill
+> names and catalog aliases. It is asked for one result per skill and a supporting quote,
+> not a score, ranking or hiring recommendation. Code validates the response and rejects
+> missing or invalid results.
 >
-> Fixed code then checks the proposed quote against the extracted text and checks that
-> the skill or an allowed alias appears as a whole term. Matching normalizes case and
-> whitespace; the displayed source line comes from the resume text. A quote that cannot
-> be substantiated is unverified, not proof. Ambiguous aliases also require HR review.
-> The code can reject an AI response that says a skill was not found when its own
-> catalog search finds a verified occurrence.
+> Here is the important difference between an AI claim and verified evidence. Suppose
+> Gemini says Python is matched and supplies a quote. Fixed code searches for that quote
+> in the extracted resume text and checks that it includes the skill or an allowed alias
+> as a whole term. It normalizes case and whitespace and returns the original source line.
+> If the quote cannot be substantiated, the match is unverified. Ambiguous aliases also
+> need HR review. If the AI says a skill is missing but catalog search finds a verified
+> occurrence, the app rejects that response and asks for a retry.
 >
-> “Not found in resume” is deliberately different from saying the person lacks a skill.
-> The must-have label is computed in code from current verified results; unresolved,
-> outdated or unreadable results produce “Cannot verify.” HR can open the PDF and check
-> the context. These checks improve traceability but do not prove that the resume itself
-> is accurate or that extraction always preserves the right reading order.
+> The must-have label is computed by code from current results: all found, some missing,
+> or cannot verify. Missing means “not found in resume,” not that the person lacks the
+> skill. Unreadable, outdated or unresolved evidence leads to “Cannot verify.” HR can
+> open the PDF and check context. A verified text occurrence does not prove a candidate
+> has that skill, and PDF reading order can still be imperfect.
 
 ## 6. Fixed logic, failures and concurrency (1:25)
 
@@ -134,25 +147,23 @@ and [evidence checks](../../backend/app/services/evidence.py).
 
 **Say:**
 
-> The experience label, must-have label and evaluation summary are fixed application
-> code, not an AI narrative. The summary uses current match results and their verified
-> source lines; a complete profile and current comparison are required before it can
-> be generated. HR corrections are marked separately from original extraction. If
-> inputs change, existing analysis can be marked outdated and must be rerun.
+> Fixed code compares stated or HR-entered experience with the job range and builds the
+> evaluation summary. The summary uses current match results and verified source lines;
+> it is not a new AI-written narrative. A complete profile and current comparison are
+> required. Changed inputs can make analysis outdated, so HR must rerun it.
 >
-> The app also has an optional, explicitly opened suggested review order based on
-> configured skill weights and verified matches. It is decision support, not a final
-> hiring ranking; unresolved applications remain separately visible. No AI output or
-> score changes an application status.
+> The optional suggested review order is also calculated in code from skill weights and
+> verified matches. It is off by default, does not use experience, and keeps unresolved
+> applications separately visible. It is not a final hiring ranking. Only HR changes status.
 >
-> For competing operations, a time-limited per-application analysis lock prevents
-> overlapping matching and summary work. Version checks protect edits, and input
-> snapshots identify results made stale by changes during analysis. SQLite transactions
-> protect decisions such as approving an access request. If a service call fails or
-> reaches its quota, the app reports the problem rather than presenting a fabricated
-> success. An uncertain upload needs checking before retrying.
+> Concurrency means two actions happening at the same time. A time-limited lock prevents
+> matching and summary generation from overlapping for one application. Version checks
+> reject stale edits, and input snapshots can mark results outdated if the job changes
+> during analysis. SQLite transactions protect operations such as request approval.
+> Service failures and quota errors are reported; an uncertain upload should be checked
+> before retrying.
 
-## 7. Security, tests and close (2:10)
+## 7. Security, tests and close (1:30)
 
 **Show on screen:** [Backend tests](../../backend/tests),
 [frontend tests](../../frontend/src/app/app.spec.ts), and the
@@ -160,24 +171,84 @@ and [evidence checks](../../backend/app/services/evidence.py).
 
 **Say:**
 
-> The system is for local use with synthetic data. Resume text is sent to Gemini for
-> extraction and matching, so I would not describe this as an offline or zero-disclosure
-> system. The backend keeps credentials out of the frontend, hashes account passwords,
-> limits access requests and uses role checks. Audit records are designed to avoid resume
-> content and sensitive request values. Rate limiting uses the direct peer address; trusted
-> reverse-proxy support is not implemented.
+> Resume text is sent to Gemini for extraction and matching, so this is not an offline
+> or zero-disclosure system. For this project I use synthetic data only. Passwords are
+> hashed, the provider credential stays on the backend, and audit records are designed
+> to avoid resume content and sensitive request values. Access-request limiting uses the
+> direct peer address; trusted reverse-proxy support is not implemented.
 >
-> The backend tests cover cases including invalid PDFs, scanned documents, evidence
-> verification, duplicate email handling, permissions, stale results and concurrent
-> operations. Frontend tests exercise components and workflows. The recorded project
-> verification reports 142 backend tests and 75 frontend tests passing, and a production
-> build passing with bundle and component CSS budget warnings. Those are the recorded
-> results, not a fresh run for this presentation. Automated AI tests mock Gemini.
+> Backend tests cover evidence, invalid PDFs, duplicate email handling, permissions,
+> stale results and concurrency. Frontend tests cover components and workflows. The
+> project records 142 backend tests and 75 frontend tests passing, and a successful build
+> with budget warnings. These are recorded results, not a new run for this presentation.
+> Automated AI tests mock Gemini, so they do not prove live accuracy.
 >
-> The biggest remaining check is a real synthetic-data run against the configured
-> Gemini service, including the complete review and filter journey. Direct correction
-> of a skill-match result and embedding-based retrieval are not implemented. The project
-> also documents dependency alerts and deployment limitations. My next step is to verify
-> the live workflow, address the reported risks and assess extraction quality with a
-> broader synthetic set. Until then, I present this as assistive software, not an
-> automated hiring system.
+> Direct correction of a skill-match result and embedding-based retrieval are not built.
+> My next step is a complete synthetic live-AI and filter walkthrough, followed by review
+> of the documented dependency and deployment risks. I present the app as decision
+> support, not an automated hiring system.
+
+## Optional deeper explanations
+
+These are additional talking points to insert into the relevant section or use for
+questions. Their times are **not included** in the 9:55 main script.
+
+### A. Why validate AI output? (0:40)
+
+**Show on screen:** [Extraction schema](../../backend/app/schemas.py) and
+[extraction service](../../backend/app/services/extraction.py).
+
+**Say:**
+
+> A schema defines what a valid answer looks like: for example, skills must be a list,
+> and the model must not add unexpected fields. That lets code reject malformed output
+> instead of passing arbitrary text to the rest of the app.
+>
+> But a well-formed answer can still be wrong. I therefore check extracted values against
+> the resume text and ask HR to review them. A prompt tells the model not to follow
+> instructions in the resume, but it is not a security guarantee.
+
+### B. How do aliases and source lines work? (0:45)
+
+**Show on screen:** [Skill catalog](../../backend/app/services/skills.py) and
+[evidence checks](../../backend/app/services/evidence.py).
+
+**Say:**
+
+> A catalog stores canonical skill names and known variants. For example, JavaScript
+> has the alias JS. When Gemini proposes a match, code checks that the quote occurs in
+> the extracted text and contains the skill or a permitted variant. It then displays
+> the original resume line, not an invented explanation.
+>
+> Some short aliases have multiple meanings. Those need HR review rather than being
+> treated as verified proof. A matching word alone cannot establish proficiency.
+
+### C. How are duplicate uploads handled? (0:45)
+
+**Show on screen:** [Upload endpoint](../../backend/app/api/applications.py) and
+[upload queue](../../frontend/src/app/app.ts).
+
+**Say:**
+
+> There are two different checks. In the upload queue, selecting a file with the same
+> name, size and modification time does not add it again. On the backend, a
+> source-verified extracted email can link to an existing candidate. The same candidate
+> and job is blocked, as is another open application.
+>
+> This is not content-based duplicate detection. A resume with no verified email may
+> still create a duplicate, so HR must review the records.
+
+### D. What happens when two people work at once? (0:45)
+
+**Show on screen:** [Analysis locks and snapshots](../../backend/app/db.py) and
+[application endpoints](../../backend/app/api/applications.py).
+
+**Say:**
+
+> Imagine one person starts a comparison while another changes the job requirements.
+> The system saves a snapshot of the inputs used for analysis and can label the result
+> outdated when those inputs change. HR can then run the comparison again.
+>
+> A per-application analysis lock limits overlapping analysis, and version checks reject
+> stale edits. If a lock expires, the old analysis cannot publish using that expired
+> ownership. Tests cover these cases, although tests cannot prove every race is impossible.
