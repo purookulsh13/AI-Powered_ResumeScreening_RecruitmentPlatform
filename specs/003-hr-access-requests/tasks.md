@@ -13,6 +13,13 @@ description: "Implementation tasks for HR access requests"
 prerequisites. `[US1]`, `[US2]` and `[US3]` refer to the three specification stories.
 Tests use synthetic data, existing tools and no live AI calls; no new libraries are permitted.
 
+## Approved synthetic-demo change
+
+- [X] Add an opt-in shared access-request limit, keep the default fail-closed proxy protection,
+  and display and document the demo limitation.
+- [X] Test the shared limit, storage failure, default protection and warning. Live Render
+  deployment remains unverified.
+
 ## Phase 1: Setup
 
 - [X] T001 Before any migration or backend startup that may migrate, back up the existing database configured for `backend/app/db.py` outside the repository and verify the backup's SQLite integrity; stop and report if backup or integrity verification fails. Do not expose configuration values.

@@ -58,6 +58,11 @@ def configure_privacy_logging() -> None:
 def create_app(path: Path | None = None) -> FastAPI:
     configure_privacy_logging()
     proxy_networks = trusted_proxy_networks()
+    demo_limit_setting = os.getenv("DEMO_SHARED_ACCESS_REQUEST_LIMIT", "false").strip().lower()
+    if demo_limit_setting not in ("true", "false"):
+        raise ValueError("DEMO_SHARED_ACCESS_REQUEST_LIMIT must be true or false.")
+    shared_demo_limit = demo_limit_setting == "true"
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         initialize(app.state.database)
@@ -70,7 +75,7 @@ def create_app(path: Path | None = None) -> FastAPI:
     async def safe_errors(request: Request, call_next):
         try:
             if request.method == "POST" and request.url.path == "/api/access-requests":
-                peer = client_address(request, proxy_networks)
+                peer = "shared-demo" if shared_demo_limit else client_address(request, proxy_networks)
                 if peer is None:
                     return JSONResponse(status_code=503, content={
                         "error": {"code": "REQUESTS_UNAVAILABLE", "message": "Access requests are unavailable."}
@@ -123,6 +128,10 @@ def create_app(path: Path | None = None) -> FastAPI:
     @app.get("/api/health")
     def health():
         return {"status": "ok"}
+
+    @app.get("/api/access-request-config")
+    def access_request_config():
+        return JSONResponse({"shared_demo_limit": shared_demo_limit}, headers={"Cache-Control": "no-store"})
 
     return app
 

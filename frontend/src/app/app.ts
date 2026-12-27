@@ -330,6 +330,8 @@ export class App implements OnInit {
   loginName = '';
   loginPassword = '';
   accessRequestOpen = false;
+  accessRequestMode: 'loading' | 'shared' | 'standard' | 'error' = 'loading';
+  private accessRequestConfigVersion = 0;
   accessRequestForm: AccessRequestForm = this.emptyAccessRequest();
   hrSearch = '';
   userTab: 'All' | 'Admins' | 'HR' | 'Pending' = 'All';
@@ -504,7 +506,33 @@ export class App implements OnInit {
     };
   }
 
+  openAccessRequest(): void {
+    this.accessRequestOpen = true;
+    this.error = '';
+    this.success = '';
+    this.loadAccessRequestConfig();
+  }
+
+  loadAccessRequestConfig(): void {
+    const version = ++this.accessRequestConfigVersion;
+    this.accessRequestMode = 'loading';
+    this.http.get<{ shared_demo_limit: boolean }>('/api/access-request-config').subscribe({
+      next: (config) => {
+        if (version !== this.accessRequestConfigVersion) return;
+        this.accessRequestMode = typeof config?.shared_demo_limit === 'boolean'
+          ? (config.shared_demo_limit ? 'shared' : 'standard') : 'error';
+        this.changeDetector.markForCheck();
+      },
+      error: () => {
+        if (version !== this.accessRequestConfigVersion) return;
+        this.accessRequestMode = 'error';
+        this.changeDetector.markForCheck();
+      },
+    });
+  }
+
   submitAccessRequest(): void {
+    if (this.accessRequestMode !== 'shared' && this.accessRequestMode !== 'standard') return;
     this.begin();
     this.http.post<{ message: string }>('/api/access-requests', this.accessRequestForm).subscribe({
       next: (result) => {
@@ -519,6 +547,7 @@ export class App implements OnInit {
   }
 
   cancelAccessRequest(): void {
+    this.accessRequestConfigVersion++;
     this.accessRequestForm = this.emptyAccessRequest();
     this.accessRequestOpen = false;
     this.error = '';

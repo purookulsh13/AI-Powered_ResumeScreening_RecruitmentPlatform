@@ -293,7 +293,8 @@ describe('App', () => {
     fixture.detectChanges();
     http.expectOne('/api/auth/me').flush({}, { status: 401, statusText: 'Unauthorized' });
     const app = fixture.componentInstance;
-    app.accessRequestOpen = true;
+    app.openAccessRequest();
+    http.expectOne('/api/access-request-config').flush({ shared_demo_limit: false });
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
     expect(page.textContent).toContain('Request HR access');
@@ -313,7 +314,8 @@ describe('App', () => {
     request.flush({ message: 'If your request is eligible, it will be reviewed by an administrator.' });
     expect(app.success).toContain('reviewed');
     expect(app.accessRequestForm.password).toBe('');
-    app.accessRequestOpen = true;
+    app.openAccessRequest();
+    http.expectOne('/api/access-request-config').flush({ shared_demo_limit: false });
     app.accessRequestForm.password = 'synthetic-password';
     app.accessRequestForm.password_confirmation = 'synthetic-password';
     app.submitAccessRequest();
@@ -322,6 +324,31 @@ describe('App', () => {
       { status: 503, statusText: 'Unavailable' },
     );
     expect(app.error).toContain('unavailable');
+  });
+
+  it('discloses demo limits and blocks submission until configuration loads', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({}, { status: 401, statusText: 'Unauthorized' });
+    const app = fixture.componentInstance;
+    app.openAccessRequest();
+    app.submitAccessRequest();
+    http.expectNone('/api/access-requests');
+    http.expectOne('/api/access-request-config').flush({}, { status: 503, statusText: 'Unavailable' });
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.textContent).toContain('settings could not be loaded');
+    app.submitAccessRequest();
+    http.expectNone('/api/access-requests');
+    app.loadAccessRequestConfig();
+    http.expectOne('/api/access-request-config').flush({ shared_demo_limit: true });
+    fixture.detectChanges();
+    expect(page.textContent).toContain('access requests share one rate limit');
+    expect(page.textContent).toContain('not production-ready');
+    app.openAccessRequest();
+    http.expectOne('/api/access-request-config').flush({ shared_demo_limit: false });
+    fixture.detectChanges();
+    expect(page.textContent).not.toContain('access requests share one rate limit');
   });
 
   it('lets Admin review access requests only after confirmation', () => {

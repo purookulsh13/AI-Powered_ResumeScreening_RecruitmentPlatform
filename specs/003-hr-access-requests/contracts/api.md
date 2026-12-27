@@ -5,6 +5,10 @@ mutations keep existing session-bound XSRF checks; HR and Admin role checks rema
 
 ## Public access request
 
+`GET /access-request-config` returns
+`{"shared_demo_limit": true}` when the synthetic-demo mode is enabled, otherwise `false`.
+The response must not be cached.
+
 `POST /access-requests` accepts only `full_name`, `work_email`, `phone`, `employee_id`,
 `department`, `designation`, `manager_name`, `manager_email`, `office_location`, `reason`,
 `password` and `password_confirmation`; the final two fields are never echoed or logged.
@@ -22,6 +26,10 @@ are rejected.
   use the peer; `X-Forwarded-For` is accepted only through an explicitly configured chain of
   verified proxy networks, read from the trusted end. `Forwarded` is rejected. Render's actual
   proxy chain and live spoof resistance require manual verification.
+- When synthetic-demo mode is explicitly enabled, instead
+  apply five attempts across all visitors in a rolling ten-minute window before validation,
+  without relying on forwarding headers. Return 429 when the shared limit is exceeded and
+  fail closed if rate-limit storage is unavailable. The default behavior above remains unchanged.
 - A new request and its safe audit event are committed together; do not mask storage or audit
   failures as success. Duplicate responses do not expose which identifier collided.
 

@@ -11,6 +11,11 @@
 **Implemented change**: [Multiple administrators](../004-multi-admin/spec.md)
 extends account management while preserving access-request history. Manual checks remain pending.
 
+**Implemented, live deployment unverified**: An opt-in synthetic-demo mode may use a shared
+access-request rate limit instead of the per-client limit, as specified below. The default
+protection is unchanged. Set `DEMO_SHARED_ACCESS_REQUEST_LIMIT=true` to enable it; an unset value
+or `false` leaves it off.
+
 This change supersedes the Add HR user flow in the
 [Admin workspace specification](../002-admin-workspace-refresh/spec.md). Existing account,
 recruitment, role and privacy requirements otherwise remain in effect.
@@ -42,6 +47,9 @@ an Admin decision.
 5. **Given** invalid input, a non-allowed email domain, unconfigured domains or rate limiting,
    **When** the applicant submits, **Then** no request is saved and a clear, non-enumerating
    error is shown.
+6. **Given** the explicitly enabled synthetic-demo mode, **When** an applicant opens the
+   access-request form, **Then** a visible warning explains that requests share a rate limit
+   and that the deployment is not production-ready.
 
 ### User Story 2 - Review access requests (Priority: P1)
 
@@ -107,8 +115,12 @@ and profile access and editing.
 - No request is accepted when the domain list is missing or empty. Allow only explicitly listed
   exact domains, case-insensitively, without implicit subdomains; this applies to submitted
   work and reporting-manager emails.
-- Apply a limit of five submissions per IP per ten minutes, including duplicate submissions.
-  Do not trust unverified client-provided forwarding headers.
+- By default, apply a limit of five submissions per IP per ten minutes, including duplicate
+  submissions. Do not trust unverified client-provided forwarding headers.
+- In explicitly enabled synthetic-demo mode only, apply five attempts across all visitors in a
+  rolling ten-minute window instead of the per-IP limit, without relying on forwarding headers.
+  One visitor can exhaust the shared allowance for everyone. Requests remain blocked if
+  rate-limit storage fails.
 - New passwords must contain 12–128 characters; phone numbers must contain 7–15 digits and
   may use common formatting. Employee IDs are compared case-insensitively. Names and
   organization fields are limited to 200 characters. Existing passwords remain unchanged.
@@ -132,8 +144,10 @@ and profile access and editing.
   and message for an otherwise valid new request and an existing account or pending duplicate.
 - **FR-005**: Hash passwords using the existing password-hashing mechanism; never store the
   confirmation. Remove the request password hash on rejection.
-- **FR-006**: Apply the specified per-IP rate limit without allowing duplicate submissions
-  to bypass it or trusting unverified forwarding headers.
+- **FR-006**: Apply the specified per-IP rate limit by default without allowing duplicate
+  submissions to bypass it or trusting unverified forwarding headers. Allow the explicitly
+  enabled synthetic-demo mode to use the specified shared limit instead; show a visible warning
+  and document the limitation in the README. This mode is not suitable for production.
 - **FR-007**: Provide Admin-only Pending, Approved and Rejected tabs, safe full request
   details, a pending-count badge and explicit verification confirmation before either decision.
 - **FR-008**: Create one active HR account only on approval; preserve rejection history and

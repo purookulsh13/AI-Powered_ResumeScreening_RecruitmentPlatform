@@ -93,6 +93,7 @@ def test_trusted_proxy_chain_ignores_spoofed_prefix_and_limits_per_client(tmp_pa
 
 
 def test_untrusted_or_unconfigured_proxy_headers_fail_closed(tmp_path, monkeypatch):
+    monkeypatch.delenv("DEMO_SHARED_ACCESS_REQUEST_LIMIT", raising=False)
     monkeypatch.setenv("TRUSTED_PROXY_CIDRS", "198.51.100.10/32")
     app = main.create_app(tmp_path / "test.db")
     with TestClient(app, client=("198.51.100.11", 1234)) as client:
@@ -105,6 +106,64 @@ def test_untrusted_or_unconfigured_proxy_headers_fail_closed(tmp_path, monkeypat
     with TestClient(main.create_app(tmp_path / "production.db"),
                     client=("198.51.100.10", 1234)) as client:
         assert client.post("/api/access-requests").status_code == 503
+
+
+def test_opt_in_demo_limit_is_shared_and_does_not_trust_forwarded_headers(tmp_path, monkeypatch):
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("DEMO_SHARED_ACCESS_REQUEST_LIMIT", "true")
+    monkeypatch.setenv("ALLOWED_EMAIL_DOMAINS", "example.test")
+    monkeypatch.delenv("TRUSTED_PROXY_CIDRS", raising=False)
+    app = main.create_app(tmp_path / "demo.db")
+    with TestClient(app, client=("198.51.100.10", 1234)) as first:
+        config = first.get("/api/access-request-config")
+        assert config.json() == {"shared_demo_limit": True}
+        assert config.headers["cache-control"] == "no-store"
+        payload = {
+            "full_name": "Synthetic Person", "work_email": "person@example.test",
+            "phone": "+1 555 010 1234", "employee_id": "EMP-1",
+            "department": "Recruitment", "designation": "HR",
+            "manager_name": "Synthetic Manager", "manager_email": "manager@example.test",
+            "password": "synthetic-password", "password_confirmation": "synthetic-password",
+        }
+        assert first.post("/api/access-requests", json=payload,
+                          headers={"X-Forwarded-For": "203.0.113.1"}).status_code == 202
+        for number in range(2):
+            assert first.post("/api/access-requests", content="bad json",
+                              headers={"X-Forwarded-For": f"203.0.113.{number + 2}"}).status_code == 422
+    with TestClient(app, client=("198.51.100.11", 5678)) as second:
+        for _ in range(2):
+            assert second.post("/api/access-requests", content="bad json",
+                               headers={"Forwarded": "for=203.0.113.20"}).status_code == 422
+        assert second.post("/api/access-requests", content="bad json",
+                           headers={"X-Forwarded-For": "203.0.113.30"}).status_code == 429
+        with sqlite3.connect(tmp_path / "demo.db") as db:
+            db.execute("UPDATE access_request_attempts SET attempted_at = 0")
+        assert second.post("/api/access-requests", content="bad json").status_code == 422
+
+
+def test_demo_mode_fails_closed_when_limit_storage_fails(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEMO_SHARED_ACCESS_REQUEST_LIMIT", "true")
+    monkeypatch.delenv("TRUSTED_PROXY_CIDRS", raising=False)
+
+    def fail_limit(*_args):
+        raise sqlite3.OperationalError("synthetic failure")
+
+    monkeypatch.setattr(main, "record_access_request_attempt", fail_limit)
+    with TestClient(main.create_app(tmp_path / "failure.db")) as client:
+        assert client.post("/api/access-requests").status_code == 503
+
+
+@pytest.mark.parametrize("setting", [None, "false"])
+def test_demo_mode_defaults_off_and_rejects_invalid_setting(tmp_path, monkeypatch, setting):
+    if setting is None:
+        monkeypatch.delenv("DEMO_SHARED_ACCESS_REQUEST_LIMIT", raising=False)
+    else:
+        monkeypatch.setenv("DEMO_SHARED_ACCESS_REQUEST_LIMIT", setting)
+    with TestClient(main.create_app(tmp_path / "default.db")) as client:
+        assert client.get("/api/access-request-config").json() == {"shared_demo_limit": False}
+    monkeypatch.setenv("DEMO_SHARED_ACCESS_REQUEST_LIMIT", "yes")
+    with pytest.raises(ValueError, match="DEMO_SHARED_ACCESS_REQUEST_LIMIT"):
+        main.create_app()
 
 
 @pytest.mark.parametrize("value", ["not-a-network", "0.0.0.0/0", "::/0"])

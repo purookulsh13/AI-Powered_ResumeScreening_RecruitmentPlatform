@@ -99,9 +99,19 @@
           <label>Password <input name="password" [(ngModel)]="loginPassword" type="password" autocomplete="current-password" required></label>
           <button type="submit" [disabled]="busy">{{ busy ? 'Signing in...' : 'Sign in' }}</button>
         </form>
-        <button type="button" class="secondary" (click)="accessRequestOpen = true; error = ''; success = ''">Request HR access</button>
+        <button type="button" class="secondary" (click)="openAccessRequest()">Request HR access</button>
         } @else {
         <h2>Request HR access</h2>
+        @if (accessRequestMode === 'loading') {
+          <p role="status">Checking access request settings...</p>
+        } @else if (accessRequestMode === 'error') {
+          <p class="notice error" role="alert">Access request settings could not be loaded.
+            <button type="button" class="secondary" (click)="loadAccessRequestConfig()">Retry</button>
+          </p>
+        } @else if (accessRequestMode === 'shared') {
+          <p class="notice error" role="status">Personal demo only: access requests share one rate limit.
+            One visitor can block requests for everyone. This deployment is not production-ready; use synthetic data only.</p>
+        }
         <p>All fields are required unless marked optional. An Admin must approve your request before you can sign in.</p>
         <form #requestForm="ngForm" (ngSubmit)="submitAccessRequest()">
           <label>Full name <input name="full_name" [(ngModel)]="accessRequestForm.full_name" maxlength="200" required></label>
@@ -119,7 +129,7 @@
           @if (accessRequestForm.password_confirmation && accessRequestForm.password !== accessRequestForm.password_confirmation) {
             <p role="alert">Passwords must match.</p>
           }
-          <button type="submit" [disabled]="busy || requestForm.invalid || accessRequestForm.password !== accessRequestForm.password_confirmation">{{ busy ? 'Submitting...' : 'Submit request' }}</button>
+          <button type="submit" [disabled]="busy || accessRequestMode === 'loading' || accessRequestMode === 'error' || requestForm.invalid || accessRequestForm.password !== accessRequestForm.password_confirmation">{{ busy ? 'Submitting...' : 'Submit request' }}</button>
           <button type="button" class="secondary" (click)="cancelAccessRequest()">Back to sign in</button>
         </form>
         }

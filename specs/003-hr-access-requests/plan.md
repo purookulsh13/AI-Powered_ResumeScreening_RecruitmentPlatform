@@ -70,8 +70,10 @@ specs/003-hr-access-requests/         specification and design
    email domains on the server. Apply a shared SQLite rolling limit of five attempts per
    peer address per ten minutes before processing submission bodies, including invalid and
    duplicate requests. Delete expired limiter records; never trust unverified forwarding
-   headers. If the peer address cannot be established, fail closed. Return the same generic
-   accepted response for otherwise valid new and duplicate submissions.
+   headers. If the peer address cannot be established, fail closed, except in the explicitly
+   enabled synthetic-demo mode: it uses the shared limit across all visitors and displays a
+   warning, as specified in [spec.md](./spec.md). Return the same generic accepted response
+   for otherwise valid new and duplicate submissions.
 3. **Atomic review**: Add Admin-only request listing, pending count and configuration status;
    never return password hashes. Require a confirmation flag before an approval or rejection.
    In one write transaction, recheck status and uniqueness, transfer the existing hash into
