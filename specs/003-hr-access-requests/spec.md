@@ -8,6 +8,9 @@
 
 **Input**: Replace Admin-created HR accounts with HR access requests and Admin decisions.
 
+**Implemented change**: [Multiple administrators](../004-multi-admin/spec.md)
+extends account management while preserving access-request history. Manual checks remain pending.
+
 This change supersedes the Add HR user flow in the
 [Admin workspace specification](../002-admin-workspace-refresh/spec.md). Existing account,
 recruitment, role and privacy requirements otherwise remain in effect.

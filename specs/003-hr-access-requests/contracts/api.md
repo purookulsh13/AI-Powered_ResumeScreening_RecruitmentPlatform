@@ -37,6 +37,9 @@ are rejected.
   Existing legacy users remain visible and are labeled as existing, not falsely approved.
   Newly added or changed work and manager emails must match configured domains; existing
   stored values and non-email updates are not blocked by missing configuration.
+- The [multiple-Admin contract](../../004-multi-admin/contracts/api.md) adds an account
+  list and protected role and activation endpoints. Existing HR-only account updates remain
+  compatible and recheck the acting Admin session within the write transaction.
 - When domains are not configured, show the signed-in Admin: set `ALLOWED_EMAIL_DOMAINS`
   in the local `.env`, then restart the backend. Do not return or display domain values.
 

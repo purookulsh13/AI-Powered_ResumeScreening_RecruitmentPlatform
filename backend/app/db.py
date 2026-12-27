@@ -19,6 +19,7 @@ AUDIT_TARGETS = {
     "LOGIN_SUCCESS": "user", "LOGIN_FAILED": "user", "LOGIN_BLOCKED": "user",
     "HR_CREATED": "user", "HR_ACTIVATED": "user", "HR_DEACTIVATED": "user", "HR_NAME_UPDATED": "user",
     "HR_PROFILE_UPDATED": "user", "HR_REQUEST_SUBMITTED": "access_request",
+    "USER_ROLE_CHANGED": "user", "USER_ACTIVATED": "user", "USER_DEACTIVATED": "user",
     "HR_REQUEST_APPROVED": "access_request", "HR_REQUEST_REJECTED": "access_request",
     "JOB_CREATED": "job", "JOB_UPDATED": "job", "JOB_DELETED": "job",
     "JOB_ARCHIVED": "job", "JOB_RESTORED": "job",
@@ -35,6 +36,7 @@ def record_audit(connection: sqlite3.Connection, actor_id: str | None, action: s
         "HR_CREATED": {"is_active": True}, "HR_ACTIVATED": {"is_active": True},
         "HR_DEACTIVATED": {"is_active": False}, "JOB_ARCHIVED": {"is_archived": True},
         "JOB_RESTORED": {"is_archived": False},
+        "USER_ACTIVATED": {"is_active": True}, "USER_DEACTIVATED": {"is_active": False},
     }
     if action not in AUDIT_TARGETS:
         raise ValueError("Invalid audit action")
@@ -51,6 +53,11 @@ def record_audit(connection: sqlite3.Connection, actor_id: str | None, action: s
     elif action == "STATUS_CHANGED":
         valid = (set(changes) == {"old_status", "new_status"}
                  and changes["old_status"] in AUDIT_STATUSES and changes["new_status"] in AUDIT_STATUSES)
+    elif action == "USER_ROLE_CHANGED":
+        valid = (set(changes) == {"old_role", "new_role"}
+                 and changes["old_role"] in {"admin", "hr"}
+                 and changes["new_role"] in {"admin", "hr"}
+                 and changes["old_role"] != changes["new_role"])
     elif action == "SETTINGS_UPDATED":
         valid = set(changes) == {"default_theme"} and changes["default_theme"] in {"light", "dark", "system"}
     else:
@@ -148,6 +155,8 @@ def audit_events(connection: sqlite3.Connection, actor_id: str | None, action: s
         "HR_CREATED": "Created HR account", "HR_ACTIVATED": "Activated HR account",
         "HR_DEACTIVATED": "Deactivated HR account", "HR_NAME_UPDATED": "Updated HR name",
         "HR_PROFILE_UPDATED": "Updated HR profile", "HR_REQUEST_SUBMITTED": "Requested HR access",
+        "USER_ROLE_CHANGED": "Changed account role", "USER_ACTIVATED": "Activated account",
+        "USER_DEACTIVATED": "Deactivated account",
         "HR_REQUEST_APPROVED": "Approved HR access", "HR_REQUEST_REJECTED": "Rejected HR access",
         "JOB_CREATED": "Created job", "JOB_UPDATED": "Updated job", "JOB_DELETED": "Deleted job",
         "JOB_ARCHIVED": "Archived job", "JOB_RESTORED": "Restored job",
@@ -177,8 +186,14 @@ def audit_events(connection: sqlite3.Connection, actor_id: str | None, action: s
             old, new = changes.get("old_status"), changes.get("new_status")
             if old in AUDIT_STATUSES and new in AUDIT_STATUSES:
                 detail = f"Changed status: {old} → {new}"
-        elif row["action"] in {"HR_ACTIVATED", "HR_DEACTIVATED", "HR_CREATED"}:
-            detail = "Active" if row["action"] != "HR_DEACTIVATED" else "Inactive"
+        elif row["action"] in {"HR_ACTIVATED", "HR_DEACTIVATED", "HR_CREATED",
+                               "USER_ACTIVATED", "USER_DEACTIVATED"}:
+            detail = "Inactive" if row["action"] in {"HR_DEACTIVATED", "USER_DEACTIVATED"} else "Active"
+        elif row["action"] == "USER_ROLE_CHANGED":
+            old, new = changes.get("old_role"), changes.get("new_role")
+            names = {"admin": "Admin", "hr": "HR"}
+            if old in names and new in names:
+                detail = f"Changed role: {names[old]} → {names[new]}"
         elif row["action"] in {"JOB_ARCHIVED", "JOB_RESTORED"}:
             detail = "Archived" if row["action"] == "JOB_ARCHIVED" else "Active"
         elif row["action"] == "HR_NAME_UPDATED":
@@ -209,7 +224,8 @@ def admin_overview(connection: sqlite3.Connection) -> dict:
     people = connection.execute(
         """SELECT u.id, u.real_name, COUNT(DISTINCT a.candidate_id) AS candidate_count
            FROM users u LEFT JOIN applications a ON a.uploaded_by = u.id
-           WHERE u.role = 'hr' GROUP BY u.id ORDER BY u.real_name, u.login_name"""
+           WHERE u.role = 'hr' OR a.id IS NOT NULL
+           GROUP BY u.id ORDER BY u.real_name, u.login_name"""
     )
     actions = ("JOB_CREATED", "JOB_UPDATED", "JOB_DELETED", "JOB_ARCHIVED", "JOB_RESTORED",
                "RESUME_UPLOADED", "HR_CREATED", "HR_ACTIVATED", "HR_DEACTIVATED", "HR_NAME_UPDATED")
@@ -227,7 +243,12 @@ def admin_reports(connection: sqlite3.Connection) -> dict:
     activity = connection.execute(
         """SELECT u.id AS user_id, u.login_name, COUNT(a.id) AS count
            FROM users u LEFT JOIN audit_events a ON a.actor_user_id = u.id
-           WHERE u.role = 'hr' GROUP BY u.id, u.login_name ORDER BY u.login_name"""
+           WHERE u.role = 'hr'
+              OR EXISTS (SELECT 1 FROM jobs j WHERE j.created_by = u.id)
+              OR EXISTS (SELECT 1 FROM applications x WHERE x.uploaded_by = u.id)
+              OR EXISTS (SELECT 1 FROM application_reviews r WHERE r.hr_user_id = u.id)
+              OR EXISTS (SELECT 1 FROM application_status_history h WHERE h.changed_by = u.id)
+           GROUP BY u.id, u.login_name ORDER BY u.login_name"""
     )
     unknown = connection.execute(
         """SELECT (SELECT COUNT(*) FROM jobs WHERE created_by IS NULL) AS jobs,
@@ -244,11 +265,16 @@ def admin_reports(connection: sqlite3.Connection) -> dict:
                        WHERE h.application_id = a.id AND h.new_status = 'Hired'
                        ORDER BY h.rowid DESC LIMIT 1
                    )) AS current_hires
-           FROM users u WHERE u.role = 'hr' ORDER BY u.login_name"""
+           FROM users u WHERE u.role = 'hr'
+              OR EXISTS (SELECT 1 FROM jobs j WHERE j.created_by = u.id)
+              OR EXISTS (SELECT 1 FROM applications a WHERE a.uploaded_by = u.id)
+              OR EXISTS (SELECT 1 FROM application_reviews r WHERE r.hr_user_id = u.id)
+              OR EXISTS (SELECT 1 FROM application_status_history h WHERE h.changed_by = u.id)
+           ORDER BY u.login_name"""
     )
     unknown_hires = connection.execute(
         """SELECT COUNT(*) FROM applications a WHERE a.status = 'Hired' AND NOT EXISTS (
-               SELECT 1 FROM application_status_history h JOIN users u ON u.id = h.changed_by AND u.role = 'hr'
+               SELECT 1 FROM application_status_history h JOIN users u ON u.id = h.changed_by
                WHERE h.id = (SELECT latest.id FROM application_status_history latest
                              WHERE latest.application_id = a.id AND latest.new_status = 'Hired'
                              ORDER BY latest.rowid DESC LIMIT 1)
@@ -258,44 +284,6 @@ def admin_reports(connection: sqlite3.Connection) -> dict:
             "applications_per_day": [dict(row) for row in applications],
             "hr_activity": [dict(row) for row in activity], "unknown_attribution": dict(unknown),
             "hr_recruitment": [dict(row) for row in recruitment], "unknown_hire_attribution": unknown_hires}
-
-
-def hired_report(connection: sqlite3.Connection, actor_id: str) -> list[dict]:
-    with connection:
-        connection.execute("BEGIN IMMEDIATE")
-        rows = connection.execute(
-            """SELECT c.email_display, j.title AS job_title, e.data_json, f.corrected_values,
-                      u.login_name AS marked_hired_by, h.changed_at AS hired_at
-               FROM applications a JOIN candidates c ON c.id = a.candidate_id
-               JOIN jobs j ON j.id = a.job_id
-               LEFT JOIN resumes r ON r.application_id = a.id
-               LEFT JOIN field_corrections f ON f.application_id = a.id
-               LEFT JOIN extraction_results e ON e.id = (
-                   SELECT id FROM extraction_results WHERE resume_id = r.id ORDER BY rowid DESC LIMIT 1
-               )
-               LEFT JOIN application_status_history h ON h.id = (
-                   SELECT id FROM application_status_history
-                   WHERE application_id = a.id AND new_status = 'Hired' ORDER BY rowid DESC LIMIT 1
-               )
-               LEFT JOIN users u ON u.id = h.changed_by AND u.role = 'hr'
-               WHERE a.status = 'Hired' ORDER BY a.created_at DESC, a.rowid DESC"""
-        ).fetchall()
-        result = []
-        for row in rows:
-            original = json.loads(row["data_json"] or "{}")
-            corrections = json.loads(row["corrected_values"] or "{}")
-            name = {**original, **corrections}.get("name")
-            if name is not None and not isinstance(name, str):
-                raise ValueError("Invalid candidate name")
-            result.append({
-                "name": name.strip() or None if name is not None else None,
-                "email": row["email_display"] or None,
-                "job": row["job_title"],
-                "marked_hired_by": row["marked_hired_by"],
-                "hired_at": row["hired_at"],
-            })
-        record_audit(connection, actor_id, "HIRED_LIST_VIEWED", None)
-    return result
 
 
 def recruitment_analytics(connection: sqlite3.Connection, user_id: str) -> dict:
@@ -605,32 +593,37 @@ def job_archive_state(connection: sqlite3.Connection, job_id: str) -> bool | Non
 def authenticate_login(connection: sqlite3.Connection, name: str, password: str) -> tuple[str, sqlite3.Row | None]:
     with connection:
         connection.execute("BEGIN IMMEDIATE")
-        now = time.time()
-        user = connection.execute("SELECT * FROM users WHERE login_name = ?", (name,)).fetchone()
-        if not user:
-            user = connection.execute("SELECT * FROM users WHERE work_email_normalized = ?",
-                                      (name.casefold(),)).fetchone()
-        backoff_name = user["login_name"] if user else name
-        attempt = connection.execute("SELECT failures, blocked_until FROM login_backoff WHERE login_name = ?",
-                                     (backoff_name,)).fetchone()
-        if attempt and attempt["blocked_until"] is not None:
-            if attempt["blocked_until"] > now:
-                record_audit(connection, None, "LOGIN_BLOCKED", user["id"] if user else None)
-                return "blocked", None
-            connection.execute("DELETE FROM login_backoff WHERE login_name = ?", (backoff_name,))
-            attempt = None
-        if not user or not user["is_active"] or not password_hash.verify(password, user["password_hash"]):
-            failures = (attempt["failures"] if attempt else 0) + 1
-            connection.execute(
-                """INSERT INTO login_backoff (login_name, failures, blocked_until) VALUES (?, ?, ?)
-                   ON CONFLICT(login_name) DO UPDATE SET failures = excluded.failures,
-                       blocked_until = excluded.blocked_until""",
-                (backoff_name, failures, now + 600 if failures >= 5 else None),
-            )
-            record_audit(connection, None, "LOGIN_FAILED", user["id"] if user else None)
-            return "invalid", None
+        return authenticate_login_in_transaction(connection, name, password)
+
+
+def authenticate_login_in_transaction(connection: sqlite3.Connection, name: str,
+                                      password: str) -> tuple[str, sqlite3.Row | None]:
+    now = time.time()
+    user = connection.execute("SELECT * FROM users WHERE login_name = ?", (name,)).fetchone()
+    if not user:
+        user = connection.execute("SELECT * FROM users WHERE work_email_normalized = ?",
+                                  (name.casefold(),)).fetchone()
+    backoff_name = user["login_name"] if user else name
+    attempt = connection.execute("SELECT failures, blocked_until FROM login_backoff WHERE login_name = ?",
+                                 (backoff_name,)).fetchone()
+    if attempt and attempt["blocked_until"] is not None:
+        if attempt["blocked_until"] > now:
+            record_audit(connection, None, "LOGIN_BLOCKED", user["id"] if user else None)
+            return "blocked", None
         connection.execute("DELETE FROM login_backoff WHERE login_name = ?", (backoff_name,))
-        return "ok", user
+        attempt = None
+    if not user or not user["is_active"] or not password_hash.verify(password, user["password_hash"]):
+        failures = (attempt["failures"] if attempt else 0) + 1
+        connection.execute(
+            """INSERT INTO login_backoff (login_name, failures, blocked_until) VALUES (?, ?, ?)
+               ON CONFLICT(login_name) DO UPDATE SET failures = excluded.failures,
+                   blocked_until = excluded.blocked_until""",
+            (backoff_name, failures, now + 600 if failures >= 5 else None),
+        )
+        record_audit(connection, None, "LOGIN_FAILED", user["id"] if user else None)
+        return "invalid", None
+    connection.execute("DELETE FROM login_backoff WHERE login_name = ?", (backoff_name,))
+    return "ok", user
 
 
 def change_application_status(connection: sqlite3.Connection, application_id: str,

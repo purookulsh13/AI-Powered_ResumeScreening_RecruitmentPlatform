@@ -23,7 +23,7 @@ earlier behavior. The user manually checked and approved section 4.
 | `POST /applications/{application_id}/review` | HR | After the profile has loaded for an explicit review, idempotently record the current HR user's first review of this application. Accept an empty body or `{}`, reject extra fields and return 204 for repeated opens; do not allow a client-supplied actor. |
 | `GET /me/recruitment-analytics` | HR | Preserve existing fields; add counts for distinct reviews, pending reviews and actor-attributed status changes, plus up to ten recent job creation, upload, first-review and status-change events scoped to the signed-in user. |
 | `GET /admin/jobs`, `GET /admin/reports` | Admin | Add per-job vacancies/current hired counts and per-HR existing jobs created, uploads, distinct reviews and current hires. Unknown attribution is disclosed, never invented. Return no candidate details here. |
-| `GET /admin/reports/hired` | Admin | Return only current-hired rows containing `name`, `email`, `job`, `marked_hired_by`, and `hired_at`; null represents unknown. Log every successful view with Admin actor/time before returning data. If logging fails, return an error and no list. |
+| `GET /admin/reports/hired` | Removed | The former candidate-level report is unavailable; historical audit events remain. |
 
 The automatic-match response also exposes the must-have label and existing evidence and
 experience data through the application response; no must-haves, unreadable text, a failed run,
@@ -34,9 +34,8 @@ The UI starts with ordering off; an explicit choice invokes the order. The exist
 analysis lock still prevents duplicate runs; independent upload queues can run concurrently.
 
 All HR routes below require active HR authorization; all Admin routes require an
-active Admin account and deny HR. The hired-list endpoint is the only Admin candidate
-name/email exception. Admin still receives no candidate profiles, resumes, phone, skills, evidence,
-summaries or reasons. Audit entries and application logs must not contain those list values.
+active Admin account and deny HR. Admin receives no candidate profiles, resumes, candidate
+contact details, skills, evidence, summaries or reasons.
 
 ## Admin workspace contracts — implemented
 
@@ -51,20 +50,19 @@ upload, review, status and resume routes remain HR-only and return 403 to Admin.
 | `PATCH /admin/jobs/{job_id}/archive` | Set archive state with `expected_version`; return safe job data or 409 `STALE_VERSION`. |
 | `GET /admin/audit` | Filter append-only safe events by `actor_id` (actor or target account), `action`, `date_from` and `date_to`; no mutation endpoints. |
 | `GET /admin/reports` | Aggregate jobs and applications per day and activity by HR user; disclose incomplete historical attribution. |
-| `GET /admin/settings` | Default theme plus read-only session duration and upload limit; no secrets. |
-| `PATCH /admin/settings` | Update validated default theme with `expected_version`; never edit security values or secrets. |
-| `GET /admin/notifications` | Current Admin's safe notifications and read state only. |
-| `PATCH /admin/notifications/{id}` | Mark only the current Admin's notification read or unread. |
+| `GET /admin/users` | List Admin and HR accounts without credentials. |
+| `PATCH /admin/users/{id}/role` | Require the acting Admin's password and confirmation; atomically change role, end target sessions and audit. |
+| `PATCH /admin/users/{id}/active` | Change another account's active state, protecting the last active Admin. |
 | `GET /me/recruitment-analytics` | HR only; counts scoped to the signed-in creator/uploader, excluding unknown historical attribution. |
 
-Admin overview, job, audit, report and settings endpoints and HR personal analytics are
-implemented, including notification routes.
+Admin overview, job, audit, report and HR personal analytics endpoints are implemented.
+Settings and notification routes were removed; browser theme preferences remain.
 `POST /jobs/{job_id}/applications` must reject an archived job with 409 `JOB_ARCHIVED`
 and no saved application, including an archive/upload race. Existing applications remain.
 Existing `/admin/hr-users` endpoints continue to manage only HR accounts. Authentication
 responses provide an effective default theme without exposing Admin settings; browser-stored
-personal preferences take precedence. Responses and audit changes use explicit allowlists. Except
-for the five hired-list fields above, Admin responses never return candidate details, resume text,
+personal preferences take precedence. Responses and audit changes use explicit allowlists.
+Admin responses never return candidate details, resume text,
 filenames or job skill names; audit entries never contain candidate details or arbitrary log input.
 
 ## API Conventions
@@ -80,8 +78,7 @@ evidence do not satisfy the filter.
 - JSON request and response bodies use explicit schemas; unknown input fields are rejected.
 - Resume upload uses multipart form data.
 - Candidate, job, resume, and matching routes require an active HR session unless marked
-  Admin. Admin routes return no candidate or resume data except for the hired-list
-  exception is limited to the five fields above.
+  Admin. Admin routes return no candidate or resume data.
 - Authentication uses an HttpOnly session cookie and a separate session-bound `XSRF-TOKEN`
   cookie. Angular sends `X-XSRF-TOKEN` for mutating requests; the backend validates it.
 - Status codes include 401 for unauthenticated access, 403 for unauthorized role/access, 409
@@ -101,7 +98,7 @@ evidence do not satisfy the filter.
 | `GET /auth/me` | Signed in | No body. | Current account ID, login name and role; never the password hash. |
 | `GET /dashboard` | HR | No body; scoped to the signed-in HR user. | Personal job count, counts for every approved status, and up to five recent uploads with ID, candidate display name, job title and status. Admin receives 403. Existing endpoints remain unchanged. |
 | `GET /admin/hr-users` | Admin | No body. | HR account list only, including login name and active state. |
-| `POST /admin/hr-users` | Admin | Login name and initial password. | Create HR account; duplicate login name is rejected. |
+| `POST /admin/hr-users` | Removed | HR access requests replace account creation. | Not available. |
 | `PATCH /admin/hr-users/{user_id}` | Admin | Activate or deactivate account. | Updated activation state; deactivation is enforced on the next protected request. |
 | `GET /jobs` | HR | Optional query parameters are not specified. | Shared jobs and required skills/experience ranges, including `Job.version` and each `JobSkill.version`. |
 | `GET /skills?q=...` | HR | Search normalized names and aliases, with limited long-term typo matching. | Canonical entries, category and aliases, including all catalog meanings of an abbreviation. |

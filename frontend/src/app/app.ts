@@ -18,7 +18,7 @@ interface HRUser {
   login_name: string;
   is_active: boolean;
   real_name: string | null;
-  role: 'hr';
+  role: 'admin' | 'hr';
   last_activity: string | null;
   work_email?: string | null;
   phone?: string | null;
@@ -142,14 +142,6 @@ interface AdminReports {
     reviews: number; current_hires: number;
   }[];
   unknown_hire_attribution: number;
-}
-
-interface HiredPerson {
-  name: string | null;
-  email: string | null;
-  job: string;
-  marked_hired_by: string | null;
-  hired_at: string | null;
 }
 
 interface PersonalAnalytics {
@@ -340,6 +332,10 @@ export class App implements OnInit {
   accessRequestOpen = false;
   accessRequestForm: AccessRequestForm = this.emptyAccessRequest();
   hrSearch = '';
+  userTab: 'All' | 'Admins' | 'HR' | 'Pending' = 'All';
+  readonly userTabs = ['All', 'Admins', 'HR', 'Pending'] as const;
+  roleTarget: HRUser | null = null;
+  rolePassword = '';
   requestStatus: AccessRequestStatus = 'Pending';
   readonly requestStatuses: AccessRequestStatus[] = ['Pending', 'Approved', 'Rejected'];
   accessRequests: AccessRequest[] = [];
@@ -352,6 +348,7 @@ export class App implements OnInit {
   editingHrDraft: HrEditableDetails = this.emptyHrDetails();
   hrUsers: HRUser[] = [];
   hrUsersFailed = false;
+  private hrUsersVersion = 0;
   ownHrProfile: OwnHrProfile | null = null;
   ownHrProfileLoading = false;
   ownHrProfileFailed = false;
@@ -366,11 +363,6 @@ export class App implements OnInit {
   reportsLoading = false;
   reportsFailed = false;
   private reportsRequest = 0;
-  hiredVisible = false;
-  hiredLoading = false;
-  hiredFailed = false;
-  hiredPeople: HiredPerson[] = [];
-  private hiredRequest = 0;
   adminJobs: AdminJob[] = [];
   adminJobsLoading = false;
   adminJobsFailed = false;
@@ -389,7 +381,7 @@ export class App implements OnInit {
     'HR_ACTIVATED', 'HR_DEACTIVATED', 'JOB_CREATED', 'JOB_UPDATED', 'JOB_DELETED',
     'JOB_ARCHIVED', 'JOB_RESTORED', 'RESUME_UPLOADED', 'STATUS_CHANGED', 'SETTINGS_UPDATED',
     'HIRED_LIST_VIEWED', 'HR_NAME_UPDATED', 'HR_PROFILE_UPDATED', 'HR_REQUEST_SUBMITTED',
-    'HR_REQUEST_APPROVED', 'HR_REQUEST_REJECTED'];
+    'HR_REQUEST_APPROVED', 'HR_REQUEST_REJECTED', 'USER_ROLE_CHANGED', 'USER_ACTIVATED', 'USER_DEACTIVATED'];
   jobs: Job[] = [];
   jobsFailed = false;
   jobSearch = '';
@@ -534,18 +526,19 @@ export class App implements OnInit {
 
   signOut(): void {
     if (this.queueRunning) return;
+    this.cancelRoleChange();
     this.begin();
     this.http.post('/api/auth/logout', {}).subscribe({
       next: () => {
         this.changeDetector.markForCheck();
         this.user = null;
         this.hrUsers = [];
+        this.hrUsersVersion++;
         this.adminOverview = null;
         this.adminOverviewRequest++;
         this.adminOverviewLoading = false;
         this.adminOverviewFailed = false;
         this.adminReports = null;
-        this.hideHiredList();
         this.reportsRequest++;
         this.reportsLoading = false;
         this.reportsFailed = false;
@@ -628,7 +621,7 @@ export class App implements OnInit {
   }
 
   navigateAdmin(section: AdminSection): void {
-    this.hideHiredList();
+    this.cancelRoleChange();
     this.adminSection = section;
     this.menuOpen = false;
     if (section === 'overview') this.loadAdminOverview();
@@ -655,39 +648,6 @@ export class App implements OnInit {
         this.showError(error);
       },
     });
-  }
-
-  loadHiredList(): void {
-    const requestId = ++this.hiredRequest;
-    this.hiredVisible = true;
-    this.hiredPeople = [];
-    this.hiredLoading = true;
-    this.hiredFailed = false;
-    this.error = '';
-    this.changeDetector.markForCheck();
-    this.http.get<HiredPerson[]>('/api/admin/reports/hired').subscribe({
-      next: (people) => {
-        if (requestId !== this.hiredRequest) return;
-        this.hiredPeople = people;
-        this.hiredLoading = false;
-        this.changeDetector.markForCheck();
-      },
-      error: (error: HttpErrorResponse) => {
-        if (requestId !== this.hiredRequest) return;
-        this.hiredLoading = false;
-        this.hiredFailed = true;
-        this.showError(error);
-      },
-    });
-  }
-
-  hideHiredList(): void {
-    this.hiredRequest++;
-    this.hiredVisible = false;
-    this.hiredLoading = false;
-    this.hiredFailed = false;
-    this.hiredPeople = [];
-    this.changeDetector.markForCheck();
   }
 
   loadPersonalAnalytics(): void {
@@ -824,11 +784,18 @@ export class App implements OnInit {
   }
 
   loadHR(): void {
+    const version = ++this.hrUsersVersion;
     this.workspaceLoading = true;
     this.hrUsersFailed = false;
-    this.http.get<HRUser[]>('/api/admin/hr-users').subscribe({
-      next: (users) => { this.changeDetector.markForCheck(); this.hrUsers = users; this.workspaceLoading = false; },
-      error: (error: HttpErrorResponse) => { this.workspaceLoading = false; this.hrUsersFailed = true; this.showError(error); },
+    this.http.get<HRUser[]>('/api/admin/users').subscribe({
+      next: (users) => {
+        if (version !== this.hrUsersVersion) return;
+        this.changeDetector.markForCheck(); this.hrUsers = users; this.workspaceLoading = false;
+      },
+      error: (error: HttpErrorResponse) => {
+        if (version !== this.hrUsersVersion) return;
+        this.workspaceLoading = false; this.hrUsersFailed = true; this.showError(error);
+      },
     });
   }
 
@@ -874,13 +841,14 @@ export class App implements OnInit {
   }
 
   setActive(account: HRUser, active: boolean): void {
+    if (!active && account.id === this.user?.id) return;
     if (!active && !window.confirm(`Deactivate ${account.real_name || account.login_name}?`)) return;
     this.begin();
-    this.http.patch(`/api/admin/hr-users/${account.id}`, { is_active: active }).subscribe({
+    this.http.patch(`/api/admin/users/${account.id}/active`, { is_active: active }).subscribe({
       next: () => {
         this.changeDetector.markForCheck();
         this.busy = false;
-        this.success = active ? 'HR account activated.' : 'HR account deactivated.';
+        this.success = active ? 'Account activated.' : 'Account deactivated.';
         this.loadHR();
       },
       error: (error: HttpErrorResponse) => this.showError(error),
@@ -889,7 +857,51 @@ export class App implements OnInit {
 
   get filteredHrUsers(): HRUser[] {
     const search = this.hrSearch.trim().toLocaleLowerCase();
-    return this.hrUsers.filter((account) => (account.real_name || '').toLocaleLowerCase().includes(search));
+    return this.hrUsers.filter((account) =>
+      (this.userTab === 'All' || (this.userTab === 'Admins' && account.role === 'admin')
+        || (this.userTab === 'HR' && account.role === 'hr'))
+      && (account.real_name || '').toLocaleLowerCase().includes(search));
+  }
+
+  startRoleChange(account: HRUser): void {
+    if (account.id === this.user?.id || (account.role === 'hr' && !account.is_active)) return;
+    this.rolePassword = '';
+    this.roleTarget = account;
+    this.error = '';
+  }
+
+  cancelRoleChange(): void {
+    this.rolePassword = '';
+    this.roleTarget = null;
+  }
+
+  confirmRoleChange(): void {
+    const target = this.roleTarget;
+    if (!target || !this.rolePassword) return;
+    const password = this.rolePassword;
+    this.rolePassword = '';
+    this.begin();
+    this.http.patch(`/api/admin/users/${target.id}/role`, {
+      role: target.role === 'hr' ? 'admin' : 'hr', password, confirmed: true,
+    }).subscribe({
+      next: () => {
+        this.cancelRoleChange();
+        this.busy = false;
+        this.success = 'Account role changed; its sessions have ended.';
+        this.loadHR();
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => {
+        this.cancelRoleChange();
+        if (error.status === 401 && error.error?.error?.code === 'INVALID_CREDENTIALS') {
+          this.busy = false;
+          this.error = 'Incorrect password. The role was not changed.';
+          this.changeDetector.markForCheck();
+        } else {
+          this.showError(error);
+        }
+      },
+    });
   }
 
   initials(name: string | null): string {
@@ -1933,12 +1945,13 @@ export class App implements OnInit {
     this.changeDetector.markForCheck();
     this.busy = false;
     if (error.status === 401 && this.user) {
-      this.hideHiredList();
+      this.cancelRoleChange();
       this.accessRequests = [];
       this.accessRequestsVersion++;
       this.pendingRequestCount = 0;
       this.requestDomainsConfigured = null;
       this.hrUsers = [];
+      this.hrUsersVersion++;
       this.editingHrId = null;
       this.editingHrDraft = this.emptyHrDetails();
       this.ownHrProfile = null;

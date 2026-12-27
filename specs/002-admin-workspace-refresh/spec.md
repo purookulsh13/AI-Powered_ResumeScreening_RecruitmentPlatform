@@ -9,6 +9,10 @@
 **Input**: Refresh Admin Overview, Users & Roles and Audit Logs; improve Admin table spacing
 and mobile layouts; remove System Settings and Notifications and their Admin APIs.
 
+**Implemented change**: [Multiple administrators](../004-multi-admin/spec.md)
+supersedes the candidate-level Admin hired-list exception and conflicting account
+management descriptions below. Manual desktop and mobile checks remain pending.
+
 **Superseded flow**: [HR access requests](../003-hr-access-requests/spec.md) replace the Add
 HR user flow below. See that feature's task list for implementation and verification status.
 

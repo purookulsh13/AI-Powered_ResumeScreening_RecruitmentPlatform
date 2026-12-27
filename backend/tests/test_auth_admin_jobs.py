@@ -3,12 +3,14 @@ import logging
 import time
 import json
 import uuid
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.api import admin as admin_api, auth as auth_api
 from app.db import authenticate_login, connect, initialize, record_audit
 from app.core.security import password_hash
 from app.main import configure_privacy_logging, create_app
@@ -534,7 +536,7 @@ def test_personal_review_activity_is_idempotent_scoped_and_authorized(client):
         assert first.get("/api/me/recruitment-analytics").status_code == 401
 
 
-def test_admin_hired_insights_are_scoped_allowlisted_and_audited(client, caplog):
+def test_admin_reports_preserve_contributors_without_hired_list(client, caplog):
     browser, database = client
     first_id, admin_headers = create_hr(browser)
     admin_id = browser.get("/api/auth/me").json()["id"]
@@ -587,17 +589,17 @@ def test_admin_hired_insights_are_scoped_allowlisted_and_audited(client, caplog)
                 db.execute("INSERT INTO application_reviews VALUES (?, ?, '2026-01-01T10:00:00+00:00')",
                            (app_id, user_id))
 
-        assert first.get("/api/admin/reports/hired").status_code == 403
+        assert first.get("/api/admin/reports/hired").status_code == 404
         assert first.get("/api/admin/reports").status_code == 403
         assert first.get("/api/admin/jobs").status_code == 403
-        assert anonymous.get("/api/admin/reports/hired").status_code == 401
+        assert anonymous.get("/api/admin/reports/hired").status_code == 404
         report = browser.get("/api/admin/reports").json()
         by_hr = {item["user_id"]: item for item in report["hr_recruitment"]}
         assert by_hr[first_id] == {"user_id": first_id, "login_name": "hr", "jobs_created": 1,
                                    "uploads": 2, "reviews": 2, "current_hires": 1}
         assert by_hr[second_id] == {"user_id": second_id, "login_name": "hr-two", "jobs_created": 1,
                                     "uploads": 2, "reviews": 1, "current_hires": 1}
-        assert report["unknown_hire_attribution"] == 2
+        assert report["unknown_hire_attribution"] == 1
         assert report["unknown_attribution"] == {"jobs": 1, "applications": 1}
         jobs = {item["id"]: item for item in browser.get("/api/admin/jobs").json()}
         assert (jobs[first_job]["application_count"], jobs[first_job]["hired_count"],
@@ -605,49 +607,23 @@ def test_admin_hired_insights_are_scoped_allowlisted_and_audited(client, caplog)
         assert (jobs[second_job]["hired_count"], jobs[second_job]["vacancies"]) == (2, None)
 
         response = browser.get("/api/admin/reports/hired")
-        assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
-        rows = response.json()
-        assert len(rows) == 4
-        assert all(set(row) == {"name", "email", "job", "marked_hired_by", "hired_at"} for row in rows)
-        corrected = next(row for row in rows if row["name"] == "Corrected Synthetic One")
-        assert corrected == {"name": "Corrected Synthetic One", "email": "synthetic1@example.test",
-                             "job": "Synthetic job", "marked_hired_by": "hr-two",
-                             "hired_at": "2026-02-01T10:00:00+00:00"}
-        legacy = next(row for row in rows if row["name"] is None)
-        assert legacy["email"] is None and legacy["marked_hired_by"] is None and legacy["hired_at"] is None
-        assert next(row for row in rows if row["name"] == "Synthetic 5")["marked_hired_by"] is None
-        assert "Synthetic 3" not in response.text
+        assert response.status_code == 404
         for secret in ("private synthetic phone", "private corrected phone", "PrivateSyntheticSkill",
-                       "Synthetic resume private text", "not-identity@example.test", "private synthetic reason"):
+                       "Synthetic resume private text", "not-identity@example.test", "private synthetic reason",
+                       "Corrected Synthetic One", "synthetic1@example.test"):
             assert secret not in response.text and secret not in str(report) and secret not in caplog.text
-        assert browser.get("/api/admin/reports/hired").status_code == 200
+        with sqlite3.connect(database) as db:
+            db.execute("INSERT INTO audit_events (id, actor_user_id, action, target_type, changes_json, created_at) "
+                       "VALUES ('old-hired-view', ?, 'HIRED_LIST_VIEWED', 'report', '{}', '2026-01-01')", (admin_id,))
         audit = browser.get("/api/admin/audit", params={"action": "HIRED_LIST_VIEWED"}).json()
-        assert len(audit) == 2
-        assert all(event["actor_user_id"] == admin_id and event["target_type"] == "report"
-                   and event["target_id"] is None and event["changes"] == {} for event in audit)
+        assert len(audit) == 1 and audit[0]["item"] == "Hired list"
         assert "Corrected Synthetic One" not in str(audit) and "synthetic1@example.test" not in str(audit)
-        with sqlite3.connect(database) as db:
-            db.execute("UPDATE field_corrections SET corrected_values = ? WHERE application_id = 'a1'",
-                       (json.dumps({"name": {"phone": "private nested phone"}}),))
-        invalid = browser.get("/api/admin/reports/hired")
-        assert invalid.status_code == 500 and "private nested phone" not in invalid.text
-        assert "private nested phone" not in caplog.text
-        assert len(browser.get("/api/admin/audit", params={"action": "HIRED_LIST_VIEWED"}).json()) == 2
-        with sqlite3.connect(database) as db:
-            db.execute("UPDATE field_corrections SET corrected_values = ? WHERE application_id = 'a1'",
-                       (json.dumps({"name": "Corrected Synthetic One"}),))
-        with sqlite3.connect(database) as db:
-            db.execute("""CREATE TRIGGER reject_hired_audit BEFORE INSERT ON audit_events
-                          WHEN NEW.action = 'HIRED_LIST_VIEWED'
-                          BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END""")
-        failed = browser.get("/api/admin/reports/hired")
-        assert failed.status_code == 500
-        assert "Corrected Synthetic One" not in failed.text and "synthetic1@example.test" not in failed.text
-        assert len(browser.get("/api/admin/audit", params={"action": "HIRED_LIST_VIEWED"}).json()) == 2
-        with sqlite3.connect(database) as db:
-            db.execute("UPDATE users SET is_active = 0 WHERE id = ?", (admin_id,))
-        assert browser.get("/api/admin/reports/hired").status_code == 401
-        assert browser.get("/api/admin/reports").status_code == 401
+        promotion = browser.patch(f"/api/admin/users/{second_id}/role", headers=admin_headers,
+                                  json={"role": "admin", "password": "synthetic-admin-password", "confirmed": True})
+        assert promotion.status_code == 200
+        after = browser.get("/api/admin/reports").json()
+        assert next(item for item in after["hr_recruitment"] if item["user_id"] == second_id) == by_hr[second_id]
+        assert after["unknown_hire_attribution"] == 1
 
 
 def test_removed_settings_and_notifications_preserve_history_and_login_security(client):
@@ -864,3 +840,226 @@ def test_shared_jobs_and_stale_edit_across_hr_sessions(client):
         assert stale.status_code == 409
         assert stale.json()["error"]["code"] == "STALE_VERSION"
         assert second.get("/api/jobs").json()[0]["title"] == "First saved"
+
+
+def test_role_change_requires_password_revokes_sessions_and_audits(client):
+    browser, database = client
+    hr_id, headers = create_hr(browser)
+    admin_id = browser.get("/api/auth/me").json()["id"]
+    url = f"/api/admin/users/{hr_id}/role"
+    payload = {"role": "admin", "password": "synthetic-admin-password", "confirmed": True}
+    with TestClient(browser.app) as first, TestClient(browser.app) as second:
+        login(first, "hr", "synthetic-hr-password")
+        login(second, "hr", "synthetic-hr-password")
+        assert first.get("/api/admin/users").status_code == 403
+        assert first.patch(url, json=payload).status_code == 403
+        assert browser.patch(url, headers=headers, json={**payload, "password": "wrong"}).status_code == 401
+        assert first.get("/api/jobs").status_code == 200
+        assert browser.patch(url, headers=headers, json={**payload, "confirmed": False}).status_code == 422
+        assert browser.patch(url, headers=headers, json=payload).status_code == 200
+        assert first.get("/api/auth/me").status_code == 401
+        assert second.get("/api/auth/me").status_code == 401
+        login(first, "hr", "synthetic-hr-password")
+        assert browser.patch(url, headers=headers, json=payload).status_code == 409
+        assert first.get("/api/auth/me").status_code == 200
+        assert first.get("/api/admin/users").status_code == 200
+        assert first.get("/api/applications").status_code == 403
+        assert first.get("/api/applications/example").status_code == 403
+        assert first.get("/api/applications/example/resume").status_code == 403
+        assert browser.patch(url, headers=headers, json={**payload, "role": "hr"}).status_code == 200
+        assert first.get("/api/auth/me").status_code == 401
+        login(first, "hr", "synthetic-hr-password")
+        assert first.get("/api/jobs").status_code == 200
+    with sqlite3.connect(database) as db:
+        assert db.execute("SELECT real_name, role FROM users WHERE id = ?", (hr_id,)).fetchone() == ("Synthetic HR", "hr")
+        events = db.execute("SELECT actor_user_id, target_id, changes_json FROM audit_events WHERE action = 'USER_ROLE_CHANGED' ORDER BY rowid").fetchall()
+    assert len(events) == 2
+    assert all(event[0] == admin_id and event[1] == hr_id for event in events)
+    assert [json.loads(event[2]) for event in events] == [
+        {"old_role": "hr", "new_role": "admin"}, {"old_role": "admin", "new_role": "hr"}]
+    audit = browser.get("/api/admin/audit", params={"action": "USER_ROLE_CHANGED"}).json()
+    assert any(event["item"] == "Synthetic HR" and "Admin" in event["change_label"] for event in audit)
+    assert all(event["created_at"] for event in audit)
+    assert "synthetic-admin-password" not in str(audit)
+    assert browser.get("/api/admin/reports/hired").status_code == 404
+
+
+def test_admin_self_protection_and_activation(client):
+    browser, database = client
+    hr_id, headers = create_hr(browser)
+    admin_id = browser.get("/api/auth/me").json()["id"]
+    role = {"role": "hr", "password": "synthetic-admin-password", "confirmed": True}
+    assert browser.patch(f"/api/admin/users/{admin_id}/role", headers=headers, json=role).status_code == 409
+    assert browser.patch(f"/api/admin/users/{admin_id}/active", headers=headers,
+                         json={"is_active": False}).status_code == 409
+    assert browser.patch(f"/api/admin/users/{hr_id}/active", headers=headers,
+                         json={"is_active": False}).status_code == 200
+    assert browser.patch(f"/api/admin/users/{hr_id}/role", headers=headers,
+                         json={**role, "role": "admin"}).status_code == 409
+    with sqlite3.connect(database) as db:
+        assert db.execute("SELECT COUNT(*) FROM users WHERE role = 'admin' AND is_active = 1").fetchone()[0] == 1
+
+
+def test_simultaneous_admin_demotions_cannot_remove_both(client):
+    browser, database = client
+    first_headers = login(browser, "admin", "synthetic-admin-password")
+    first_id = browser.get("/api/auth/me").json()["id"]
+    second_id = seed_legacy_hr(browser, "second-admin", "synthetic-admin-password", "Second Admin")
+    with sqlite3.connect(database) as db:
+        db.execute("UPDATE users SET role = 'admin' WHERE id = ?", (second_id,))
+    barrier = threading.Barrier(2)
+    with TestClient(browser.app) as second:
+        second_headers = login(second, "second-admin", "synthetic-admin-password")
+        def demote(args):
+            actor, headers, target = args
+            barrier.wait(timeout=10)
+            return actor.patch(f"/api/admin/users/{target}/role", headers=headers,
+                               json={"role": "hr", "password": "synthetic-admin-password", "confirmed": True}).status_code
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(demote, [(browser, first_headers, second_id),
+                                             (second, second_headers, first_id)]))
+    assert results.count(200) == 1
+    with sqlite3.connect(database) as db:
+        assert db.execute("SELECT COUNT(*) FROM users WHERE role = 'admin' AND is_active = 1").fetchone()[0] == 1
+        assert db.execute("SELECT COUNT(*) FROM audit_events WHERE action = 'USER_ROLE_CHANGED'").fetchone()[0] == 1
+
+
+def test_role_change_validation_backoff_and_rollback(client, caplog):
+    browser, database = client
+    hr_id, headers = create_hr(browser)
+    endpoint = f"/api/admin/users/{hr_id}/role"
+    payload = {"role": "admin", "password": "synthetic-admin-password", "confirmed": True}
+    with sqlite3.connect(database) as db:
+        db.execute("UPDATE users SET work_email = 'admin@example.test', "
+                   "work_email_normalized = 'admin@example.test' WHERE login_name = 'admin'")
+    with TestClient(browser.app) as hr:
+        login(hr, "hr", "synthetic-hr-password")
+        for invalid in (
+            {**payload, "confirmed": 1}, {**payload, "role": "owner"},
+            {**payload, "extra": True}, {**payload, "password": ""},
+        ):
+            assert browser.patch(endpoint, headers=headers, json=invalid).status_code == 422
+        assert browser.patch(endpoint, json=payload).status_code == 403
+        with sqlite3.connect(database) as db:
+            db.execute("""CREATE TRIGGER reject_role_audit BEFORE INSERT ON audit_events
+                          WHEN NEW.action = 'USER_ROLE_CHANGED'
+                          BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END""")
+        with TestClient(browser.app, raise_server_exceptions=False) as failing:
+            failing.cookies.update(browser.cookies)
+            assert failing.patch(endpoint, headers=headers, json=payload).status_code == 500
+        assert hr.get("/api/jobs").status_code == 200
+        with sqlite3.connect(database) as db:
+            assert db.execute("SELECT role FROM users WHERE id = ?", (hr_id,)).fetchone()[0] == "hr"
+            db.execute("DROP TRIGGER reject_role_audit")
+        for _ in range(5):
+            assert browser.patch(endpoint, headers=headers,
+                                 json={**payload, "password": "synthetic-hr-password"}).status_code == 401
+        assert browser.patch(endpoint, headers=headers, json=payload).status_code == 429
+        with TestClient(browser.app) as other:
+            assert other.post("/api/auth/login", json={"login_name": "admin@example.test",
+                                                      "password": payload["password"]}).status_code == 429
+        assert hr.get("/api/jobs").status_code == 200
+    assert "synthetic-admin-password" not in caplog.text
+    assert "synthetic-hr-password" not in caplog.text
+
+
+def test_admin_activation_and_mixed_concurrent_changes(client):
+    browser, database = client
+    first_headers = login(browser, "admin", "synthetic-admin-password")
+    first_id = browser.get("/api/auth/me").json()["id"]
+    second_id = seed_legacy_hr(browser, "second-admin", "synthetic-admin-password", "Second Admin")
+    with sqlite3.connect(database) as db:
+        db.execute("UPDATE users SET role = 'admin' WHERE id = ?", (second_id,))
+    accounts = browser.get("/api/admin/users").json()
+    assert {row["role"] for row in accounts} == {"admin"}
+    assert all({"id", "login_name", "real_name", "role", "is_active", "last_activity"} <= set(row)
+               and "password_hash" not in row for row in accounts)
+    assert browser.patch(f"/api/admin/hr-users/{second_id}", headers=first_headers,
+                         json={"is_active": False}).status_code == 404
+    assert browser.patch(f"/api/admin/users/{second_id}/active", headers=first_headers,
+                         json={"is_active": False}).status_code == 200
+    assert browser.patch(f"/api/admin/users/{second_id}/active", headers=first_headers,
+                         json={"is_active": True}).status_code == 200
+    barrier = threading.Barrier(2)
+    with TestClient(browser.app) as second:
+        second_headers = login(second, "second-admin", "synthetic-admin-password")
+        def mutate(args):
+            actor, headers, target, action = args
+            barrier.wait(timeout=10)
+            body = ({"role": "hr", "password": "synthetic-admin-password", "confirmed": True}
+                    if action == "role" else {"is_active": False})
+            return actor.patch(f"/api/admin/users/{target}/{action}", headers=headers, json=body).status_code
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(mutate, [(browser, first_headers, second_id, "active"),
+                                             (second, second_headers, first_id, "role")]))
+        if results[0] == 200:
+            assert second.get("/api/auth/me").status_code == 401
+            assert browser.get("/api/auth/me").status_code == 200
+        else:
+            assert browser.get("/api/auth/me").status_code == 401
+            assert second.get("/api/auth/me").status_code == 200
+    assert results.count(200) == 1
+    with sqlite3.connect(database) as db:
+        assert db.execute("SELECT COUNT(*) FROM users WHERE role = 'admin' AND is_active = 1").fetchone()[0] == 1
+        role_count = db.execute("SELECT COUNT(*) FROM audit_events WHERE action = 'USER_ROLE_CHANGED'").fetchone()[0]
+        deactivated_count = db.execute(
+            "SELECT COUNT(*) FROM audit_events WHERE action = 'USER_DEACTIVATED'").fetchone()[0]
+        assert role_count + deactivated_count == 2  # Includes the earlier deactivation/reactivation check.
+
+
+@pytest.mark.parametrize("change", ["session", "role", "password"])
+def test_role_change_rechecks_actor_after_password_verification(client, monkeypatch, change):
+    browser, database = client
+    hr_id, headers = create_hr(browser)
+    actor_id = browser.get("/api/auth/me").json()["id"]
+    original = admin_api.authenticate_login
+
+    def authenticate_then_change(db, name, password):
+        result = original(db, name, password)
+        with db:
+            if change == "session":
+                db.execute("DELETE FROM sessions WHERE user_id = ?", (actor_id,))
+            elif change == "role":
+                db.execute("UPDATE users SET role = 'hr' WHERE id = ?", (actor_id,))
+            else:
+                db.execute("UPDATE users SET password_hash = ? WHERE id = ?",
+                           (password_hash.hash("synthetic-new-password"), actor_id))
+        return result
+
+    monkeypatch.setattr(admin_api, "authenticate_login", authenticate_then_change)
+    with TestClient(browser.app) as hr:
+        login(hr, "hr", "synthetic-hr-password")
+        response = browser.patch(f"/api/admin/users/{hr_id}/role", headers=headers,
+                                 json={"role": "admin", "password": "synthetic-admin-password", "confirmed": True})
+        assert response.status_code == 401
+        assert hr.get("/api/jobs").status_code == 200
+    with sqlite3.connect(database) as db:
+        assert db.execute("SELECT role FROM users WHERE id = ?", (hr_id,)).fetchone()[0] == "hr"
+        assert db.execute("SELECT COUNT(*) FROM audit_events WHERE action = 'USER_ROLE_CHANGED'").fetchone()[0] == 0
+
+
+def test_login_session_and_role_change_are_serialized(client, monkeypatch):
+    browser, _ = client
+    hr_id, headers = create_hr(browser)
+    verified = threading.Event()
+    release = threading.Event()
+    original = auth_api.authenticate_login_in_transaction
+
+    def wait_after_verification(db, name, password):
+        result = original(db, name, password)
+        if name == "hr":
+            verified.set()
+            assert release.wait(timeout=10)
+        return result
+
+    monkeypatch.setattr(auth_api, "authenticate_login_in_transaction", wait_after_verification)
+    with TestClient(browser.app) as hr, ThreadPoolExecutor(max_workers=2) as pool:
+        login_future = pool.submit(hr.post, "/api/auth/login",
+                                   json={"login_name": "hr", "password": "synthetic-hr-password"})
+        assert verified.wait(timeout=10)
+        role_future = pool.submit(browser.patch, f"/api/admin/users/{hr_id}/role", headers=headers,
+                                  json={"role": "admin", "password": "synthetic-admin-password", "confirmed": True})
+        release.set()
+        assert login_future.result(timeout=10).status_code == 200
+        assert role_future.result(timeout=10).status_code == 200
+        assert hr.get("/api/auth/me").status_code == 401
