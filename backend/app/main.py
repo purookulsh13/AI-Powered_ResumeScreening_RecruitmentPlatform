@@ -1,16 +1,49 @@
 from contextlib import asynccontextmanager
 from contextlib import closing
-from ipaddress import ip_address
+from ipaddress import IPv4Network, IPv6Network, ip_address, ip_network
 import logging
+import os
 from pathlib import Path
 import sqlite3
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from .api import admin, applications, auth, jobs, skills
 from .db import connect, database_path, initialize, record_access_request_attempt
+
+FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend" / "dist" / "resume-screening" / "browser"
+
+
+def trusted_proxy_networks() -> list[IPv4Network | IPv6Network]:
+    values = os.getenv("TRUSTED_PROXY_CIDRS", "")
+    networks = [ip_network(value.strip(), strict=True) for value in values.split(",") if value.strip()]
+    if any(network.prefixlen == 0 for network in networks):
+        raise ValueError("TRUSTED_PROXY_CIDRS must not trust all addresses.")
+    return networks
+
+
+def client_address(request: Request, networks: list[IPv4Network | IPv6Network]) -> str | None:
+    if request.client is None or "forwarded" in request.headers:
+        return None
+    try:
+        peer = ip_address(request.client.host)
+        forwarded = request.headers.getlist("x-forwarded-for")
+        if not forwarded:
+            if os.getenv("APP_ENV", "").lower() == "production" or any(peer in net for net in networks):
+                return None
+            return str(peer)
+        if not any(peer in net for net in networks):
+            return None
+        addresses = ",".join(forwarded).split(",")
+        for value in reversed(addresses):
+            address = ip_address(value.strip())
+            if not any(address in net for net in networks):
+                return str(address)
+    except ValueError:
+        return None
+    return None
 
 
 def configure_privacy_logging() -> None:
@@ -24,6 +57,7 @@ def configure_privacy_logging() -> None:
 
 def create_app(path: Path | None = None) -> FastAPI:
     configure_privacy_logging()
+    proxy_networks = trusted_proxy_networks()
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         initialize(app.state.database)
@@ -36,13 +70,8 @@ def create_app(path: Path | None = None) -> FastAPI:
     async def safe_errors(request: Request, call_next):
         try:
             if request.method == "POST" and request.url.path == "/api/access-requests":
-                if not request.client or "x-forwarded-for" in request.headers or "forwarded" in request.headers:
-                    return JSONResponse(status_code=503, content={
-                        "error": {"code": "REQUESTS_UNAVAILABLE", "message": "Access requests are unavailable."}
-                    })
-                try:
-                    peer = str(ip_address(request.client.host))
-                except ValueError:
+                peer = client_address(request, proxy_networks)
+                if peer is None:
                     return JSONResponse(status_code=503, content={
                         "error": {"code": "REQUESTS_UNAVAILABLE", "message": "Access requests are unavailable."}
                     })
@@ -58,7 +87,17 @@ def create_app(path: Path | None = None) -> FastAPI:
                     return JSONResponse(status_code=429, content={
                         "error": {"code": "RATE_LIMITED", "message": "Too many requests. Try again later."}
                     })
-            return await call_next(request)
+            response = await call_next(request)
+            path = request.url.path
+            if (request.method == "GET" and response.status_code == 404
+                    and path != "/api" and not path.startswith("/api/")):
+                root = FRONTEND_DIR.resolve()
+                candidate = (root / path.lstrip("/")).resolve()
+                if candidate.is_relative_to(root):
+                    file = candidate if candidate.is_file() else root / "index.html"
+                    if file.is_file():
+                        return FileResponse(file)
+            return response
         except Exception as exc:
             logging.getLogger("app").error("Request failed (%s).", type(exc).__name__)
             return JSONResponse(status_code=500, content={
@@ -80,6 +119,11 @@ def create_app(path: Path | None = None) -> FastAPI:
     app.include_router(jobs.router)
     app.include_router(skills.router)
     app.include_router(applications.router)
+
+    @app.get("/api/health")
+    def health():
+        return {"status": "ok"}
+
     return app
 
 

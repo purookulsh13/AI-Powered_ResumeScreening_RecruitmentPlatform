@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import uuid
 from datetime import datetime, timezone
@@ -85,8 +86,9 @@ def login(payload: Login, response: Response, db: sqlite3.Connection = Depends(g
         raise api_error(429, "LOGIN_BACKOFF", "Too many sign-in attempts. Try again later.")
     if user is None:
         raise api_error(401, "INVALID_CREDENTIALS", "Invalid credentials or inactive account.")
-    response.set_cookie("session", session, httponly=True, samesite="strict", max_age=SESSION_SECONDS)
-    response.set_cookie("XSRF-TOKEN", xsrf, httponly=False, samesite="strict", max_age=SESSION_SECONDS)
+    secure = os.getenv("APP_ENV", "").lower() == "production"
+    response.set_cookie("session", session, httponly=True, samesite="strict", secure=secure, max_age=SESSION_SECONDS)
+    response.set_cookie("XSRF-TOKEN", xsrf, httponly=False, samesite="strict", secure=secure, max_age=SESSION_SECONDS)
     return {"id": user["id"], "login_name": user["login_name"], "role": user["role"], "is_active": True,
             "default_theme": "system"}
 
@@ -95,8 +97,9 @@ def login(payload: Login, response: Response, db: sqlite3.Connection = Depends(g
 def logout(request: Request, response: Response, user=Depends(require_user), db: sqlite3.Connection = Depends(get_db)):
     db.execute("DELETE FROM sessions WHERE id = ?", (request.cookies.get("session"),))
     db.commit()
-    response.delete_cookie("session")
-    response.delete_cookie("XSRF-TOKEN")
+    secure = os.getenv("APP_ENV", "").lower() == "production"
+    response.delete_cookie("session", secure=secure, samesite="strict")
+    response.delete_cookie("XSRF-TOKEN", secure=secure, samesite="strict")
     return {"message": "Signed out."}
 
 
