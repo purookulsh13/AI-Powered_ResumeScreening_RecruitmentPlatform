@@ -190,9 +190,57 @@ def recruitment_analytics(connection: sqlite3.Connection, user_id: str) -> dict:
         "SELECT id FROM applications WHERE uploaded_by = ? ORDER BY created_at DESC, rowid DESC LIMIT 5",
         (user_id,),
     )
+    reviews = connection.execute(
+        "SELECT COUNT(*) FROM application_reviews WHERE hr_user_id = ?", (user_id,)
+    ).fetchone()[0]
+    pending = connection.execute(
+        """SELECT COUNT(*) FROM applications a WHERE a.uploaded_by = ? AND NOT EXISTS
+           (SELECT 1 FROM application_reviews r WHERE r.application_id = a.id AND r.hr_user_id = ?)""",
+        (user_id, user_id),
+    ).fetchone()[0]
+    status_changes = connection.execute(
+        "SELECT COUNT(*) FROM application_status_history WHERE changed_by = ?", (user_id,)
+    ).fetchone()[0]
+    activity = connection.execute(
+        """SELECT kind, target_id, job_title, old_status, new_status,
+                  strftime('%Y-%m-%dT%H:%M:%fZ', occurred_at) AS occurred_at
+           FROM (
+               SELECT 'job_created' AS kind, j.id AS target_id, j.title AS job_title,
+                      NULL AS old_status, NULL AS new_status, j.created_at AS occurred_at
+               FROM jobs j WHERE j.created_by = ?
+               UNION ALL
+               SELECT 'resume_uploaded', a.id, j.title, NULL, NULL, a.created_at
+               FROM applications a JOIN jobs j ON j.id = a.job_id WHERE a.uploaded_by = ?
+               UNION ALL
+               SELECT 'status_changed', a.id, j.title, h.old_status, h.new_status, h.changed_at
+               FROM application_status_history h JOIN applications a ON a.id = h.application_id
+               JOIN jobs j ON j.id = a.job_id WHERE h.changed_by = ?
+               UNION ALL
+               SELECT 'reviewed', a.id, j.title, NULL, NULL, r.first_reviewed_at
+               FROM application_reviews r JOIN applications a ON a.id = r.application_id
+               JOIN jobs j ON j.id = a.job_id WHERE r.hr_user_id = ?
+           )
+           ORDER BY julianday(occurred_at) DESC, kind, target_id LIMIT 10""",
+        (user_id, user_id, user_id, user_id),
+    )
     return {"jobs": jobs, "applications": applications, "jobs_without_my_uploads": no_uploads,
             "applications_by_status": by_status, "applications_by_job": [dict(row) for row in by_job],
-            "recent_application_ids": [row["id"] for row in recent]}
+            "recent_application_ids": [row["id"] for row in recent], "reviews": reviews,
+            "pending_reviews": pending, "status_changes": status_changes,
+            "recent_activity": [dict(row) for row in activity]}
+
+
+def record_application_review(connection: sqlite3.Connection, application_id: str, user_id: str) -> bool:
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        if not connection.execute("SELECT 1 FROM applications WHERE id = ?", (application_id,)).fetchone():
+            return False
+        connection.execute(
+            """INSERT INTO application_reviews (application_id, hr_user_id, first_reviewed_at)
+               VALUES (?, ?, ?) ON CONFLICT(application_id, hr_user_id) DO NOTHING""",
+            (application_id, user_id, datetime.now(timezone.utc).isoformat()),
+        )
+    return True
 
 
 def dashboard_data(connection: sqlite3.Connection, user_id: str) -> dict:

@@ -5,13 +5,13 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from fastapi.responses import FileResponse
 
 from ..db import (ROOT, acquire_analysis_lock, application_ids, change_application_status, dashboard_data, filter_skills,
-                  job_archive_state, matching_input, record_audit, recruitment_analytics, release_analysis_lock,
+                  job_archive_state, matching_input, record_application_review, record_audit, recruitment_analytics, release_analysis_lock,
                   save_matches, save_summary, summary_snapshot)
-from ..schemas import ApplicationStatus, DetailsUpdate, ExperienceLabel, StatusUpdate
+from ..schemas import ApplicationStatus, DetailsUpdate, ExperienceLabel, ReviewInput, StatusUpdate
 from ..services import extraction, matching, summary
 from ..services.evidence import catalog_skill_evidence
 from ..services.pdf_processing import MAX_PDF_BYTES, read_pdf
@@ -181,6 +181,15 @@ def list_applications(job_id: str | None = None, status: ApplicationStatus | Non
 @router.get("/applications/{application_id}")
 def get_application(application_id: str, user=Depends(require_hr), db: sqlite3.Connection = Depends(get_db)):
     return get_profile(db, application_id)
+
+
+@router.post("/applications/{application_id}/review", status_code=204)
+def record_review(application_id: str, payload: ReviewInput | None = None,
+                  user=Depends(require_hr), db: sqlite3.Connection = Depends(get_db)):
+    get_profile(db, application_id)
+    if not record_application_review(db, application_id, user["id"]):
+        raise api_error(404, "NOT_FOUND", "Application not found.")
+    return Response(status_code=204)
 
 
 @router.get("/applications/{application_id}/resume")

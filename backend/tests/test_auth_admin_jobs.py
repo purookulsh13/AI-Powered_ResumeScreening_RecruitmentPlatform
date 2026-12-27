@@ -1,6 +1,7 @@
 import sqlite3
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 import pytest
@@ -204,6 +205,7 @@ def test_admin_job_migration_preserves_legacy_data_and_is_idempotent(tmp_path):
             "Legacy job", 4, None, 0, None,
         )
         assert db.execute("SELECT status, uploaded_by FROM applications").fetchone() == ("In Review", None)
+        assert db.execute("SELECT COUNT(*) FROM application_reviews").fetchone()[0] == 0
         with pytest.raises(sqlite3.IntegrityError):
             db.execute("UPDATE jobs SET vacancies = 0 WHERE id = 'job'")
 
@@ -355,6 +357,104 @@ def test_reports_are_aggregate_and_hr_analytics_are_personal(client):
         assert len(reports.json()["hr_activity"]) == 2
         assert "private@example.test" not in reports.text
         assert "candidate" not in reports.text
+
+
+def test_personal_review_activity_is_idempotent_scoped_and_authorized(client):
+    browser, database = client
+    first_id, admin_headers = create_hr(browser)
+    assert browser.post("/api/admin/hr-users", headers=admin_headers, json={
+        "login_name": "hr-two", "password": "synthetic-hr-password",
+    }).status_code == 201
+    with TestClient(browser.app) as first, TestClient(browser.app) as second, TestClient(browser.app) as parallel:
+        first_headers = login(first, "hr", "synthetic-hr-password")
+        second_headers = login(second, "hr-two", "synthetic-hr-password")
+        parallel_headers = login(parallel, "hr", "synthetic-hr-password")
+        second_id = second.get("/api/auth/me").json()["id"]
+        payload = {"title": "Synthetic job", "skills": job_skills(first, "Python"),
+                   "min_experience_years": 0, "max_experience_years": 1}
+        job_id = first.post("/api/jobs", headers=first_headers, json=payload).json()["id"]
+        with sqlite3.connect(database) as db:
+            for number, uploader in enumerate((first_id, first_id, second_id, None), 1):
+                db.execute("INSERT INTO candidates (id) VALUES (?)", (f"c{number}",))
+                db.execute("INSERT INTO applications (id, candidate_id, job_id, uploaded_by) VALUES (?, ?, ?, ?)",
+                           (f"a{number}", f"c{number}", job_id, uploader))
+                db.execute(
+                    """INSERT INTO resumes (id, application_id, private_file_path, byte_size, content_type,
+                       processing_state, extracted_text) VALUES (?, ?, 'private', 1, 'application/pdf', 'COMPLETED', '')""",
+                    (f"r{number}", f"a{number}"),
+                )
+                db.execute("INSERT INTO field_corrections (application_id) VALUES (?)", (f"a{number}",))
+            db.execute("UPDATE applications SET status = 'Hired' WHERE id = 'a2'")
+            for event_id, app_id, actor, old, new in (
+                ("h1", "a1", first_id, "New", "In Review"),
+                ("h2", "a3", first_id, "In Review", "Shortlisted"),
+                ("h3", "a2", second_id, "New", "In Review"),
+            ):
+                db.execute(
+                    """INSERT INTO application_status_history
+                       (id, application_id, old_status, new_status, changed_by, changed_at, reason)
+                       VALUES (?, ?, ?, ?, ?, '2026-01-01T10:00:00+00:00', 'private synthetic reason')""",
+                    (event_id, app_id, old, new, actor),
+                )
+        before = first.get("/api/me/recruitment-analytics").json()
+        assert (before["jobs"], before["applications"], before["reviews"], before["pending_reviews"],
+                before["status_changes"]) == (1, 2, 0, 2, 2)
+        assert first.get("/api/applications/a1").status_code == 200
+        assert first.get("/api/applications").status_code == 200
+        assert first.get("/api/me/recruitment-analytics").json()["reviews"] == 0
+        with sqlite3.connect(database) as db:
+            db.execute("INSERT INTO candidates (id) VALUES ('missing-profile-candidate')")
+            db.execute("INSERT INTO applications (id, candidate_id, job_id) VALUES ('missing-profile', 'missing-profile-candidate', ?)",
+                       (job_id,))
+        assert first.post("/api/applications/missing/review", headers=first_headers, json={}).status_code == 404
+        assert first.post("/api/applications/missing-profile/review", headers=first_headers, json={}).status_code == 404
+        assert first.post("/api/applications/a1/review", headers=first_headers,
+                          json={"hr_user_id": second_id}).status_code == 422
+        assert browser.post("/api/applications/a1/review", headers=admin_headers, json={}).status_code == 403
+        with TestClient(browser.app) as anonymous:
+            assert anonymous.post("/api/applications/a1/review", json={}).status_code == 401
+            assert anonymous.get("/api/me/recruitment-analytics").status_code == 401
+        assert first.post("/api/applications/a1/review", headers=first_headers, json={}).status_code == 204
+        with sqlite3.connect(database) as db:
+            original_time = db.execute(
+                "SELECT first_reviewed_at FROM application_reviews WHERE application_id = 'a1' AND hr_user_id = ?",
+                (first_id,),
+            ).fetchone()[0]
+        assert first.post("/api/applications/a1/review", headers=first_headers, json={}).status_code == 204
+        assert first.post("/api/applications/a3/review", headers=first_headers, json={}).status_code == 204
+        assert second.post("/api/applications/a1/review", headers=second_headers, json={}).status_code == 204
+        own = first.get("/api/me/recruitment-analytics").json()
+        other = second.get("/api/me/recruitment-analytics").json()
+        assert (own["reviews"], own["pending_reviews"], own["status_changes"]) == (2, 1, 2)
+        assert (other["reviews"], other["pending_reviews"], other["status_changes"]) == (1, 1, 1)
+        assert {event["kind"] for event in own["recent_activity"]} == {
+            "job_created", "resume_uploaded", "status_changed", "reviewed",
+        }
+        assert all(event["target_id"] != "a4" for event in own["recent_activity"])
+        assert not any(event["kind"] == "status_changed" and event["target_id"] == "a2"
+                       for event in own["recent_activity"])
+        assert "private synthetic reason" not in str(own)
+        assert len(own["recent_activity"]) <= 10
+        assert [event["occurred_at"] for event in own["recent_activity"]] == sorted(
+            [event["occurred_at"] for event in own["recent_activity"]], reverse=True,
+        )
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            responses = [
+                pool.submit(first.post, "/api/applications/a2/review", headers=first_headers, json={}),
+                pool.submit(parallel.post, "/api/applications/a2/review", headers=parallel_headers, json={}),
+            ]
+            assert all(response.result(timeout=10).status_code == 204 for response in responses)
+        with sqlite3.connect(database) as db:
+            assert db.execute("SELECT COUNT(*) FROM application_reviews WHERE application_id = 'a2' AND hr_user_id = ?",
+                              (first_id,)).fetchone()[0] == 1
+            assert db.execute("SELECT first_reviewed_at FROM application_reviews WHERE application_id = 'a1' AND hr_user_id = ?",
+                              (first_id,)).fetchone()[0] == original_time
+            assert db.execute("SELECT status FROM applications WHERE id = 'a2'").fetchone()[0] == "Hired"
+        assert first.get("/api/me/recruitment-analytics").json()["pending_reviews"] == 0
+        assert browser.patch(f"/api/admin/hr-users/{first_id}", headers=admin_headers,
+                             json={"is_active": False}).status_code == 200
+        assert first.post("/api/applications/a1/review", headers=first_headers, json={}).status_code == 401
+        assert first.get("/api/me/recruitment-analytics").status_code == 401
 
 
 def test_admin_settings_are_authorized_versioned_and_never_expose_secrets(client):

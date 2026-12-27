@@ -19,22 +19,31 @@ vi.mock('chart.js', () => ({
 describe('App', () => {
   let http: HttpTestingController;
   let stubPersonal: boolean;
+  let stubReview: boolean;
   let dashboardRecent: { id: string; name: string; job_title: string; status: string }[];
   let personalResponse: {
     jobs: number; applications: number; jobs_without_my_uploads: number;
     applications_by_status: Record<string, number>;
     applications_by_job: { job_id: string; count: number }[]; recent_application_ids: string[];
+    reviews: number; pending_reviews: number; status_changes: number;
+    recent_activity: {
+      kind: 'job_created' | 'resume_uploaded' | 'status_changed' | 'reviewed';
+      target_id: string; job_title: string; old_status: string | null;
+      new_status: string | null; occurred_at: string;
+    }[];
   };
 
   beforeEach(async () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     stubPersonal = true;
+    stubReview = true;
     dashboardRecent = [];
     personalResponse = { jobs: 0, applications: 0, jobs_without_my_uploads: 0,
       applications_by_status: { New: 0, 'In Review': 0, Shortlisted: 0, Interview: 0,
         Offer: 0, Hired: 0, 'Not Proceeding': 0 },
-      applications_by_job: [], recent_application_ids: [] };
+      applications_by_job: [], recent_application_ids: [], reviews: 0, pending_reviews: 0,
+      status_changes: 0, recent_activity: [] };
     await TestBed.configureTestingModule({
       imports: [App],
       providers: [provideHttpClient(withInterceptors([(request, next) => {
@@ -42,6 +51,9 @@ describe('App', () => {
           jobs: personalResponse.jobs, applications_by_status: personalResponse.applications_by_status,
           recent_applications: dashboardRecent,
         } }));
+        if (stubReview && request.method === 'POST' && /^\/api\/applications\/[^/]+\/review$/.test(request.url)) {
+          return of(new HttpResponse({ status: 204 }));
+        }
         return request.url === '/api/me/recruitment-analytics' && stubPersonal
           ? of(new HttpResponse({ status: 200, body: personalResponse })) : next(request);
       }])), provideHttpClientTesting()],
@@ -616,6 +628,7 @@ describe('App', () => {
   });
 
   it('does not display an earlier candidate when review requests finish out of order', () => {
+    stubReview = false;
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     http.expectOne('/api/auth/me').flush({ id: 'hr', login_name: 'hr', role: 'hr' });
@@ -633,7 +646,11 @@ describe('App', () => {
       original: {}, effective: { name: 'Second' }, corrections: {}, verification: {}, missing: [],
     };
     second.flush(application);
+    const recorded = http.expectOne('/api/applications/two/review');
+    expect(recorded.request.body).toEqual({});
+    recorded.flush(null);
     first.flush({ ...application, id: 'one', effective: { name: 'First' } });
+    http.expectNone('/api/applications/one/review');
     expect(app.selectedApplication?.id).toBe('two');
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).not.toContain('First');
@@ -656,6 +673,11 @@ describe('App', () => {
   });
 
   it('shows the signed-in HR profile without editable credentials', async () => {
+    personalResponse = { ...personalResponse, jobs: 2, applications: 4, reviews: 3,
+      pending_reviews: 1, status_changes: 5, recent_activity: [{
+        kind: 'status_changed', target_id: 'a', job_title: 'Synthetic job',
+        old_status: 'New', new_status: 'In Review', occurred_at: '2026-01-01T10:00:00.000Z',
+      }] };
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     http.expectOne('/api/auth/me').flush({ id: '1', login_name: 'hr-test', role: 'hr' });
@@ -669,7 +691,89 @@ describe('App', () => {
     const workspace = fixture.nativeElement.querySelector('.workspace') as HTMLElement;
     expect(workspace.textContent).toContain('Login name: hr-test');
     expect(workspace.textContent).toContain('Role: hr');
+    expect(workspace.textContent).toContain('Jobs created: 2');
+    expect(workspace.textContent).toContain('Resumes uploaded: 4');
+    expect(workspace.textContent).toContain('Status changes: 5');
+    expect(workspace.textContent).toContain('Applications reviewed: 3');
+    expect(workspace.textContent).toContain('My uploads pending my review: 1');
+    expect(workspace.textContent).toContain('earlier reviews cannot be recovered');
+    expect(workspace.textContent).toContain('New → In Review');
+    expect(workspace.textContent).toContain('Synthetic job');
     expect(workspace.querySelector('input')).toBeNull();
+  });
+
+  it('records a review only after loading it and offers retry on failure', () => {
+    stubReview = false;
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'hr', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    const app = fixture.componentInstance;
+    app.openApplication('one');
+    http.expectNone('/api/applications/one/review');
+    http.expectOne('/api/applications/one').flush({}, { status: 500, statusText: 'Server Error' });
+    http.expectNone('/api/applications/one/review');
+    app.openApplication('one');
+    http.expectOne('/api/applications/one').flush({
+      id: 'one', job_id: 'job', job_title: 'Engineer', status: 'New', version: 1,
+      candidate_version: 1, correction_version: 1, processing_state: 'COMPLETED', failure_code: null,
+      original: {}, effective: {}, corrections: {}, verification: {}, missing: [],
+    });
+    http.expectOne('/api/applications/one/review').flush({}, { status: 500, statusText: 'Server Error' });
+    fixture.detectChanges();
+    expect(app.reviewRecordFailed).toBe(true);
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Review could not be recorded');
+    app.retryRecordReview();
+    http.expectOne('/api/applications/one/review').flush(null);
+    expect(app.reviewRecordFailed).toBe(false);
+    expect(app.selectedApplication?.id).toBe('one');
+  });
+
+  it('ignores a review-recording failure after another candidate is opened', () => {
+    stubReview = false;
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'hr', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    const app = fixture.componentInstance;
+    const application = {
+      id: 'one', job_id: 'job', job_title: 'Engineer', status: 'New', version: 1,
+      candidate_version: 1, correction_version: 1, processing_state: 'COMPLETED', failure_code: null,
+      original: {}, effective: {}, corrections: {}, verification: {}, missing: [],
+    };
+    app.openApplication('one');
+    http.expectOne('/api/applications/one').flush(application);
+    const oldRequest = http.expectOne('/api/applications/one/review');
+    app.openApplication('two');
+    http.expectOne('/api/applications/two').flush({ ...application, id: 'two' });
+    const currentRequest = http.expectOne('/api/applications/two/review');
+    oldRequest.flush({}, { status: 500, statusText: 'Server Error' });
+    expect(app.reviewRecordFailed).toBe(false);
+    currentRequest.flush(null);
+    expect(app.selectedApplication?.id).toBe('two');
+    expect(app.reviewRecordLoading).toBe(false);
+  });
+
+  it('shows a retry instead of stale profile activity when loading fails', () => {
+    stubPersonal = false;
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({ id: 'hr', login_name: 'hr', role: 'hr' });
+    http.expectOne('/api/jobs').flush([]);
+    http.expectOne('/api/applications').flush([]);
+    http.expectOne('/api/me/recruitment-analytics').flush(personalResponse);
+    const app = fixture.componentInstance;
+    app.navigate('profile');
+    http.expectOne('/api/me/recruitment-analytics').flush({}, { status: 500, statusText: 'Server Error' });
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Activity could not be loaded');
+    app.retryPersonalAnalytics();
+    http.expectOne('/api/me/recruitment-analytics').flush(personalResponse);
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('No recorded activity yet');
+    expect(app.error).toBe('');
   });
 
   it('saves and restores browser theme settings', async () => {

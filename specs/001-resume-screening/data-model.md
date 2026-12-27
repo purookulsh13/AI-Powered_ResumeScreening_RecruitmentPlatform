@@ -6,16 +6,16 @@
 and legacy-column migrations in `backend/app/services/skills.py` and `backend/app/db.py`.
 B3/B4 entities below are deferred designs, not existing tables.
 
-## HR insights data changes — sections 1–2 implemented; sections 3–4 not built
+## HR insights data changes — sections 1–3 implemented; section 4 not built
 
-The job vacancies and status-history reason below are implemented; review records remain planned:
+The job vacancies, status-history reason and review records below are implemented:
 
 | Entity.field | Meaning |
 |---|---|
 | `Job.vacancies` | Implemented nullable positive SQLite integer; null means not specified. Existing jobs remain null. Changes use the existing job version but do not invalidate matching or change the requirements revision. |
 | `ApplicationStatusHistory.reason` | Implemented nullable text; required and nonblank for new HR transitions to `Not Proceeding`, null for other new transitions and legacy rows. Visible only to HR. |
-| `ApplicationReview.application_id`, `ApplicationReview.hr_user_id` | Foreign keys with a unique pair: one explicit review per HR user and application. |
-| `ApplicationReview.first_reviewed_at` | UTC timestamp of that user's first explicit review; repeated opens do not increment the distinct count. |
+| `ApplicationReview.application_id`, `ApplicationReview.hr_user_id` | Implemented foreign keys with a unique pair: one explicit review per HR user and application. |
+| `ApplicationReview.first_reviewed_at` | Implemented UTC timestamp of that user's first explicit review; repeated opens do not increment the distinct count. |
 
 Pending reviews are applications uploaded by the signed-in HR user for which that user has no
 review record, regardless of application status. No old review events are fabricated. Status
@@ -93,8 +93,8 @@ must commit together where applicable.
 
 The first Admin is provisioned by the seed process from credentials supplied through
 environment configuration. Admin creates HR accounts; there is no public registration.
-Currently My Profile shows only login name and role. Proposed personal activity is described
-above. Theme preference is stored in the browser, not in this table.
+My Profile shows login name, role and personal activity described above. Theme preference is
+stored in the browser, not in this table.
 
 ### Session
 

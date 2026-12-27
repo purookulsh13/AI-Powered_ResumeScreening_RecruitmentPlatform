@@ -25,7 +25,7 @@ been separately estimated and may require additional time.
 
 **Tests**: Journey and security checks are included because the requirements require main-journey testing.
 
-## HR insights — sections 1–2 implemented; sections 3–4 not built
+## HR insights — sections 1–3 implemented; section 4 not built
 
 Execute sections 1–4 in order; run each section's tests and
 stop for user review before starting the next. No RAG. No candidate is automatically rejected,
@@ -58,9 +58,14 @@ to apply the migration to the configured database.
 
 ### 3. My Profile activity
 
-- [ ] T067 [US1] Back up SQLite before migration; add `ApplicationReview.application_id`, `ApplicationReview.hr_user_id` and `ApplicationReview.first_reviewed_at` per [data-model.md](./data-model.md) in `backend/app/models.py` and `backend/app/db.py`, without backfilling unknown reviews.
-- [ ] T068 [US1] Add explicit idempotent review recording and scoped analytics in `backend/app/api/applications.py` and `backend/app/db.py`; present personal counts and recent activity in `frontend/src/app/app.ts` and `frontend/src/app/app.html`.
-- [ ] T069 [US1] Test distinct reviews, actor attribution, pending reviews, unknown history, personal scoping and role denial in `backend/tests/test_auth_admin_jobs.py` and `frontend/src/app/app.spec.ts`; stop for review.
+- [x] T067 [US1] Back up SQLite before migration; add `ApplicationReview.application_id`, `ApplicationReview.hr_user_id` and `ApplicationReview.first_reviewed_at` per [data-model.md](./data-model.md) in `backend/app/models.py` and `backend/app/db.py`, without backfilling unknown reviews.
+- [x] T068 [US1] Add explicit idempotent review recording and scoped analytics in `backend/app/api/applications.py` and `backend/app/db.py`; present personal counts and recent activity in `frontend/src/app/app.ts` and `frontend/src/app/app.html`.
+- [x] T069 [US1] Test distinct reviews, actor attribution, pending reviews, unknown history, personal scoping and role denial in `backend/tests/test_auth_admin_jobs.py` and `frontend/src/app/app.spec.ts`; stop for review.
+
+Section 3 verification: backend 112 passed, frontend 68 passed and build passed with existing
+budget warnings. AI was mocked or disabled. The user manually checked and approved section 3.
+An integrity-checked database backup was made before migration; restart the updated backend
+to apply the migration to the configured database. No historical reviews are backfilled.
 
 ### 4. Admin insights
 

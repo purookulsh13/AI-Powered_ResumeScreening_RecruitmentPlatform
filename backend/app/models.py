@@ -68,6 +68,13 @@ CREATE TABLE IF NOT EXISTS applications (
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, uploaded_by TEXT REFERENCES users(id),
     UNIQUE(candidate_id, job_id)
 );
+CREATE TABLE IF NOT EXISTS application_reviews (
+    application_id TEXT NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+    hr_user_id TEXT NOT NULL REFERENCES users(id),
+    first_reviewed_at TEXT NOT NULL,
+    PRIMARY KEY (application_id, hr_user_id)
+);
+CREATE INDEX IF NOT EXISTS application_reviews_by_hr ON application_reviews (hr_user_id, first_reviewed_at DESC);
 CREATE TABLE IF NOT EXISTS analysis_locks (
     application_id TEXT PRIMARY KEY REFERENCES applications(id),
     owner_token TEXT NOT NULL, expires_at REAL NOT NULL

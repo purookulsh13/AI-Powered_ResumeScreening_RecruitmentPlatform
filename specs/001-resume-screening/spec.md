@@ -9,9 +9,9 @@ the complete synthetic browser journey and live AI behavior are not verified in 
 
 **Input**: Build a local-first recruitment application for HR users to manage job openings, upload PDF resumes, review extracted candidate details, compare skills with evidence, and make all hiring decisions themselves.
 
-## HR insights — sections 1–2 implemented; sections 3–4 not built
+## HR insights — sections 1–3 implemented; section 4 not built
 
-Approved on 2026-12-27. Sections 1–2 are implemented; sections 3–4 remain planned. Where older
+Approved on 2026-12-27. Sections 1–3 are implemented; section 4 remains planned. Where older
 baseline descriptions below differ, this section specifies the approved replacement.
 
 1. **Automatic comparison**: After each saved single or bulk upload, run the existing canonical

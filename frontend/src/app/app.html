@@ -315,6 +315,37 @@
           <h2>My Profile</h2>
           <p>Login name: {{ user.login_name }}</p>
           <p>Role: {{ user.role }}</p>
+          <h3>My recruitment activity</h3>
+          @if (personalLoading) { <p role="status">Loading activity...</p> }
+          @else if (personalFailed || !personalAnalytics) {
+            <p>Activity could not be loaded.</p>
+            <button type="button" class="secondary" (click)="retryPersonalAnalytics()">Retry</button>
+          } @else {
+            <p>Jobs created: {{ personalAnalytics.jobs }}</p>
+            <p>Resumes uploaded: {{ personalAnalytics.applications }}</p>
+            <p>Status changes: {{ personalAnalytics.status_changes }}</p>
+            <p>Applications reviewed: {{ personalAnalytics.reviews }}</p>
+            <p>My uploads pending my review: {{ personalAnalytics.pending_reviews }}</p>
+            <p>Counts include known attribution only; deleted jobs and unattributed historical activity are unavailable.</p>
+            <p>Review history starts with this feature; earlier reviews cannot be recovered.</p>
+            <h4>Recent activity</h4>
+            @if (!personalAnalytics.recent_activity.length) { <p>No recorded activity yet.</p> }
+            @else {
+              <ul>
+                @for (activity of personalAnalytics.recent_activity; track $index) {
+                  <li>
+                    @switch (activity.kind) {
+                      @case ('job_created') { Job created }
+                      @case ('resume_uploaded') { Resume uploaded }
+                      @case ('status_changed') { Status changed: {{ activity.old_status }} → {{ activity.new_status }} }
+                      @case ('reviewed') { First review opened }
+                    }
+                    — {{ activity.job_title }} — {{ activity.occurred_at | date:'medium' }}
+                  </li>
+                }
+              </ul>
+            }
+          }
         </section>
       }
       @if (section === 'dashboard') {
@@ -663,6 +694,11 @@
       @if (selectedApplication; as application) {
         <section class="card review-card">
           <h2>Review candidate</h2>
+          @if (reviewRecordLoading) { <p role="status">Recording review...</p> }
+          @if (reviewRecordFailed) {
+            <p>Review could not be recorded in your activity.</p>
+            <button type="button" class="secondary" (click)="retryRecordReview()">Retry recording review</button>
+          }
           <p>{{ application.job_title }} — {{ application.status }}</p>
           <h3>Application status</h3>
           <form (ngSubmit)="saveStatus()">

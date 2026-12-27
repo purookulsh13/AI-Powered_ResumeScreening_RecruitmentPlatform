@@ -75,6 +75,17 @@ interface PersonalAnalytics {
   applications_by_status: Record<string, number>;
   applications_by_job: { job_id: string; count: number }[];
   recent_application_ids: string[];
+  reviews: number;
+  pending_reviews: number;
+  status_changes: number;
+  recent_activity: {
+    kind: 'job_created' | 'resume_uploaded' | 'status_changed' | 'reviewed';
+    target_id: string;
+    job_title: string;
+    old_status: string | null;
+    new_status: string | null;
+    occurred_at: string;
+  }[];
 }
 
 interface JobSkill {
@@ -319,6 +330,8 @@ export class App implements OnInit {
   selectedApplication: Application | null = null;
   reviewOpen = false;
   reviewLoading = false;
+  reviewRecordLoading = false;
+  reviewRecordFailed = false;
   private reviewRequest = 0;
   private applicationsScroll = 0;
   private restoreApplicationsScroll = false;
@@ -453,6 +466,8 @@ export class App implements OnInit {
         this.reviewRequest++;
         this.reviewOpen = false;
         this.reviewLoading = false;
+        this.reviewRecordLoading = false;
+        this.reviewRecordFailed = false;
         this.selectedApplication = null;
         this.clearUploadQueue();
         this.cancelEdit();
@@ -609,6 +624,11 @@ export class App implements OnInit {
         this.showError(error);
       },
     });
+  }
+
+  retryPersonalAnalytics(): void {
+    this.error = '';
+    this.loadPersonalAnalytics();
   }
 
   reviewDashboardApplication(id: string): void {
@@ -1232,7 +1252,7 @@ export class App implements OnInit {
     if (section !== 'jobs') this.resetReviewOrder();
     this.section = section;
     this.menuOpen = false;
-    if (section === 'dashboard' || section === 'jobs') this.loadPersonalAnalytics();
+    if (section === 'dashboard' || section === 'jobs' || section === 'profile') this.loadPersonalAnalytics();
     if (section === 'jobs' || section === 'saved') this.loadSavedJobs();
     if (section === 'jobs') this.loadJobs();
     if (section === 'jobs' || ((section === 'dashboard' || section === 'status') && this.filtersActive)) {
@@ -1377,6 +1397,8 @@ export class App implements OnInit {
     this.menuOpen = false;
     this.reviewOpen = true;
     this.reviewLoading = true;
+    this.reviewRecordLoading = false;
+    this.reviewRecordFailed = false;
     this.selectedApplication = null;
     this.error = '';
     this.success = '';
@@ -1388,6 +1410,7 @@ export class App implements OnInit {
         if (requestId !== this.reviewRequest) return;
         this.reviewLoading = false;
         this.showApplication(application);
+        this.recordReview(application.id, requestId);
         this.changeDetector.markForCheck();
       },
       error: (error: HttpErrorResponse) => {
@@ -1403,11 +1426,39 @@ export class App implements OnInit {
     this.reviewRequest++;
     this.reviewOpen = false;
     this.reviewLoading = false;
+    this.reviewRecordLoading = false;
+    this.reviewRecordFailed = false;
     this.selectedApplication = null;
     this.error = '';
     this.success = '';
     this.restoreApplicationsScroll = true;
     this.restoreListScroll();
+  }
+
+  retryRecordReview(): void {
+    if (this.selectedApplication) this.recordReview(this.selectedApplication.id, this.reviewRequest);
+  }
+
+  private recordReview(applicationId: string, requestId: number): void {
+    if (this.reviewRecordLoading) return;
+    this.reviewRecordLoading = true;
+    this.reviewRecordFailed = false;
+    this.http.post<void>(`/api/applications/${applicationId}/review`, {}).subscribe({
+      next: () => {
+        if (requestId !== this.reviewRequest || this.selectedApplication?.id !== applicationId) return;
+        this.reviewRecordLoading = false;
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => {
+        if (requestId !== this.reviewRequest || this.selectedApplication?.id !== applicationId) return;
+        this.reviewRecordLoading = false;
+        if (error.status === 401) this.showError(error);
+        else {
+          this.reviewRecordFailed = true;
+          this.changeDetector.markForCheck();
+        }
+      },
+    });
   }
 
   private restoreListScroll(): void {

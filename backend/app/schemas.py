@@ -10,6 +10,10 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class ReviewInput(StrictModel):
+    pass
+
+
 class Login(StrictModel):
     login_name: str = Field(min_length=1)
     password: str = Field(min_length=1)

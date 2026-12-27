@@ -5,11 +5,11 @@
 
 **Status**: Admin workspace implemented and automatically tested; manual UI verification remains.
 
-## HR insights — sections 1–2 implemented; sections 3–4 not built
+## HR insights — sections 1–3 implemented; section 4 not built
 
 The approved change permits matching incomplete profiles, adds an opt-in weighted review order
 without B4 retrieval, and plans the narrowly scoped Admin hired-list privacy exception. Sections
-1–2 are implemented; older baseline descriptions below do not imply sections 3–4 are built.
+1–3 are implemented; older baseline descriptions below do not imply section 4 is built.
 
 1. **Automatic matching and manual reason**: After a successful upload commits, run the
    canonical matcher on readable resume text before completing that upload's response.

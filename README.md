@@ -25,6 +25,9 @@ The HR dashboard shows personal job and status totals and recent uploads using a
 endpoint. It refreshes every 30 seconds while visible and provides a status chart and text list.
 Application Review replaces the list in place, loads the candidate and restores list filters
 and scroll on Back, with a warning for unsaved edits. There is no separate review URL.
+My Profile shows the signed-in HR user's job, upload, status-change, review and pending-review
+counts plus recent activity. Review recording starts only when a profile is explicitly opened;
+failures can be retried. Earlier reviews are not backfilled.
 
 Job Openings shows personal job and upload totals, jobs without personal uploads, title and
 required-skill filters, optional informational vacancies, and per-job details. HR can opt in to
@@ -86,6 +89,7 @@ deferred entities and fields.
 | `saved_jobs` | Per-HR bookmarks referencing users and jobs; deleted jobs remove their bookmarks. |
 | `skill_catalog`, `skill_aliases` | Canonical skills and categories; aliases may refer to multiple skills. |
 | `candidates`, `applications` | Candidate identity email; each application links one candidate to one job and has a status and version. |
+| `application_reviews` | First review time per application and HR user; existing reviews are not backfilled. |
 | `application_status_history` | Application, old and new status, HR actor, change time and optional HR-only reason. |
 | `resumes`, `extraction_results`, `field_corrections` | One resume per application, extraction attempts and verification, and application-specific HR corrections. |
 | `match_results`, `summaries`, `analysis_locks` | Skill results and summaries with evidence and snapshots; one time-limited analysis lock per application. |
@@ -169,10 +173,10 @@ Automated extraction, matching and suggestion tests mock Gemini. A successful li
 the complete end-to-end journey and browser filter check were not independently verified in
 this documentation run.
 
-Verification on 27 December 2026: backend **111 passed**, frontend **65 passed**, build
+Verification on 27 December 2026: backend **112 passed**, frontend **68 passed**, build
 **passed** with initial-bundle and component-CSS budget warnings. The user manually checked
-sections 1–2. Live AI and the complete browser journey were not independently verified in
-this run; no clean-install check was run.
+sections 1–3. Live AI and the complete browser
+journey were not independently verified in this run; no clean-install check was run.
 
 Automated checks, starting at the project root:
 
