@@ -1,6 +1,6 @@
 # Resume Screening
 
-Local HR decision-support application: create jobs, upload synthetic PDF resumes, review and
+HR decision-support application: create jobs, upload synthetic PDF resumes, review and
 correct extracted details, compare skills with evidence, generate a summary, and manually
 change application status. It does not make hiring decisions.
 
