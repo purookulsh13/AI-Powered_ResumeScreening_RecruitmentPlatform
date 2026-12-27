@@ -29,7 +29,7 @@
             (click)="navigateAdmin('overview')">▦ &nbsp; Overview</button>
           <button type="button" [class.active]="adminSection === 'users'"
             [attr.aria-current]="adminSection === 'users' ? 'page' : null"
-            (click)="navigateAdmin('users')">♙ &nbsp; Users &amp; Roles</button>
+            (click)="navigateAdmin('users')">♙ &nbsp; Users &amp; Roles @if (pendingRequestCount) { <span class="badge">{{ pendingRequestCount }}</span> }</button>
           <button type="button" [class.active]="adminSection === 'jobs'"
             [attr.aria-current]="adminSection === 'jobs' ? 'page' : null"
             (click)="navigateAdmin('jobs')">▣ &nbsp; Jobs Management</button>
@@ -86,15 +86,43 @@
       </div>
     }
     @if (success) { <p class="notice success" role="status">{{ success }}</p> }
+    @if (user?.role === 'admin' && requestDomainsConfigured === false) {
+      <p class="notice error" role="alert">Access requests are unavailable. Set ALLOWED_EMAIL_DOMAINS in the local .env file and restart the backend.</p>
+    }
 
     @if (!user) {
       <section class="card narrow">
+        @if (!accessRequestOpen) {
         <h2>Sign in</h2>
         <form (ngSubmit)="signIn()">
-          <label>Login name <input name="login" [(ngModel)]="loginName" autocomplete="username" required></label>
+          <label>Work email or login name <input name="login" [(ngModel)]="loginName" autocomplete="username" required></label>
           <label>Password <input name="password" [(ngModel)]="loginPassword" type="password" autocomplete="current-password" required></label>
           <button type="submit" [disabled]="busy">{{ busy ? 'Signing in...' : 'Sign in' }}</button>
         </form>
+        <button type="button" class="secondary" (click)="accessRequestOpen = true; error = ''; success = ''">Request HR access</button>
+        } @else {
+        <h2>Request HR access</h2>
+        <p>All fields are required unless marked optional. An Admin must approve your request before you can sign in.</p>
+        <form #requestForm="ngForm" (ngSubmit)="submitAccessRequest()">
+          <label>Full name <input name="full_name" [(ngModel)]="accessRequestForm.full_name" maxlength="200" required></label>
+          <label>Work email <input name="work_email" [(ngModel)]="accessRequestForm.work_email" type="email" maxlength="254" required></label>
+          <label>Phone <input name="phone" [(ngModel)]="accessRequestForm.phone" type="tel" maxlength="40" required></label>
+          <label>Employee ID <input name="employee_id" [(ngModel)]="accessRequestForm.employee_id" maxlength="100" required></label>
+          <label>Department <input name="department" [(ngModel)]="accessRequestForm.department" maxlength="200" required></label>
+          <label>Designation <input name="designation" [(ngModel)]="accessRequestForm.designation" maxlength="200" required></label>
+          <label>Reporting manager name <input name="manager_name" [(ngModel)]="accessRequestForm.manager_name" maxlength="200" required></label>
+          <label>Reporting manager email <input name="manager_email" [(ngModel)]="accessRequestForm.manager_email" type="email" maxlength="254" required></label>
+          <label>Office location (optional) <input name="office_location" [(ngModel)]="accessRequestForm.office_location" maxlength="200"></label>
+          <label>Reason (optional) <textarea name="reason" [(ngModel)]="accessRequestForm.reason" maxlength="2000"></textarea></label>
+          <label>Password (12–128 characters) <input name="request_password" [(ngModel)]="accessRequestForm.password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label>
+          <label>Confirm password <input name="password_confirmation" [(ngModel)]="accessRequestForm.password_confirmation" type="password" autocomplete="new-password" required></label>
+          @if (accessRequestForm.password_confirmation && accessRequestForm.password !== accessRequestForm.password_confirmation) {
+            <p role="alert">Passwords must match.</p>
+          }
+          <button type="submit" [disabled]="busy || requestForm.invalid || accessRequestForm.password !== accessRequestForm.password_confirmation">{{ busy ? 'Submitting...' : 'Submit request' }}</button>
+          <button type="button" class="secondary" (click)="cancelAccessRequest()">Back to sign in</button>
+        </form>
+        }
       </section>
     } @else if (user.role === 'admin') {
       @if (adminSection === 'overview') {
@@ -131,15 +159,40 @@
       <section class="card">
         <h2>Users &amp; Roles</h2>
         <p>Roles are fixed: Admin and HR.</p>
-        <button type="button" (click)="hrFormOpen = !hrFormOpen">Add HR user</button>
-        @if (hrFormOpen) {
-        <form (ngSubmit)="addHR()" class="account-form">
-          <label>Real name <input name="realName" [(ngModel)]="newRealName" maxlength="200" required></label>
-          <label>Login name <input name="newLogin" [(ngModel)]="newLoginName" required></label>
-          <label>Initial password <input name="newPassword" [(ngModel)]="newPassword" type="password" autocomplete="new-password" required></label>
-          <button type="submit" [disabled]="busy || !newRealName.trim() || !newLoginName.trim() || !newPassword">Create HR account</button>
-        </form>
+        <h3>HR access requests <span class="badge">{{ pendingRequestCount }} pending</span></h3>
+        <div class="actions" aria-label="Request status">
+          @for (status of requestStatuses; track status) {
+            <button type="button" class="secondary" [attr.aria-pressed]="requestStatus === status" (click)="loadAccessRequests(status)">{{ status }}</button>
+          }
+        </div>
+        @if (accessRequestsLoading) { <p role="status">Loading requests...</p> }
+        @else if (accessRequestsFailed) {
+          <p>Requests could not be loaded. <button type="button" class="secondary" (click)="loadAccessRequests()">Retry</button></p>
+        } @else if (!accessRequests.length) { <p>No {{ requestStatus.toLowerCase() }} requests.</p> }
+        @else {
+          @for (request of accessRequests; track request.id) {
+            <article class="card">
+              <h4>{{ request.full_name }} <span class="badge">{{ request.status }}</span></h4>
+              <p>Work email: {{ request.work_email }}</p>
+              <p>Phone: {{ request.phone }}</p>
+              <p>Employee ID: {{ request.employee_id }}</p>
+              <p>Department: {{ request.department }}</p>
+              <p>Designation: {{ request.designation }}</p>
+              <p>Reporting manager: {{ request.manager_name }} — {{ request.manager_email }}</p>
+              <p>Office location: {{ request.office_location || 'Not provided' }}</p>
+              <p>Reason: {{ request.reason || 'Not provided' }}</p>
+              <p>Requested: {{ request.created_at | date:'medium' }}</p>
+              @if (request.decided_at) { <p>Decided: {{ request.decided_at | date:'medium' }}</p> }
+              @if (request.status === 'Pending') {
+                <div class="actions">
+                  <button type="button" [disabled]="busy" (click)="decideAccessRequest(request, 'Approve')">Approve</button>
+                  <button type="button" class="secondary" [disabled]="busy" (click)="decideAccessRequest(request, 'Reject')">Reject</button>
+                </div>
+              }
+            </article>
+          }
         }
+        <h3>HR accounts</h3>
         <label>Search by name <input name="hrSearch" [(ngModel)]="hrSearch"></label>
         @if (workspaceLoading) {
           <p role="status">Loading HR accounts...</p>
@@ -154,9 +207,17 @@
               <tr><td data-label="Name"><span class="avatar" aria-hidden="true">{{ initials(account.real_name) }}</span>
                 {{ account.real_name || 'Name unavailable' }}
                 @if (editingHrId === account.id) {
-                  <form (ngSubmit)="saveHrName(account)">
-                    <label>Real name <input name="editName" [(ngModel)]="editingHrName" maxlength="200" required></label>
-                    <button type="submit" [disabled]="busy || !editingHrName.trim()">Save name</button>
+                  <form (ngSubmit)="saveHrDetails(account)" class="account-form">
+                    <label>Real name <input name="editName" [(ngModel)]="editingHrDraft.real_name" maxlength="200"></label>
+                    <label>Work email <input name="editEmail" [(ngModel)]="editingHrDraft.work_email" type="email" maxlength="254"></label>
+                    <label>Phone <input name="editPhone" [(ngModel)]="editingHrDraft.phone" type="tel" maxlength="40"></label>
+                    <label>Employee ID <input name="editEmployee" [(ngModel)]="editingHrDraft.employee_id" maxlength="100"></label>
+                    <label>Department <input name="editDepartment" [(ngModel)]="editingHrDraft.department" maxlength="200"></label>
+                    <label>Designation <input name="editDesignation" [(ngModel)]="editingHrDraft.designation" maxlength="200"></label>
+                    <label>Reporting manager name <input name="editManager" [(ngModel)]="editingHrDraft.manager_name" maxlength="200"></label>
+                    <label>Reporting manager email <input name="editManagerEmail" [(ngModel)]="editingHrDraft.manager_email" type="email" maxlength="254"></label>
+                    <label>Office location <input name="editOffice" [(ngModel)]="editingHrDraft.office_location" maxlength="200"></label>
+                    <button type="submit" [disabled]="busy">Save details</button>
                     <button type="button" class="secondary" (click)="editingHrId = null">Cancel</button>
                   </form>
                 }
@@ -164,7 +225,7 @@
               <td data-label="Login name">{{ account.login_name }}</td><td data-label="Role"><span class="badge">HR</span></td>
               <td data-label="Status"><span class="badge" [class.badge-inactive]="!account.is_active">{{ account.is_active ? 'Active' : 'Inactive' }}</span></td>
               <td data-label="Last activity">{{ account.last_activity ? (account.last_activity | date:'medium') : 'Unavailable' }}</td>
-              <td data-label="Actions"><button type="button" class="secondary" (click)="editingHrId = account.id; editingHrName = account.real_name || ''">Edit name</button>
+              <td data-label="Actions"><button type="button" class="secondary" (click)="editHrDetails(account)">Edit details</button>
                 <button type="button" class="secondary" [disabled]="busy" (click)="setActive(account, !account.is_active)">
                   {{ account.is_active ? 'Deactivate' : 'Activate' }}
                 </button></td></tr>
@@ -328,6 +389,29 @@
           <h2>My Profile</h2>
           <p>Login name: {{ user.login_name }}</p>
           <p>Role: {{ user.role }}</p>
+          <h3>My details</h3>
+          @if (ownHrProfileLoading) { <p role="status">Loading details...</p> }
+          @else if (ownHrProfileFailed || !ownHrProfile) {
+            <p>Details could not be loaded. <button type="button" class="secondary" (click)="loadOwnHrProfile()">Retry</button></p>
+          } @else {
+            <p>Full name: {{ ownHrProfile.full_name || 'Not provided' }}</p>
+            <p>Work email: {{ ownHrProfile.work_email || 'Not provided' }}</p>
+            <p>Employee ID: {{ ownHrProfile.employee_id || 'Not provided' }}</p>
+            <p>Department: {{ ownHrProfile.department || 'Not provided' }}</p>
+            <p>Designation: {{ ownHrProfile.designation || 'Not provided' }}</p>
+            <p>Reporting manager: {{ ownHrProfile.manager_name || 'Not provided' }} — {{ ownHrProfile.manager_email || 'Not provided' }}</p>
+            @if (ownHrProfile.request_status) {
+              <p>Access request: {{ ownHrProfile.request_status }}</p>
+              <p>Request reason: {{ ownHrProfile.reason || 'Not provided' }}</p>
+              <p>Requested: {{ ownHrProfile.requested_at | date:'medium' }}</p>
+              <p>Decided: {{ ownHrProfile.decided_at | date:'medium' }}</p>
+            }
+            <form #ownProfileForm="ngForm" (ngSubmit)="saveOwnHrProfile()">
+              <label>Phone <input name="hrPhone" [(ngModel)]="hrPhoneDraft" type="tel" maxlength="40" required></label>
+              <label>Office location (optional) <input name="hrOffice" [(ngModel)]="hrOfficeDraft" maxlength="200"></label>
+              <button type="submit" [disabled]="busy || ownProfileForm.invalid">Save contact details</button>
+            </form>
+          }
           <h3>My recruitment activity</h3>
           @if (personalLoading) { <p role="status">Loading activity...</p> }
           @else if (personalFailed || !personalAnalytics) {

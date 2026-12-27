@@ -20,6 +20,84 @@ interface HRUser {
   real_name: string | null;
   role: 'hr';
   last_activity: string | null;
+  work_email?: string | null;
+  phone?: string | null;
+  employee_id?: string | null;
+  department?: string | null;
+  designation?: string | null;
+  manager_name?: string | null;
+  manager_email?: string | null;
+  office_location?: string | null;
+}
+
+interface HrEditableDetails {
+  real_name: string;
+  work_email: string;
+  phone: string;
+  employee_id: string;
+  department: string;
+  designation: string;
+  manager_name: string;
+  manager_email: string;
+  office_location: string;
+}
+
+interface OwnHrProfile {
+  id: string;
+  login_name: string;
+  full_name: string | null;
+  work_email: string | null;
+  phone: string | null;
+  employee_id: string | null;
+  department: string | null;
+  designation: string | null;
+  manager_name: string | null;
+  manager_email: string | null;
+  office_location: string | null;
+  reason: string | null;
+  request_status: string | null;
+  requested_at: string | null;
+  decided_at: string | null;
+}
+
+interface AccessRequestForm {
+  full_name: string;
+  work_email: string;
+  phone: string;
+  employee_id: string;
+  department: string;
+  designation: string;
+  manager_name: string;
+  manager_email: string;
+  office_location: string;
+  reason: string;
+  password: string;
+  password_confirmation: string;
+}
+
+type AccessRequestStatus = 'Pending' | 'Approved' | 'Rejected';
+
+interface AccessRequest {
+  id: string;
+  full_name: string;
+  work_email: string;
+  phone: string;
+  employee_id: string;
+  department: string;
+  designation: string;
+  manager_name: string;
+  manager_email: string;
+  office_location: string | null;
+  reason: string | null;
+  status: AccessRequestStatus;
+  created_at: string;
+  decided_at: string | null;
+}
+
+interface AccessRequestList {
+  requests: AccessRequest[];
+  pending_count: number;
+  domains_configured: boolean;
 }
 
 interface AdminJob {
@@ -259,15 +337,27 @@ export class App implements OnInit {
   stale = false;
   loginName = '';
   loginPassword = '';
-  newLoginName = '';
-  newPassword = '';
-  newRealName = '';
+  accessRequestOpen = false;
+  accessRequestForm: AccessRequestForm = this.emptyAccessRequest();
   hrSearch = '';
-  hrFormOpen = false;
+  requestStatus: AccessRequestStatus = 'Pending';
+  readonly requestStatuses: AccessRequestStatus[] = ['Pending', 'Approved', 'Rejected'];
+  accessRequests: AccessRequest[] = [];
+  pendingRequestCount = 0;
+  requestDomainsConfigured: boolean | null = null;
+  accessRequestsLoading = false;
+  accessRequestsFailed = false;
+  private accessRequestsVersion = 0;
   editingHrId: string | null = null;
-  editingHrName = '';
+  editingHrDraft: HrEditableDetails = this.emptyHrDetails();
   hrUsers: HRUser[] = [];
   hrUsersFailed = false;
+  ownHrProfile: OwnHrProfile | null = null;
+  ownHrProfileLoading = false;
+  ownHrProfileFailed = false;
+  hrPhoneDraft = '';
+  hrOfficeDraft = '';
+  private ownHrProfileVersion = 0;
   adminOverview: AdminOverview | null = null;
   adminOverviewLoading = false;
   adminOverviewFailed = false;
@@ -298,7 +388,8 @@ export class App implements OnInit {
   readonly auditActions = ['LOGIN_SUCCESS', 'LOGIN_FAILED', 'LOGIN_BLOCKED', 'HR_CREATED',
     'HR_ACTIVATED', 'HR_DEACTIVATED', 'JOB_CREATED', 'JOB_UPDATED', 'JOB_DELETED',
     'JOB_ARCHIVED', 'JOB_RESTORED', 'RESUME_UPLOADED', 'STATUS_CHANGED', 'SETTINGS_UPDATED',
-    'HIRED_LIST_VIEWED', 'HR_NAME_UPDATED'];
+    'HIRED_LIST_VIEWED', 'HR_NAME_UPDATED', 'HR_PROFILE_UPDATED', 'HR_REQUEST_SUBMITTED',
+    'HR_REQUEST_APPROVED', 'HR_REQUEST_REJECTED'];
   jobs: Job[] = [];
   jobsFailed = false;
   jobSearch = '';
@@ -413,6 +504,34 @@ export class App implements OnInit {
     });
   }
 
+  private emptyAccessRequest(): AccessRequestForm {
+    return {
+      full_name: '', work_email: '', phone: '', employee_id: '', department: '', designation: '',
+      manager_name: '', manager_email: '', office_location: '', reason: '', password: '',
+      password_confirmation: '',
+    };
+  }
+
+  submitAccessRequest(): void {
+    this.begin();
+    this.http.post<{ message: string }>('/api/access-requests', this.accessRequestForm).subscribe({
+      next: (result) => {
+        this.accessRequestForm = this.emptyAccessRequest();
+        this.accessRequestOpen = false;
+        this.busy = false;
+        this.success = result.message;
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => this.showError(error),
+    });
+  }
+
+  cancelAccessRequest(): void {
+    this.accessRequestForm = this.emptyAccessRequest();
+    this.accessRequestOpen = false;
+    this.error = '';
+  }
+
   signOut(): void {
     if (this.queueRunning) return;
     this.begin();
@@ -430,13 +549,18 @@ export class App implements OnInit {
         this.reportsRequest++;
         this.reportsLoading = false;
         this.reportsFailed = false;
-        this.newRealName = '';
-        this.newPassword = '';
-        this.newLoginName = '';
         this.hrSearch = '';
-        this.hrFormOpen = false;
+        this.accessRequests = [];
+        this.accessRequestsVersion++;
+        this.pendingRequestCount = 0;
+        this.requestDomainsConfigured = null;
+        this.requestStatus = 'Pending';
         this.editingHrId = null;
-        this.editingHrName = '';
+        this.editingHrDraft = this.emptyHrDetails();
+        this.ownHrProfile = null;
+        this.ownHrProfileVersion++;
+        this.hrPhoneDraft = '';
+        this.hrOfficeDraft = '';
         this.adminJobs = [];
         this.adminJobsLoading = false;
         this.adminJobsFailed = false;
@@ -494,6 +618,7 @@ export class App implements OnInit {
     if (this.user?.role === 'admin') {
       this.loadHR();
       this.loadAdminOverview();
+      this.loadAccessRequests();
     }
     if (this.user?.role === 'hr') {
       this.loadJobs();
@@ -707,22 +832,42 @@ export class App implements OnInit {
     });
   }
 
-  addHR(): void {
-    this.begin();
-    this.http.post('/api/admin/hr-users', {
-      login_name: this.newLoginName,
-      password: this.newPassword,
-      real_name: this.newRealName,
+  loadAccessRequests(status: AccessRequestStatus = this.requestStatus): void {
+    this.requestStatus = status;
+    const version = ++this.accessRequestsVersion;
+    this.accessRequestsLoading = true;
+    this.accessRequestsFailed = false;
+    this.http.get<AccessRequestList>('/api/admin/access-requests', {
+      params: new HttpParams().set('status', status),
     }).subscribe({
-      next: () => {
+      next: (result) => {
+        if (version !== this.accessRequestsVersion) return;
+        this.accessRequests = result.requests;
+        this.pendingRequestCount = result.pending_count;
+        this.requestDomainsConfigured = result.domains_configured;
+        this.accessRequestsLoading = false;
         this.changeDetector.markForCheck();
-        this.newLoginName = '';
-        this.newPassword = '';
-        this.newRealName = '';
-        this.hrFormOpen = false;
+      },
+      error: (error: HttpErrorResponse) => {
+        if (version !== this.accessRequestsVersion) return;
+        this.accessRequestsLoading = false;
+        this.accessRequestsFailed = true;
+        this.requestDomainsConfigured = null;
+        this.showError(error);
+      },
+    });
+  }
+
+  decideAccessRequest(request: Pick<AccessRequest, 'id' | 'full_name'>, decision: 'Approve' | 'Reject'): void {
+    if (!window.confirm(`Have you verified ${request.full_name}? ${decision} this request?`)) return;
+    this.begin();
+    this.http.post(`/api/admin/access-requests/${request.id}/decision`, { decision, verified: true }).subscribe({
+      next: () => {
         this.busy = false;
-        this.success = 'HR account created.';
+        this.success = `Request ${decision === 'Approve' ? 'approved' : 'rejected'}.`;
+        this.loadAccessRequests();
         this.loadHR();
+        this.changeDetector.markForCheck();
       },
       error: (error: HttpErrorResponse) => this.showError(error),
     });
@@ -751,15 +896,84 @@ export class App implements OnInit {
     return name ? name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() : '?';
   }
 
-  saveHrName(account: HRUser): void {
+  private emptyHrDetails(): HrEditableDetails {
+    return {
+      real_name: '', work_email: '', phone: '', employee_id: '', department: '', designation: '',
+      manager_name: '', manager_email: '', office_location: '',
+    };
+  }
+
+  editHrDetails(account: HRUser): void {
+    this.editingHrId = account.id;
+    this.editingHrDraft = {
+      real_name: account.real_name ?? '', work_email: account.work_email ?? '', phone: account.phone ?? '',
+      employee_id: account.employee_id ?? '', department: account.department ?? '',
+      designation: account.designation ?? '', manager_name: account.manager_name ?? '',
+      manager_email: account.manager_email ?? '', office_location: account.office_location ?? '',
+    };
+  }
+
+  saveHrDetails(account: HRUser): void {
+    const fields: (keyof HrEditableDetails)[] = [
+      'real_name', 'work_email', 'phone', 'employee_id', 'department', 'designation',
+      'manager_name', 'manager_email', 'office_location',
+    ];
+    const changes: Partial<Record<keyof HrEditableDetails, string | null>> = {};
+    for (const field of fields) {
+      const value = this.editingHrDraft[field].trim();
+      if (value !== (account[field] ?? '')) changes[field] = field === 'office_location' && !value ? null : value;
+    }
+    if (!Object.keys(changes).length) {
+      this.editingHrId = null;
+      return;
+    }
     this.begin();
-    this.http.patch(`/api/admin/hr-users/${account.id}`, { real_name: this.editingHrName }).subscribe({
+    this.http.patch(`/api/admin/hr-users/${account.id}`, changes).subscribe({
       next: () => {
         this.editingHrId = null;
-        this.editingHrName = '';
+        this.editingHrDraft = this.emptyHrDetails();
         this.busy = false;
-        this.success = 'HR name updated.';
+        this.success = 'HR details updated.';
         this.loadHR();
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => this.showError(error),
+    });
+  }
+
+  loadOwnHrProfile(): void {
+    const version = ++this.ownHrProfileVersion;
+    this.ownHrProfileLoading = true;
+    this.ownHrProfileFailed = false;
+    this.http.get<OwnHrProfile>('/api/me/hr-profile').subscribe({
+      next: (profile) => {
+        if (version !== this.ownHrProfileVersion) return;
+        this.ownHrProfile = profile;
+        this.hrPhoneDraft = profile.phone ?? '';
+        this.hrOfficeDraft = profile.office_location ?? '';
+        this.ownHrProfileLoading = false;
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => {
+        if (version !== this.ownHrProfileVersion) return;
+        this.ownHrProfileLoading = false;
+        this.ownHrProfileFailed = true;
+        this.showError(error);
+      },
+    });
+  }
+
+  saveOwnHrProfile(): void {
+    this.begin();
+    this.http.patch<OwnHrProfile>('/api/me/hr-profile', {
+      phone: this.hrPhoneDraft, office_location: this.hrOfficeDraft,
+    }).subscribe({
+      next: (profile) => {
+        this.ownHrProfile = profile;
+        this.hrPhoneDraft = profile.phone ?? '';
+        this.hrOfficeDraft = profile.office_location ?? '';
+        this.busy = false;
+        this.success = 'Profile updated.';
         this.changeDetector.markForCheck();
       },
       error: (error: HttpErrorResponse) => this.showError(error),
@@ -1249,6 +1463,7 @@ export class App implements OnInit {
     this.section = section;
     this.menuOpen = false;
     if (section === 'dashboard' || section === 'jobs' || section === 'profile') this.loadPersonalAnalytics();
+    if (section === 'profile') this.loadOwnHrProfile();
     if (section === 'jobs' || section === 'saved') this.loadSavedJobs();
     if (section === 'jobs') this.loadJobs();
     if (section === 'jobs' || ((section === 'dashboard' || section === 'status') && this.filtersActive)) {
@@ -1719,7 +1934,17 @@ export class App implements OnInit {
     this.busy = false;
     if (error.status === 401 && this.user) {
       this.hideHiredList();
-      this.newPassword = '';
+      this.accessRequests = [];
+      this.accessRequestsVersion++;
+      this.pendingRequestCount = 0;
+      this.requestDomainsConfigured = null;
+      this.hrUsers = [];
+      this.editingHrId = null;
+      this.editingHrDraft = this.emptyHrDetails();
+      this.ownHrProfile = null;
+      this.ownHrProfileVersion++;
+      this.hrPhoneDraft = '';
+      this.hrOfficeDraft = '';
       this.user = null;
       this.error = 'Your session has ended. Please sign in again.';
       return;

@@ -15,6 +15,31 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE TABLE IF NOT EXISTS login_backoff (
     login_name TEXT PRIMARY KEY, failures INTEGER NOT NULL, blocked_until REAL
 );
+CREATE TABLE IF NOT EXISTS access_requests (
+    id TEXT PRIMARY KEY,
+    full_name TEXT NOT NULL, work_email TEXT NOT NULL, work_email_normalized TEXT NOT NULL,
+    phone TEXT NOT NULL, employee_id TEXT NOT NULL, employee_id_normalized TEXT NOT NULL,
+    department TEXT NOT NULL, designation TEXT NOT NULL,
+    manager_name TEXT NOT NULL, manager_email TEXT NOT NULL,
+    office_location TEXT, reason TEXT, password_hash TEXT,
+    status TEXT NOT NULL CHECK(status IN ('Pending', 'Approved', 'Rejected')),
+    created_at TEXT NOT NULL, decided_at TEXT, decided_by TEXT REFERENCES users(id),
+    approved_user_id TEXT REFERENCES users(id),
+    CHECK((status = 'Pending' AND password_hash IS NOT NULL AND decided_at IS NULL
+           AND decided_by IS NULL AND approved_user_id IS NULL)
+       OR (status = 'Rejected' AND password_hash IS NULL AND decided_at IS NOT NULL
+           AND decided_by IS NOT NULL AND approved_user_id IS NULL)
+       OR (status = 'Approved' AND password_hash IS NULL AND decided_at IS NOT NULL
+           AND decided_by IS NOT NULL AND approved_user_id IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS pending_request_email ON access_requests(work_email_normalized)
+    WHERE status = 'Pending';
+CREATE UNIQUE INDEX IF NOT EXISTS pending_request_employee ON access_requests(employee_id_normalized)
+    WHERE status = 'Pending';
+CREATE TABLE IF NOT EXISTS access_request_attempts (
+    peer TEXT NOT NULL, attempted_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS access_request_attempts_by_time ON access_request_attempts(attempted_at);
 CREATE TABLE IF NOT EXISTS audit_events (
     id TEXT PRIMARY KEY, actor_user_id TEXT REFERENCES users(id),
     action TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT,

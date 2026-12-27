@@ -2,16 +2,45 @@ import sqlite3
 import logging
 import time
 import json
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.db import initialize, record_audit
+from app.db import authenticate_login, connect, initialize, record_audit
 from app.core.security import password_hash
 from app.main import configure_privacy_logging, create_app
+from app.models import SCHEMA
 from app.seed_admin import seed_admin
+
+
+def test_hr_access_migration_preserves_legacy_data_and_login(tmp_path):
+    database = tmp_path / "legacy.db"
+    with sqlite3.connect(database) as db:
+        db.executescript(SCHEMA)
+        db.executescript("DROP TABLE access_requests; DROP TABLE access_request_attempts;")
+        db.execute(
+            "INSERT INTO users (id, login_name, password_hash, role) VALUES (?, ?, ?, 'hr')",
+            ("legacy-hr", "legacy-login", password_hash.hash("synthetic-legacy-password")),
+        )
+        db.execute("INSERT INTO jobs (id, title, min_experience_years, max_experience_years) VALUES ('job', 'Synthetic job', 0, 1)")
+        db.execute("INSERT INTO candidates (id) VALUES ('candidate')")
+        db.execute("INSERT INTO applications (id, candidate_id, job_id, uploaded_by) VALUES ('application', 'candidate', 'job', 'legacy-hr')")
+        record_audit(db, "legacy-hr", "JOB_CREATED", "job", {"fields": ["title", "requirements"]})
+
+    initialize(database)
+    initialize(database)
+    with connect(database) as db:
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(users)")}
+        assert {"work_email", "employee_id", "phone", "office_location"} <= columns
+        assert db.execute("SELECT COUNT(*) FROM access_requests").fetchone()[0] == 0
+        assert db.execute("SELECT title FROM jobs WHERE id = 'job'").fetchone()[0] == "Synthetic job"
+        assert db.execute("SELECT uploaded_by FROM applications WHERE id = 'application'").fetchone()[0] == "legacy-hr"
+        assert db.execute("SELECT COUNT(*) FROM audit_events WHERE action = 'JOB_CREATED'").fetchone()[0] == 1
+        status, user = authenticate_login(db, "legacy-login", "synthetic-legacy-password")
+        assert status == "ok" and user["id"] == "legacy-hr"
 
 
 @pytest.fixture
@@ -28,15 +57,21 @@ def login(client, name, password):
     return {"X-XSRF-TOKEN": client.cookies["XSRF-TOKEN"]}
 
 
+def seed_legacy_hr(client, login_name="hr", password="synthetic-hr-password", real_name="Synthetic HR"):
+    user_id = str(uuid.uuid4())
+    with sqlite3.connect(client.app.state.database) as db:
+        admin_id = db.execute("SELECT id FROM users WHERE role = 'admin'").fetchone()[0]
+        db.execute(
+            "INSERT INTO users (id, login_name, password_hash, role, created_by, real_name) VALUES (?, ?, ?, 'hr', ?, ?)",
+            (user_id, login_name, password_hash.hash(password), admin_id, real_name),
+        )
+        record_audit(db, admin_id, "HR_CREATED", user_id, {"is_active": True})
+    return user_id
+
+
 def create_hr(client):
     headers = login(client, "admin", "synthetic-admin-password")
-    response = client.post(
-        "/api/admin/hr-users",
-        headers=headers,
-        json={"login_name": "hr", "password": "synthetic-hr-password", "real_name": "Synthetic HR"},
-    )
-    assert response.status_code == 201
-    return response.json()["id"], headers
+    return seed_legacy_hr(client), headers
 
 
 def job_skills(client, *names):
@@ -52,7 +87,7 @@ def test_admin_hr_roles_and_deactivation(client):
     browser, _ = client
     hr_id, admin_headers = create_hr(browser)
     assert browser.get("/api/jobs").status_code == 403
-    assert browser.post("/api/admin/hr-users", json={"login_name": "x", "password": "x"}).status_code == 403
+    assert browser.patch(f"/api/admin/hr-users/{hr_id}", json={"is_active": False}).status_code == 403
 
     with TestClient(browser.app) as hr:
         hr_headers = login(hr, "hr", "synthetic-hr-password")
@@ -73,9 +108,7 @@ def test_admin_hr_roles_and_deactivation(client):
 def test_admin_names_overview_audit_pagination_and_stable_references(client):
     browser, database = client
     hr_id, headers = create_hr(browser)
-    assert browser.post("/api/admin/hr-users", headers=headers, json={
-        "login_name": "missing-name", "password": "synthetic-password",
-    }).status_code == 422
+    assert browser.post("/api/admin/hr-users", headers=headers, json={}).status_code == 405
     assert browser.patch(f"/api/admin/hr-users/{hr_id}", headers=headers,
                          json={"real_name": "  Updated HR  "}).status_code == 200
     assert browser.patch(f"/api/admin/hr-users/{hr_id}", headers=headers,
@@ -124,9 +157,7 @@ def test_dashboard_requires_hr_and_scopes_recent_applications(client):
     browser, database = client
     _, admin_headers = create_hr(browser)
     assert browser.get("/api/dashboard").status_code == 403
-    assert browser.post("/api/admin/hr-users", headers=admin_headers, json={
-        "login_name": "other-hr", "password": "synthetic-hr-password", "real_name": "Other HR",
-    }).status_code == 201
+    seed_legacy_hr(browser, "other-hr", real_name="Other HR")
     with TestClient(browser.app) as first, TestClient(browser.app) as second, TestClient(browser.app) as anonymous:
         assert anonymous.get("/api/dashboard").status_code == 401
         login(first, "hr", "synthetic-hr-password")
@@ -369,9 +400,7 @@ def test_admin_overview_returns_only_safe_counts_and_recent_events(client):
 def test_reports_are_aggregate_and_hr_analytics_are_personal(client):
     browser, database = client
     _, admin_headers = create_hr(browser)
-    assert browser.post("/api/admin/hr-users", headers=admin_headers, json={
-        "login_name": "hr-two", "password": "synthetic-hr-password", "real_name": "Second HR",
-    }).status_code == 201
+    seed_legacy_hr(browser, "hr-two", real_name="Second HR")
     with TestClient(browser.app) as first, TestClient(browser.app) as second:
         first_headers = login(first, "hr", "synthetic-hr-password")
         second_headers = login(second, "hr-two", "synthetic-hr-password")
@@ -412,9 +441,7 @@ def test_reports_are_aggregate_and_hr_analytics_are_personal(client):
 def test_personal_review_activity_is_idempotent_scoped_and_authorized(client):
     browser, database = client
     first_id, admin_headers = create_hr(browser)
-    assert browser.post("/api/admin/hr-users", headers=admin_headers, json={
-        "login_name": "hr-two", "password": "synthetic-hr-password", "real_name": "Second HR",
-    }).status_code == 201
+    seed_legacy_hr(browser, "hr-two", real_name="Second HR")
     with TestClient(browser.app) as first, TestClient(browser.app) as second, TestClient(browser.app) as parallel:
         first_headers = login(first, "hr", "synthetic-hr-password")
         second_headers = login(second, "hr-two", "synthetic-hr-password")
@@ -511,10 +538,7 @@ def test_admin_hired_insights_are_scoped_allowlisted_and_audited(client, caplog)
     browser, database = client
     first_id, admin_headers = create_hr(browser)
     admin_id = browser.get("/api/auth/me").json()["id"]
-    response = browser.post("/api/admin/hr-users", headers=admin_headers, json={
-        "login_name": "hr-two", "password": "synthetic-hr-password", "real_name": "Second HR",
-    })
-    second_id = response.json()["id"]
+    second_id = seed_legacy_hr(browser, "hr-two", real_name="Second HR")
     with TestClient(browser.app) as first, TestClient(browser.app) as second, TestClient(browser.app) as anonymous:
         first_headers = login(first, "hr", "synthetic-hr-password")
         second_headers = login(second, "hr-two", "synthetic-hr-password")
@@ -657,9 +681,7 @@ def test_login_and_csrf_errors(client):
         "/api/auth/login", json={"login_name": "admin", "password": "wrong"}
     ).status_code == 401
     headers = login(browser, "admin", "synthetic-admin-password")
-    assert browser.post(
-        "/api/admin/hr-users", json={"login_name": "hr", "password": "synthetic-hr-password"}
-    ).status_code == 403
+    assert browser.patch("/api/admin/hr-users/unused", json={"is_active": False}).status_code == 403
     assert browser.post("/api/auth/logout", headers=headers).status_code == 200
     assert browser.get("/api/auth/me").status_code == 401
 
@@ -793,9 +815,7 @@ def test_seed_is_idempotent_and_job_persists_after_restart(client):
 def test_saved_jobs_are_private_and_removed_with_deleted_jobs(client):
     browser, _ = client
     _, admin_headers = create_hr(browser)
-    assert browser.post("/api/admin/hr-users", headers=admin_headers, json={
-        "login_name": "second-hr", "password": "synthetic-second-password", "real_name": "Second HR",
-    }).status_code == 201
+    seed_legacy_hr(browser, "second-hr", "synthetic-second-password", "Second HR")
     assert browser.get("/api/jobs/saved").status_code == 403
     headers = login(browser, "hr", "synthetic-hr-password")
     job = browser.post("/api/jobs", headers=headers, json={
@@ -827,9 +847,7 @@ def test_saved_jobs_are_private_and_removed_with_deleted_jobs(client):
 def test_shared_jobs_and_stale_edit_across_hr_sessions(client):
     browser, _ = client
     _, admin_headers = create_hr(browser)
-    assert browser.post("/api/admin/hr-users", headers=admin_headers, json={
-        "login_name": "second-hr", "password": "synthetic-second-password", "real_name": "Second HR",
-    }).status_code == 201
+    seed_legacy_hr(browser, "second-hr", "synthetic-second-password", "Second HR")
     first_headers = login(browser, "hr", "synthetic-hr-password")
     payload = {"title": "Shared job", "skills": job_skills(browser, "Python"), "min_experience_years": 0, "max_experience_years": 1}
     created = browser.post("/api/jobs", headers=first_headers, json=payload).json()

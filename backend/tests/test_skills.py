@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.security import password_hash
 from app.db import initialize
 from app.main import create_app
 from app.models import SCHEMA
@@ -15,13 +16,15 @@ from app.services import matching
 def client(tmp_path):
     database = tmp_path / "test.db"
     seed_admin(database, "admin", "synthetic-admin-password")
+    with sqlite3.connect(database) as db:
+        db.execute(
+            "INSERT INTO users (id, login_name, password_hash, role, real_name) VALUES (?, ?, ?, 'hr', ?)",
+            ("legacy-hr", "hr", password_hash.hash("synthetic-hr-password"), "Synthetic HR"),
+        )
     with TestClient(create_app(database)) as browser:
         assert browser.get("/api/skills").status_code == 401
         browser.post("/api/auth/login", json={"login_name": "admin", "password": "synthetic-admin-password"})
-        admin_headers = {"X-XSRF-TOKEN": browser.cookies["XSRF-TOKEN"]}
         assert browser.get("/api/skills").status_code == 403
-        browser.post("/api/admin/hr-users", headers=admin_headers,
-                     json={"login_name": "hr", "password": "synthetic-hr-password", "real_name": "Synthetic HR"})
         browser.post("/api/auth/login", json={"login_name": "hr", "password": "synthetic-hr-password"})
         yield browser, {"X-XSRF-TOKEN": browser.cookies["XSRF-TOKEN"]}, database
 

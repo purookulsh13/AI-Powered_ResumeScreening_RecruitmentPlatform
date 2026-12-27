@@ -9,6 +9,9 @@
 **Input**: Refresh Admin Overview, Users & Roles and Audit Logs; improve Admin table spacing
 and mobile layouts; remove System Settings and Notifications and their Admin APIs.
 
+**Superseded flow**: [HR access requests](../003-hr-access-requests/spec.md) replace the Add
+HR user flow below. See that feature's task list for implementation and verification status.
+
 This approved change supersedes conflicting Admin workspace requirements in
 [the previous specification](../001-resume-screening/spec.md).
 
